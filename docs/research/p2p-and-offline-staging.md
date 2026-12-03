@@ -1,0 +1,67 @@
+# $0/Month Local P2P Transfer & Offline Staging Research
+
+> **Ticket:** [#3 — Research $0/month local P2P and offline staging mechanisms for 30–150 MB tracks](https://github.com/Owaisshaikh11/lomus/issues/3)  
+> **Scope:** Cross-platform transfer across Linux PC, Windows laptop, and Android phone for ~30 MB (occasionally 120–150 MB) audio tracks with trigger-first sync, no 24/7 phone battery drain, and $0/month infrastructure cost.
+
+---
+
+## 1. Fast Local & Mesh P2P Transfer
+
+### Comparison Matrix
+
+| Dimension | Direct LAN (mDNS/DNS-SD + HTTP/TCP or QUIC) | Tailscale Direct P2P (UDP / WireGuard) | Tailscale DERP Relay (TLS/TCP 443) |
+| :--- | :--- | :--- | :--- |
+| **Discovery / Addressing** | [mDNS (RFC 6762)](https://datatracker.ietf.org/doc/html/rfc6762) + [DNS-SD (RFC 6763)](https://datatracker.ietf.org/doc/html/rfc6763) on UDP 5353 (`224.0.0.251` / `FF02::FB`) | Tailscale coordination server + `DISCO` side-channel packets ([NAT traversal](https://tailscale.com/blog/how-nat-traversal-works)) | Tailscale coordination + managed global DERP fleet ([DERP servers](https://tailscale.com/kb/1232/derp-servers)) |
+| **Network Scope** | Same L2 subnet / Wi-Fi LAN only (routers drop link-local multicast) | Cross-subnet & WAN across NAT/CGNAT (>90% direct success rate) | Cross-subnet & WAN fallback when symmetric/hard NAT or UDP blocks prevent hole punching |
+| **Transport & Encryption** | Raw TCP/HTTP or [QUIC (RFC 9000)](https://datatracker.ietf.org/doc/html/rfc9000) (TLS 1.3 optional or built into QUIC/HTTPS) | End-to-end encrypted WireGuard over UDP (`wireguard-go` userspace on Android/Windows; Linux kernel/userspace) | WireGuard packets encapsulated over TLS/TCP 443; zero-knowledge (relay cannot decrypt) |
+| **Throughput for 30–150 MB** | **Highest** — raw Wi-Fi/LAN rate with zero tunnel/MTU overhead | **High** — bounded by peer CPU/Wi-Fi/ISP uplink; tuned `wireguard-go` reaches >10 Gb/s on bare metal ([Performance](https://tailscale.com/kb/1322/performance-best-practices)) | **Lowest / variable** — shared global relay with QoS throttling and TCP-over-TCP/TLS overhead |
+| **Android Constraints** | Requires [`NsdManager`](https://developer.android.com/reference/android/net/nsd/NsdManager) (+ `MulticastLock` if backgrounded) and a [`ForegroundService`](https://developer.android.com/guide/background/foreground-services) only while actively serving/syncing | Uses [`VpnService`](https://developer.android.com/reference/android/net/VpnService) TUN interface; **only 1 active VPN** allowed system-wide on Android | Same `VpnService` single-VPN and TUN overhead; additionally sensitive to mobile Wi-Fi/cellular handoffs |
+| **$0/Month Plan Limits** | Fully local, no third-party account or quota | Free Personal plan: $0 non-commercial, up to 6 users, **unlimited devices**, 50 tagged resources, 3 ACL groups ([Pricing](https://tailscale.com/pricing)) | Included on Free Personal plan; self-hosted **Peer Relays** ([Peer Relays](https://tailscale.com/kb/1511/peer-relays)) or custom `derper` available if a stable tailnet node exists |
+
+### Key Technical Tradeoffs
+
+1. **Tailscale Direct vs. DERP vs. Peer Relays:**
+   - Tailscale attempts UDP hole punching via STUN/DISCO over DERP side-channels and succeeds in establishing direct P2P tunnels over 90% of the time ([NAT traversal](https://tailscale.com/blog/how-nat-traversal-works)).
+   - When both devices sit behind hard symmetric NATs or UDP-blocking firewalls, traffic falls back to managed DERP relays over TCP port 443, incurring higher latency and shared-infrastructure bandwidth throttling ([DERP servers](https://tailscale.com/kb/1232/derp-servers)).
+   - If a third always-on node is available (e.g., an Oracle Always Free VM or home Linux PC), Tailscale [Peer Relays](https://tailscale.com/kb/1511/peer-relays) can route relayed traffic through that node instead of public DERP servers.
+
+2. **Tailscale Android Local HTTP Server & Battery Constraints:**
+   - **Single-VPN exclusivity:** Android permits only **one active `VpnService` at a time** ([VpnService](https://developer.android.com/reference/android/net/VpnService)). If the user runs another VPN (e.g., Mullvad, Proton, AdGuard), enabling Tailscale disconnects it, and vice versa.
+   - **Userspace TUN & MTU overhead:** On Android, Tailscale runs `wireguard-go` in userspace over `VpnService`'s TUN file descriptor (typically defaulting to a conservative ~1280 MTU to avoid IPv6 fragmentation), adding JNI/userspace packet copying and CPU crypto overhead ([Mobile battery](https://tailscale.com/kb/4.1.2/mobile-device-batteries-drain-quickly)).
+   - **Incoming connections & Doze:** Tailscale on Android accepts incoming connections to the device's tailnet IP by default (unless "shields up" is enabled). However, keeping an Android app listening 24/7 conflicts with [Android Doze and App Standby](https://developer.android.com/topic/performance/power/doze-and-standby), which defer background network sockets unless the app runs a persistent `ForegroundService` and holds battery-optimization exemptions—both undesirable for a "no 24/7 phone battery drain" requirement.
+   - **Alternative Tailscale UX:** [Taildrop](https://tailscale.com/kb/1106/taildrop) supports peer-to-peer file transfers of unlimited size to/from Android inside the Tailscale app, though it is manual-share UX rather than a programmable Lomus track-sync protocol.
+
+3. **Direct LAN (mDNS/DNS-SD + HTTP/TCP/QUIC) Behavior:**
+   - **Cross-platform native discovery:** Windows 10 (build 1703+) and Windows 11 support mDNS natively on UDP 5353 (with [`Windows.Networking.ServiceDiscovery.Dnssd`](https://learn.microsoft.com/uwp/api/windows.networking.servicediscovery.dnssd) APIs); Android provides [`NsdManager`](https://developer.android.com/reference/android/net/nsd/NsdManager); Linux uses Avahi / `systemd-resolved`.
+   - **On-demand trigger fit:** For trigger-first sync without 24/7 drain, the Android client only needs to bind a short-lived HTTP/TCP or QUIC server (or act as the HTTP/QUIC client pulling from the Linux/Windows peer) inside a transient `ForegroundService` during an active sync session.
+   - **VPN interference caveat:** If an unrelated `VpnService` is active on Android without LAN split-tunneling, local subnet/mDNS packets may be captured by the VPN interface instead of reaching the physical Wi-Fi LAN.
+
+---
+
+## 2. $0/Month Control Plane & Transient Offline Staging
+
+When the sender and receiver are not simultaneously online on the same LAN (or mesh), Lomus needs a **$0/month control plane** (coordination/manifest state) and/or **transient blob staging** (temporarily holding 30–150 MB tracks until downloaded).
+
+### Comparison Matrix
+
+| Service | Free Tier Quotas | Compute / Sleep / Cold Start | Bandwidth / Egress | Persistence, Auth & Hard Catch |
+| :--- | :--- | :--- | :--- | :--- |
+| **Oracle Cloud Always Free** ([Docs](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)) | **ARM (`A1.Flex`):** 2 OCPUs, 12 GB RAM total (1,500 OCPU-hrs, 9,000 GB-hrs/mo; reduced from 4 OCPU / 24 GB in mid-2026)<br>**AMD (`E2.1.Micro`):** 2 VMs (1/8 OCPU, 1 GB RAM each)<br>**Storage:** 200 GB Block/Boot total (~47 GB min/boot) + 20 GB Object Storage | Always-on (no request-based sleep) | **10 TB/month** outbound data transfer | **7-day idle reclamation:** VMs are stopped/reclaimed if 95th-percentile CPU < 20%, network < 20%, and (for A1) memory < 20% over 7 continuous days unless upgraded to Pay-As-You-Go (PAYG). Requires credit card + home-region capacity availability. |
+| **Render Free** ([Free Docs](https://render.com/docs/free), [Pricing](https://render.com/pricing)) | **Web Services:** 750 free instance-hours/month/workspace, 512 MB RAM<br>**Free Postgres:** 1 GB storage, 100 connections | Spins down after **15 min** inactivity; **~1 min** cold start; ephemeral local disk | **5 GB/month** outbound bandwidth on Hobby (Free) workspace ($0.15/GB overage) | **5 GB egress** is exhausted after ~33–166 tracks (30–150 MB) if proxied. Free Postgres **expires 30 days after creation**. |
+| **Koyeb Free** ([Instances](https://www.koyeb.com/docs/compute/instances), [Scale-to-Zero](https://www.koyeb.com/docs/scaling/scale-to-zero), [Pricing](https://www.koyeb.com/pricing)) | **1 Free Instance/org:** 0.1 vCPU, 512 MB RAM, 2 GB SSD (Frankfurt or Washington, D.C. only; no persistent volumes) | Mandatory scale-to-zero after **1 hour** idle; "Deep Sleep" cold start **~1–5 s** (200 ms Light Sleep is paid-only) | **100 GB/month** outbound bandwidth ($0.04/GB overage) | **No credit card required.** Ephemeral 2 GB disk and 0.1 vCPU make it suitable for a lightweight control-plane API, not blob staging. |
+| **Neon Free Postgres** ([Plans](https://neon.tech/docs/introduction/plans), [Scale-to-Zero](https://neon.tech/docs/introduction/scale-to-zero)) | 100 projects, **1 GB storage**/project, **100 CU-hours/month**/project (autoscaling up to 2 CU / 8 GB RAM), 10 branches, 6-hr history | Suspends after **5 min** inactivity; wakes in **a few hundred milliseconds** | **5 GB/month** public network transfer | Persistent metadata/manifest DB only; 1 GB cap cannot hold audio blobs. |
+| **Turso Free Starter** ([Pricing](https://turso.tech/pricing)) | 100 databases, **5 GB total storage**, **500M rows read/mo**, **10M rows written/mo**, 1-day PITR | Serverless SQLite/libSQL (idle DBs consume storage only) | **3 GB/month** sync traffic (embedded replicas) | **No credit card required.** Row reads count SQLite engine row scans (unindexed full-table scans consume quota quickly). Ideal for metadata/sync state. |
+| **Cloudflare R2 Free** ([Pricing](https://developers.cloudflare.com/r2/pricing/), [Presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)) | **10 GB-month** Standard storage, **1M Class A ops/mo** (PUT/LIST), **10M Class B ops/mo** (GET/HEAD) | Always-available managed S3-compatible object storage | **$0 egress** (unlimited free outbound transfer) | **Requires payment method (credit card) on file**—overages above free tier bill pay-as-you-go ($0.015/GB-mo) rather than hard-capping. 10 GB holds ~66×150 MB or ~333×30 MB tracks concurrently; requires strict TTL/delete-after-pull. Presigned URLs last **1 s to 7 days**. |
+| **Google Drive API (`drive.file`)** ([Scopes](https://developers.google.com/identity/protocols/oauth2/scopes#drive), [OAuth Expiration](https://developers.google.com/identity/protocols/oauth2#expiration), [Limits](https://developers.google.com/drive/api/guides/limits)) | **15 GB** free Google Account storage (shared w/ Gmail/Photos); **750 GB/24h** upload limit; **5 TB** max file; 1M quota units/min/project, 325k/min/user | Always-available Google API | Free download/upload within Drive API quotas | `drive.file` is **non-sensitive** (only accesses files created/opened by the app). **7-day trap:** External OAuth apps in **Testing** expire refresh tokens every **7 days**. Moving to **In Production** (unverified) removes the 7-day expiry with a **100-user token cap** + "Unverified app" click-through warning; Workspace **Internal** apps avoid both. |
+
+---
+
+## 3. Synthesis for Lomus Sync Topology
+
+1. **Fast local path (LAN first, zero battery tax):** Direct HTTP/TCP (or QUIC) over Wi-Fi LAN discovered via mDNS/DNS-SD (`NsdManager` on Android, native mDNS/`Dnssd` on Windows, Avahi/`systemd-resolved` on Linux) delivers raw Wi-Fi/LAN throughput with no WireGuard/MTU overhead, no VPN exclusivity conflict, and no third-party relay bottleneck. Triggered foreground sync on Android avoids 24/7 background socket listeners and Doze throttling.
+2. **Cross-network P2P fallback (Tailscale):** Tailscale Free (unlimited devices, 6 users) provides zero-config NAT traversal when peers are online on different networks, though Android's single-`VpnService` constraint and `wireguard-go` battery overhead mean Tailscale should be user-triggered/optional rather than assumed always-on on the phone—and DERP relays will throttle throughput under symmetric NATs.
+3. **$0/month offline staging & control plane options:**
+   - **Zero-card BYO cloud staging:** **Koyeb Free** (100 GB egress, 1–5 s cold start, no card) + **Turso Free** (5 GB / 500M reads, no card) or **Neon Free** (1 GB / 100 CU-hrs) for a lightweight control plane, paired with **Google Drive (`drive.file`)** as a user-owned staging folder—provided the OAuth app is set to **In Production** (unverified, <=100 users) or Workspace **Internal** to avoid the 7-day Testing refresh-token expiration.
+   - **Optimal technical staging (requires card on file):** **Cloudflare R2 Free** (10 GB Standard storage, $0 egress, 1M writes / 10M reads, presigned URLs up to 7 days) eliminates server bandwidth proxying entirely and pairs with any lightweight control plane (Koyeb/Render/Neon/Turso) via direct client `PUT`/`GET` presigned URLs and delete-after-delivery lifecycle rules.
+   - **Self-hosted all-in-one (requires card + capacity luck):** **Oracle Cloud Always Free** (2 A1 OCPUs / 12 GB RAM, 200 GB disk, 10 TB egress) can run both control plane, Tailscale Peer Relay, and transient staging on one VM, but requires PAYG upgrade (or sustained >20% utilization) to prevent 7-day idle reclamation.
+   - **Avoid:** **Render Free Postgres** for persistent state (30-day hard expiration) and **Render Free Web Services** for proxying audio blobs (5 GB/month workspace egress limit).
