@@ -11,3 +11,7 @@ Default five-role triage vocabulary (`needs-triage`, `needs-info`, `ready-for-ag
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+
+### UI craft
+
+Before implementing Desktop TUI (`ratatui`) or Android (`Compose`) UI, establish `PRODUCT.md` and `DESIGN.md` with `impeccable` (`init`/`shape`), follow `tui-design`/`ratatui-tui` or `mobile-android-design`/`edge-to-edge`/`android-jetpack-compose`, and run `impeccable` `critique`, `audit`, `harden`, and `polish` before finishing. See `docs/adr/0010-desktop-tui-and-android-ux.md`.

@@ -27,3 +27,11 @@ _Avoid_: Copy, playlist item, link
 **Catalog**:
 Lomus's synchronized library index holding **Track** identities, **Playlist Memberships**, cached tag metadata, and personal fields (`Rating`, `Notes`, `Date Added`).
 _Avoid_: Database, manifest, registry
+
+**Tombstone**:
+A deletion marker in the **Catalog** recording that a **Track** (or **Playlist Membership**) was intentionally removed, preventing offline **Devices** from re-uploading it as new.
+_Avoid_: Soft delete, archive, dead record
+
+**Sync Conflict**:
+A logged record created when two **Devices** make concurrent offline edits to the same **Track** field or delete-versus-edit the same **Track**, preserving auditability after automatic resolution.
+_Avoid_: Merge error, collision alert, warning
