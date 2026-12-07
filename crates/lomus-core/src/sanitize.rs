@@ -168,10 +168,24 @@ where
     let mut index: usize = 2;
     loop {
         let suffix = format!(" ({index})");
-        let max_stem_bytes = max_bytes.saturating_sub(ext.len() + suffix.len());
-        let truncated_stem = truncate_utf8(stem, max_stem_bytes);
+        let (active_stem, active_ext) = if ext.len() + suffix.len() >= max_bytes {
+            (base.as_str(), "")
+        } else {
+            (stem, ext)
+        };
+        let max_stem_bytes = max_bytes.saturating_sub(active_ext.len() + suffix.len());
+        let truncated_stem = truncate_utf8(active_stem, max_stem_bytes);
         let cleaned_stem = strip_trailing_spaces_dots_with_fallback(truncated_stem);
-        let candidate = format!("{cleaned_stem}{suffix}{ext}");
+        let candidate = format!("{cleaned_stem}{suffix}{active_ext}");
+        let candidate = if candidate.len() > max_bytes {
+            let trimmed = truncate_utf8(&base, max_bytes.saturating_sub(suffix.len()));
+            format!(
+                "{}{suffix}",
+                strip_trailing_spaces_dots_with_fallback(trimmed)
+            )
+        } else {
+            candidate
+        };
         if !is_taken_ci(&candidate.to_lowercase()) {
             return candidate;
         }

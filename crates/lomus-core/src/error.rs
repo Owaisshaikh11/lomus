@@ -31,9 +31,6 @@ pub enum CoreError {
         actual: String,
     },
 
-    #[error("invalid rating {0}: expected integer between 1 and 5")]
-    InvalidRating(String),
-
     #[error("invalid tag field or value: {0}")]
     InvalidTagField(String),
 

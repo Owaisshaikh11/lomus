@@ -25,7 +25,7 @@ fn sanitize_strips_trailing_spaces_and_dots_with_underscore_fallback() {
     assert_eq!(sanitize_playlist_name("Chill   ...  "), "Chill");
     assert_eq!(sanitize_playlist_name("...   "), "_");
     assert_eq!(sanitize_playlist_name(""), "_");
-    assert_eq!(sanitize_canonical_filename("song.flac   .."), "song.flac");
+    assert_eq!(sanitize_canonical_filename("track.flac   .."), "track.flac");
     assert_eq!(sanitize_canonical_filename("..."), "_");
 }
 
@@ -108,4 +108,14 @@ fn disambiguate_appends_incrementing_suffix_case_insensitively_within_byte_caps(
     });
     assert!(disambig_max_track.len() <= MAX_CANONICAL_FILENAME_BYTES);
     assert!(disambig_max_track.ends_with(" (2).flac"));
+
+    // Pathological oversized extension still respects the 180-byte cap when disambiguated.
+    let huge_ext_track = format!("a.{}", "e".repeat(178));
+    assert_eq!(huge_ext_track.len(), 180);
+    let huge_ext_set = HashSet::from([huge_ext_track.clone()]);
+    let disambig_huge_ext = disambiguate_canonical_filename(&huge_ext_track, |cand| {
+        huge_ext_set.contains(&cand.to_lowercase())
+    });
+    assert!(disambig_huge_ext.len() <= MAX_CANONICAL_FILENAME_BYTES);
+    assert!(disambig_huge_ext.ends_with(" (2)"));
 }

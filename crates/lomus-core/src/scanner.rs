@@ -2,8 +2,8 @@ use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, is_supported_audio_file,
 };
 use crate::domain::{
-    CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOpKind, Playlist, PlaylistMembership,
-    ScanSummary, Track, TrackTag,
+    CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOpKind, PendingFsOpPayload, Playlist,
+    PlaylistMembership, ScanSummary, Track, TrackTag,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps, retry_on_sharing_violation};
@@ -12,7 +12,7 @@ use crate::sanitize::{
     sanitize_playlist_name,
 };
 use crate::store::{
-    LocalStore, enqueue_pending_fs_op_tx, get_kv, read_pending_outbox, set_kv,
+    LocalStore, cache_cover_art_tx, enqueue_pending_fs_op_tx, get_kv, read_pending_outbox, set_kv,
     upsert_local_cover_art,
 };
 use chrono::{DateTime, Utc};
@@ -41,6 +41,11 @@ struct KnownCatalogState {
     cover_arts: HashSet<String>,
 }
 
+struct LockedPaths {
+    files: HashSet<String>,
+    dirs: HashSet<String>,
+}
+
 struct ScannedEntry {
     relative_path: String,
     playlist_name: String,
@@ -48,6 +53,20 @@ struct ScannedEntry {
     file_path: PathBuf,
     file_size: i64,
     mtime_ns: i64,
+}
+
+enum RenameOutcome {
+    Renamed,
+    Deferred,
+}
+
+struct TagDiffContext<'a> {
+    conn: &'a Connection,
+    library_root: &'a Path,
+    device_id: Uuid,
+    now: DateTime<Utc>,
+    known: &'a mut KnownCatalogState,
+    summary: &'a mut ScanSummary,
 }
 
 /// Scans `<Library Root>/<Playlist>/<Track>` audio entries and enqueues pending mutations.
@@ -61,6 +80,15 @@ pub fn scan_library_with_fs(
     library_root: &Path,
     fs_ops: &dyn FsOps,
 ) -> Result<ScanSummary, CoreError> {
+    let (summary, _) = scan_library_internal(store, library_root, fs_ops)?;
+    Ok(summary)
+}
+
+pub(crate) fn scan_library_internal(
+    store: &LocalStore,
+    library_root: &Path,
+    fs_ops: &dyn FsOps,
+) -> Result<(ScanSummary, Vec<Uuid>), CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
 
     store.with_tx(|conn| {
@@ -71,22 +99,23 @@ pub fn scan_library_with_fs(
         set_kv(conn, "scan_counter", &next_scan_id.to_string())?;
 
         let mut known = load_known_state(conn)?;
-        let locked_paths = load_locked_paths(conn)?;
+        let locked = load_locked_paths(conn)?;
         let mut summary = ScanSummary::default();
+        let mut tracks_needing_catalog_tags = Vec::new();
 
         let entries = collect_and_sanitize_entries(
             conn,
             library_root,
             fs_ops,
             &mut known,
-            &locked_paths,
+            &locked,
             &mut summary,
         )?;
 
         for mut entry in entries {
             summary.scanned_files += 1;
 
-            if locked_paths.contains(&entry.relative_path) {
+            if locked.files.contains(&entry.relative_path) {
                 summary.skipped_cached += 1;
                 continue;
             }
@@ -146,15 +175,18 @@ pub fn scan_library_with_fs(
                 if entry.filename != target_name {
                     let target_path = library_root.join(&entry.playlist_name).join(&target_name);
                     if !target_path.exists() {
-                        if let Err(()) = rename_file_or_defer(
-                            conn,
-                            fs_ops,
-                            &entry,
-                            &target_path,
-                            &target_name,
-                            Some(id),
-                            &mut summary,
-                        )? {
+                        if matches!(
+                            rename_file_or_defer(
+                                conn,
+                                fs_ops,
+                                &entry,
+                                &target_path,
+                                &target_name,
+                                Some(id),
+                                &mut summary,
+                            )?,
+                            RenameOutcome::Deferred
+                        ) {
                             continue;
                         }
                         entry.filename = target_name;
@@ -186,15 +218,18 @@ pub fn scan_library_with_fs(
                     let target_path = library_root
                         .join(&entry.playlist_name)
                         .join(&final_filename);
-                    if let Err(()) = rename_file_or_defer(
-                        conn,
-                        fs_ops,
-                        &entry,
-                        &target_path,
-                        &final_filename,
-                        None,
-                        &mut summary,
-                    )? {
+                    if matches!(
+                        rename_file_or_defer(
+                            conn,
+                            fs_ops,
+                            &entry,
+                            &target_path,
+                            &final_filename,
+                            None,
+                            &mut summary,
+                        )?,
+                        RenameOutcome::Deferred
+                    ) {
                         continue;
                     }
                     entry.filename = final_filename.clone();
@@ -244,40 +279,40 @@ pub fn scan_library_with_fs(
                 );
                 summary.enqueued_mutations += 1;
 
-                // Enqueue initial non-empty embedded tags + Cover Art metadata for the new Track.
-                enqueue_tag_diffs(
+                let mut ctx = TagDiffContext {
                     conn,
                     library_root,
-                    id,
                     device_id,
-                    &info.tags,
-                    false,
-                    &mut known,
-                    &mut summary,
                     now,
-                )?;
+                    known: &mut known,
+                    summary: &mut summary,
+                };
+                enqueue_tag_diffs(&mut ctx, id, &info.tags, false)?;
 
                 (id, false)
             };
 
-            // If an existing Track's file changed on disk and its normalized tag digest changed,
-            // adopt external tag edits (Picard, Mp3tag, Kid3, Audacious, PowerAmp) with zero audio transfer.
             if prev_local_digest
                 .as_deref()
                 .is_some_and(|prev| prev != info.tags_digest)
             {
-                let adopted = enqueue_tag_diffs(
+                // Existing local file edited externally (Picard, Mp3tag, Kid3, Audacious, PowerAmp).
+                let mut ctx = TagDiffContext {
                     conn,
                     library_root,
-                    track_id,
                     device_id,
-                    &info.tags,
-                    true,
-                    &mut known,
-                    &mut summary,
                     now,
-                )?;
+                    known: &mut known,
+                    summary: &mut summary,
+                };
+                let adopted = enqueue_tag_diffs(&mut ctx, track_id, &info.tags, true)?;
                 summary.adopted_tag_edits += adopted;
+            } else if track_in_catalog
+                && prev_local_digest.is_none()
+                && catalog_has_embedded_tags(&known.track_tags, track_id)
+            {
+                // Newly scanned local file matches an existing Catalog Track that already has tags.
+                tracks_needing_catalog_tags.push(track_id);
             }
 
             if known.membership_keys.insert((playlist_id, track_id)) {
@@ -333,7 +368,18 @@ pub fn scan_library_with_fs(
             )?;
         }
 
-        Ok(summary)
+        Ok((summary, tracks_needing_catalog_tags))
+    })
+}
+
+fn catalog_has_embedded_tags(
+    track_tags: &HashMap<(Uuid, String), (Option<String>, i64)>,
+    track_id: Uuid,
+) -> bool {
+    EMBEDDED_TAG_FIELDS.iter().any(|&field| {
+        track_tags
+            .get(&(track_id, field.to_string()))
+            .is_some_and(|(val, _)| val.is_some())
     })
 }
 
@@ -342,7 +388,7 @@ fn collect_and_sanitize_entries(
     library_root: &Path,
     fs_ops: &dyn FsOps,
     known: &mut KnownCatalogState,
-    locked_paths: &HashSet<String>,
+    locked: &LockedPaths,
     summary: &mut ScanSummary,
 ) -> Result<Vec<ScannedEntry>, CoreError> {
     if !library_root.exists() {
@@ -366,19 +412,19 @@ fn collect_and_sanitize_entries(
     let mut playlist_dirs: Vec<(String, PathBuf)> = Vec::new();
 
     for (dir_name, dir_path) in raw_dirs {
+        if locked.dirs.contains(&dir_name) {
+            continue;
+        }
+
         let sanitized = sanitize_playlist_name(&dir_name);
         let sanitized_ci = sanitized.to_lowercase();
 
-        // Determine the cross-OS safe Playlist name for this directory.
         let target_name = if known.outbox_colliding_playlists_ci.contains(&sanitized_ci) {
-            // Pending outbox owns a colliding Playlist with a different ID; leave for 409 disambiguation.
             sanitized
         } else if let Some((_, catalog_name)) = known.playlist_ids.get(&sanitized_ci) {
             if !claimed_playlists_ci.contains(&sanitized_ci) {
-                // Directory corresponds to an existing Catalog Playlist (align case if needed).
                 catalog_name.clone()
             } else {
-                // Another directory on case-sensitive Linux already claimed this case-insensitive name.
                 let disambig = disambiguate_playlist_name(&sanitized, |cand| {
                     known.playlist_ids.contains_key(cand) || claimed_playlists_ci.contains(cand)
                 });
@@ -414,13 +460,12 @@ fn collect_and_sanitize_entries(
                     active_dir_path = target_path;
                 }
                 Err(err) if fs_ops.is_sharing_violation(&err) => {
-                    let payload = serde_json::json!({
-                        "from_name": dir_name,
-                        "to_name": target_name,
-                    });
+                    let payload = PendingFsOpPayload::RenameDir {
+                        from_name: dir_name.clone(),
+                        to_name: target_name.clone(),
+                    };
                     enqueue_pending_fs_op_tx(
                         conn,
-                        PendingFsOpKind::RenameDir,
                         &payload,
                         attempts as i64,
                         &err.to_string(),
@@ -458,7 +503,7 @@ fn collect_and_sanitize_entries(
 
         for (filename, file_path) in files {
             let relative_path = format!("{playlist_name}/{filename}");
-            if locked_paths.contains(&relative_path) {
+            if locked.files.contains(&relative_path) {
                 results.push(ScannedEntry {
                     relative_path,
                     playlist_name: playlist_name.clone(),
@@ -492,7 +537,7 @@ fn rename_file_or_defer(
     target_filename: &str,
     track_id: Option<Uuid>,
     summary: &mut ScanSummary,
-) -> Result<Result<(), ()>, CoreError> {
+) -> Result<RenameOutcome, CoreError> {
     let to_rel = format!("{}/{}", entry.playlist_name, target_filename);
     let (res, attempts) =
         retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&entry.file_path, target_path));
@@ -505,17 +550,16 @@ fn rename_file_or_defer(
                 params![entry.relative_path, to_rel, target_filename],
             )?;
             summary.sanitized_renames += 1;
-            Ok(Ok(()))
+            Ok(RenameOutcome::Renamed)
         }
         Err(err) if fs_ops.is_sharing_violation(&err) => {
-            let payload = serde_json::json!({
-                "from_relative_path": entry.relative_path,
-                "to_relative_path": to_rel,
-                "track_id": track_id.map(|id| id.to_string()),
-            });
+            let payload = PendingFsOpPayload::RenameFile {
+                from_relative_path: entry.relative_path.clone(),
+                to_relative_path: to_rel.clone(),
+                track_id,
+            };
             enqueue_pending_fs_op_tx(
                 conn,
-                PendingFsOpKind::RenameFile,
                 &payload,
                 attempts as i64,
                 &err.to_string(),
@@ -526,59 +570,47 @@ fn rename_file_or_defer(
                 "Deferred locked file rename '{}' -> '{}' ({err})",
                 entry.relative_path, to_rel
             ));
-            Ok(Err(()))
+            Ok(RenameOutcome::Deferred)
         }
         Err(err) => Err(err.into()),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn enqueue_tag_diffs(
-    conn: &Connection,
-    library_root: &Path,
+    ctx: &mut TagDiffContext<'_>,
     track_id: Uuid,
-    device_id: Uuid,
     tags: &EmbeddedTags,
     adopt_clears: bool,
-    known: &mut KnownCatalogState,
-    summary: &mut ScanSummary,
-    now: DateTime<Utc>,
 ) -> Result<usize, CoreError> {
     let mut enqueued = 0usize;
 
     if let Some(art) = &tags.cover_art
-        && known.cover_arts.insert(art.art_hash.clone())
+        && ctx.known.cover_arts.insert(art.art_hash.clone())
     {
-        cache_cover_art_tx(
-            conn,
-            library_root,
-            &art.art_hash,
-            &art.mime_type,
-            &art.bytes,
-        )?;
+        cache_cover_art_tx(ctx.conn, ctx.library_root, art)?;
         let art_blob = CoverArtBlob {
             art_hash: art.art_hash.clone(),
             mime_type: art.mime_type.clone(),
             byte_size: art.bytes.len() as i64,
             r2_key: None,
-            created_at: now,
+            created_at: ctx.now,
         };
         enqueue_outbox(
-            conn,
+            ctx.conn,
             CatalogEntityType::CoverArt,
             &art.art_hash,
             MutationOp::Upsert,
             0,
             serde_json::to_value(&art_blob)?,
-            now,
+            ctx.now,
         )?;
-        summary.enqueued_mutations += 1;
+        ctx.summary.enqueued_mutations += 1;
     }
 
     for (field_name, new_val) in tags.to_field_pairs() {
         debug_assert!(EMBEDDED_TAG_FIELDS.contains(&field_name));
         let key = (track_id, field_name.to_string());
-        let existing = known.track_tags.get(&key).cloned();
+        let existing = ctx.known.track_tags.get(&key).cloned();
         let (existing_val, base_version) = existing.unwrap_or((None, 0));
 
         if existing_val == new_val {
@@ -592,53 +624,25 @@ fn enqueue_tag_diffs(
             track_id,
             field_name: field_name.to_string(),
             field_value: new_val.clone(),
-            edited_at: now,
-            edited_by: device_id,
+            edited_at: ctx.now,
+            edited_by: ctx.device_id,
             version: base_version,
         };
         enqueue_outbox(
-            conn,
+            ctx.conn,
             CatalogEntityType::TrackTag,
             &format!("{track_id}:{field_name}"),
             MutationOp::Upsert,
             base_version,
             serde_json::to_value(&payload)?,
-            now,
+            ctx.now,
         )?;
-        known.track_tags.insert(key, (new_val, base_version));
-        summary.enqueued_mutations += 1;
+        ctx.known.track_tags.insert(key, (new_val, base_version));
+        ctx.summary.enqueued_mutations += 1;
         enqueued += 1;
     }
 
     Ok(enqueued)
-}
-
-fn cache_cover_art_tx(
-    conn: &Connection,
-    library_root: &Path,
-    art_hash: &str,
-    mime_type: &str,
-    bytes: &[u8],
-) -> Result<(), CoreError> {
-    let art_dir = library_root.join(".lomus").join("art");
-    fs::create_dir_all(&art_dir)?;
-    let cache_path = art_dir.join(art_hash);
-    if !cache_path.exists() {
-        let tmp_path = art_dir.join(format!("{}.tmp", Uuid::new_v4()));
-        fs::write(&tmp_path, bytes)?;
-        fs::rename(&tmp_path, &cache_path)?;
-    }
-    let cache_path_str = cache_path.to_string_lossy().to_string();
-    conn.execute(
-        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(art_hash) DO UPDATE SET
-            mime_type = excluded.mime_type,
-            byte_size = excluded.byte_size,
-            local_cached_path = COALESCE(cover_art_blobs.local_cached_path, excluded.local_cached_path)",
-        params![art_hash, mime_type, bytes.len() as i64, cache_path_str],
-    )?;
-    Ok(())
 }
 
 pub(crate) fn update_local_files_for_dir_rename(
@@ -711,31 +715,34 @@ fn is_cached_unchanged(conn: &Connection, entry: &ScannedEntry) -> Result<bool, 
     Ok(existing == Some((entry.file_size, entry.mtime_ns)))
 }
 
-fn load_locked_paths(conn: &Connection) -> Result<HashSet<String>, CoreError> {
-    let mut locked = HashSet::new();
+fn load_locked_paths(conn: &Connection) -> Result<LockedPaths, CoreError> {
+    let mut files = HashSet::new();
+    let mut dirs = HashSet::new();
     let mut stmt = conn.prepare("SELECT op_kind, payload_json FROM pending_fs_ops")?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
     for row in rows {
-        let (kind, raw_payload) = row?;
-        if let Ok(payload) = serde_json::from_str::<serde_json::Value>(&raw_payload) {
-            match kind.as_str() {
-                "write_tags" => {
-                    if let Some(p) = payload.get("relative_path").and_then(|v| v.as_str()) {
-                        locked.insert(p.to_string());
-                    }
+        let (kind_raw, raw_payload) = row?;
+        if PendingFsOpKind::parse(&kind_raw).is_some()
+            && let Ok(payload) = serde_json::from_str::<PendingFsOpPayload>(&raw_payload)
+        {
+            match payload {
+                PendingFsOpPayload::WriteTags { relative_path, .. } => {
+                    files.insert(relative_path);
                 }
-                "rename_file" => {
-                    if let Some(p) = payload.get("from_relative_path").and_then(|v| v.as_str()) {
-                        locked.insert(p.to_string());
-                    }
+                PendingFsOpPayload::RenameFile {
+                    from_relative_path, ..
+                } => {
+                    files.insert(from_relative_path);
                 }
-                _ => {}
+                PendingFsOpPayload::RenameDir { from_name, .. } => {
+                    dirs.insert(from_name);
+                }
             }
         }
     }
-    Ok(locked)
+    Ok(LockedPaths { files, dirs })
 }
 
 fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {

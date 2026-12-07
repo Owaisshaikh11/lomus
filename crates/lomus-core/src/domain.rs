@@ -201,12 +201,40 @@ impl PendingFsOpKind {
     }
 }
 
+/// Typed payload for a deferred local filesystem operation in `pending_fs_ops`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PendingFsOpPayload {
+    WriteTags {
+        relative_path: String,
+        track_id: Uuid,
+    },
+    RenameFile {
+        from_relative_path: String,
+        to_relative_path: String,
+        track_id: Option<Uuid>,
+    },
+    RenameDir {
+        from_name: String,
+        to_name: String,
+    },
+}
+
+impl PendingFsOpPayload {
+    pub fn kind(&self) -> PendingFsOpKind {
+        match self {
+            Self::WriteTags { .. } => PendingFsOpKind::WriteTags,
+            Self::RenameFile { .. } => PendingFsOpKind::RenameFile,
+            Self::RenameDir { .. } => PendingFsOpKind::RenameDir,
+        }
+    }
+}
+
 /// Entry persisted in `pending_fs_ops` when a file or folder is locked by an external player.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingFsOp {
     pub op_id: i64,
     pub op_kind: PendingFsOpKind,
-    pub payload: serde_json::Value,
+    pub payload: PendingFsOpPayload,
     pub attempts: i64,
     pub last_error: Option<String>,
     pub created_at: DateTime<Utc>,

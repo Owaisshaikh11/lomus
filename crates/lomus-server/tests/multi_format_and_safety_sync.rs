@@ -495,43 +495,51 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
 
     fs::copy(
         fixture_path("sample.mp3"),
-        lib_a.join("Mix").join("locked_song.mp3"),
+        lib_a.join("Mix").join("locked_track.mp3"),
     )
     .unwrap();
     fs::copy(
         fixture_path("sample.ogg"),
-        lib_a.join("Mix").join("unlocked_song.ogg"),
+        lib_a.join("Mix").join("unlocked_track.ogg"),
     )
     .unwrap();
     fs::copy(
         fixture_path("sample.mp3"),
-        lib_b.join("Mix").join("locked_song.mp3"),
+        lib_b.join("Mix").join("locked_track.mp3"),
     )
     .unwrap();
     fs::copy(
         fixture_path("sample.ogg"),
-        lib_b.join("Mix").join("unlocked_song.ogg"),
+        lib_b.join("Mix").join("unlocked_track.ogg"),
     )
     .unwrap();
 
     sync_device(&store_a, &creds).await.unwrap();
     sync_device(&store_b, &creds).await.unwrap();
 
-    // Device A edits tags on both Tracks and pushes.
+    // Device A edits tags on both Tracks (including consecutive offline edits on the same field) and pushes.
     let tracks_a = store_a.list_tracks().unwrap();
     let locked_track = tracks_a
         .iter()
-        .find(|t| t.canonical_filename == "locked_song.mp3")
+        .find(|t| t.canonical_filename == "locked_track.mp3")
         .unwrap();
     let unlocked_track = tracks_a
         .iter()
-        .find(|t| t.canonical_filename == "unlocked_song.ogg")
+        .find(|t| t.canonical_filename == "unlocked_track.ogg")
         .unwrap();
 
     update_track_tags(
         &store_a,
         locked_track.track_id,
-        &[("title", Some("Unlocked Later")), ("genre", Some("Synth"))],
+        &[("title", Some("Draft Title")), ("genre", Some("Synth"))],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+    update_track_tags(
+        &store_a,
+        locked_track.track_id,
+        &[("title", Some("Unlocked Later"))],
         None,
         &RealFsOps,
     )
@@ -546,11 +554,11 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     .unwrap();
     sync_device(&store_a, &creds).await.unwrap();
 
-    // Device B syncs while Audacious holds an active file lock on `locked_song.mp3`.
+    // Device B syncs while Audacious holds an active file lock on `locked_track.mp3`.
     let locked_flag = Arc::new(AtomicBool::new(true));
     let attempts = Arc::new(AtomicUsize::new(0));
     let sim_fs = SimulatedLockFsOps {
-        locked_substr: "locked_song.mp3".to_string(),
+        locked_substr: "locked_track.mp3".to_string(),
         locked: locked_flag.clone(),
         attempts: attempts.clone(),
         fast_delays: true,
@@ -565,12 +573,12 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     assert!(!sum_deferred.warnings.is_empty());
     assert_eq!(store_b.list_pending_fs_ops().unwrap().len(), 1);
 
-    // Unrelated `unlocked_song.ogg` succeeded in the same sync session.
-    let unlocked_b = inspect_audio_file(&lib_b.join("Mix").join("unlocked_song.ogg")).unwrap();
+    // Unrelated `unlocked_track.ogg` succeeded in the same sync session.
+    let unlocked_b = inspect_audio_file(&lib_b.join("Mix").join("unlocked_track.ogg")).unwrap();
     assert_eq!(unlocked_b.tags.title.as_deref(), Some("Synced Immediately"));
     // Locked file still retains old tags on disk.
     let locked_b_while_locked =
-        inspect_audio_file(&lib_b.join("Mix").join("locked_song.mp3")).unwrap();
+        inspect_audio_file(&lib_b.join("Mix").join("locked_track.mp3")).unwrap();
     assert_ne!(
         locked_b_while_locked.tags.title.as_deref(),
         Some("Unlocked Later")
@@ -585,7 +593,7 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     assert_eq!(sum_recovered.deferred_fs_ops, 0);
     assert!(store_b.list_pending_fs_ops().unwrap().is_empty());
 
-    let locked_b_after = inspect_audio_file(&lib_b.join("Mix").join("locked_song.mp3")).unwrap();
+    let locked_b_after = inspect_audio_file(&lib_b.join("Mix").join("locked_track.mp3")).unwrap();
     assert_eq!(locked_b_after.tags.title.as_deref(), Some("Unlocked Later"));
     assert_eq!(locked_b_after.tags.genre.as_deref(), Some("Synth"));
     assert_eq!(locked_b_after.stream_hash, locked_track.stream_hash);

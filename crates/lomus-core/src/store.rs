@@ -1,7 +1,7 @@
 use crate::audio::CoverArtData;
 use crate::domain::{
     CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PendingFsOp, PendingFsOpKind,
-    Playlist, PlaylistMembership, SyncOutboxItem, Track, TrackTag,
+    PendingFsOpPayload, Playlist, PlaylistMembership, SyncOutboxItem, Track, TrackTag,
 };
 use crate::error::CoreError;
 use crate::protocol::CatalogDeltaEntry;
@@ -382,34 +382,7 @@ impl LocalStore {
         library_root: &Path,
         art: &CoverArtData,
     ) -> Result<PathBuf, CoreError> {
-        let art_dir = library_root.join(".lomus").join("art");
-        fs::create_dir_all(&art_dir)?;
-        let cache_path = art_dir.join(&art.art_hash);
-        if !cache_path.exists() {
-            let tmp_path = art_dir.join(format!("{}.tmp", Uuid::new_v4()));
-            fs::write(&tmp_path, &art.bytes)?;
-            fs::rename(&tmp_path, &cache_path)?;
-        }
-
-        let cache_path_str = cache_path.to_string_lossy().to_string();
-        self.with_tx(|conn| {
-            conn.execute(
-                "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(art_hash) DO UPDATE SET
-                    mime_type = excluded.mime_type,
-                    byte_size = excluded.byte_size,
-                    local_cached_path = COALESCE(cover_art_blobs.local_cached_path, excluded.local_cached_path)",
-                params![
-                    art.art_hash,
-                    art.mime_type,
-                    art.bytes.len() as i64,
-                    cache_path_str,
-                ],
-            )?;
-            Ok(())
-        })?;
-        Ok(cache_path)
+        self.with_tx(|conn| cache_cover_art_tx(conn, library_root, art))
     }
 
     pub fn load_cached_cover_art(&self, art_hash: &str) -> Result<Option<CoverArtData>, CoreError> {
@@ -477,15 +450,12 @@ impl LocalStore {
 
     pub fn enqueue_pending_fs_op(
         &self,
-        op_kind: PendingFsOpKind,
-        payload: serde_json::Value,
+        payload: &PendingFsOpPayload,
         attempts: i64,
         last_error: &str,
     ) -> Result<i64, CoreError> {
         let now = Utc::now().to_rfc3339();
-        self.with_tx(|conn| {
-            enqueue_pending_fs_op_tx(conn, op_kind, &payload, attempts, last_error, &now)
-        })
+        self.with_tx(|conn| enqueue_pending_fs_op_tx(conn, payload, attempts, last_error, &now))
     }
 
     pub fn remove_pending_fs_op(&self, op_id: i64) -> Result<(), CoreError> {
@@ -746,10 +716,40 @@ pub(crate) fn upsert_local_cover_art(
     Ok(())
 }
 
+pub(crate) fn cache_cover_art_tx(
+    conn: &Connection,
+    library_root: &Path,
+    art: &CoverArtData,
+) -> Result<PathBuf, CoreError> {
+    let art_dir = library_root.join(".lomus").join("art");
+    fs::create_dir_all(&art_dir)?;
+    let cache_path = art_dir.join(&art.art_hash);
+    if !cache_path.exists() {
+        let tmp_path = art_dir.join(format!("{}.tmp", Uuid::new_v4()));
+        fs::write(&tmp_path, &art.bytes)?;
+        fs::rename(&tmp_path, &cache_path)?;
+    }
+    let cache_path_str = cache_path.to_string_lossy().to_string();
+    conn.execute(
+        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(art_hash) DO UPDATE SET
+            mime_type = excluded.mime_type,
+            byte_size = excluded.byte_size,
+            local_cached_path = COALESCE(cover_art_blobs.local_cached_path, excluded.local_cached_path)",
+        params![
+            art.art_hash,
+            art.mime_type,
+            art.bytes.len() as i64,
+            cache_path_str,
+        ],
+    )?;
+    Ok(cache_path)
+}
+
 pub(crate) fn enqueue_pending_fs_op_tx(
     conn: &Connection,
-    op_kind: PendingFsOpKind,
-    payload: &serde_json::Value,
+    payload: &PendingFsOpPayload,
     attempts: i64,
     last_error: &str,
     created_at: &str,
@@ -758,7 +758,7 @@ pub(crate) fn enqueue_pending_fs_op_tx(
         "INSERT INTO pending_fs_ops (op_kind, payload_json, attempts, last_error, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
-            op_kind.as_str(),
+            payload.kind().as_str(),
             serde_json::to_string(payload)?,
             attempts,
             last_error,

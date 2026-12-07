@@ -12,13 +12,14 @@ pub mod sync;
 pub use audio::{
     AudioInspection, CoverArtData, EMBEDDED_TAG_FIELDS, EmbeddedTags, SUPPORTED_AUDIO_EXTENSIONS,
     inspect_audio_file, is_supported_audio_file, write_tags_to_temp_and_verify,
+    write_tags_to_temp_and_verify_with_fs,
 };
 
 pub use credentials::{CredentialStore, MemoryCredentialStore};
 pub use domain::{
     ALL_TRACK_TAG_FIELDS, CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp,
-    PendingFsOp, PendingFsOpKind, Playlist, PlaylistMembership, ScanSummary, SyncOutboxItem, Track,
-    TrackTag, validate_track_tag_field,
+    PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary,
+    SyncOutboxItem, Track, TrackTag, validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};

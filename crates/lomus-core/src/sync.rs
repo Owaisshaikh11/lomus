@@ -1,10 +1,10 @@
 use crate::audio::{
     CoverArtData, EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file,
-    write_tags_to_temp_and_verify,
+    write_tags_to_temp_and_verify_with_fs,
 };
 use crate::credentials::CredentialStore;
 use crate::domain::{
-    CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOp, PendingFsOpKind, Playlist,
+    CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOp, PendingFsOpPayload, Playlist,
     ScanSummary, Track, TrackTag, validate_track_tag_field,
 };
 use crate::error::CoreError;
@@ -15,7 +15,7 @@ use crate::protocol::{
     MutationItem,
 };
 use crate::sanitize::{disambiguate_canonical_filename, disambiguate_playlist_name};
-use crate::scanner::{enqueue_outbox, scan_library_with_fs, update_local_files_for_dir_rename};
+use crate::scanner::{enqueue_outbox, scan_library_internal, update_local_files_for_dir_rename};
 use crate::store::{LocalStore, enqueue_pending_fs_op_tx, upsert_local_cover_art};
 use chrono::Utc;
 use reqwest::StatusCode;
@@ -45,6 +45,19 @@ pub struct SyncSummary {
     pub drained_fs_ops: usize,
     pub deferred_fs_ops: usize,
     pub warnings: Vec<String>,
+}
+
+struct SyncDiskContext<'a> {
+    store: &'a LocalStore,
+    library_root: &'a Path,
+    fs_ops: &'a dyn FsOps,
+    deferred_count: usize,
+    warnings: Vec<String>,
+}
+
+enum SingleFileTagOutcome {
+    Applied,
+    Deferred { attempts: i64, error: String },
 }
 
 /// Registers a **Device** with `lomus-server` and persists credentials + registration locally.
@@ -125,15 +138,25 @@ pub fn update_track_tags(
             if exists.is_none() {
                 upsert_local_cover_art(conn, &blob)?;
             }
-            enqueue_outbox(
-                conn,
-                CatalogEntityType::CoverArt,
-                &art.art_hash,
-                MutationOp::Upsert,
-                0,
-                serde_json::to_value(&blob)?,
-                now,
-            )?;
+            let pending_art: Option<i64> = conn
+                .query_row(
+                    "SELECT outbox_id FROM sync_outbox
+                     WHERE entity_type = 'cover_art' AND entity_id = ?1",
+                    params![art.art_hash],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if pending_art.is_none() {
+                enqueue_outbox(
+                    conn,
+                    CatalogEntityType::CoverArt,
+                    &art.art_hash,
+                    MutationOp::Upsert,
+                    0,
+                    serde_json::to_value(&blob)?,
+                    now,
+                )?;
+            }
         }
 
         for &(field_name, field_value) in updates {
@@ -153,6 +176,7 @@ pub fn update_track_tags(
                 .optional()?
                 .unwrap_or(0);
 
+            let entity_id = format!("{track_id}:{field_name}");
             let tag = TrackTag {
                 track_id,
                 field_name: field_name.to_string(),
@@ -161,15 +185,26 @@ pub fn update_track_tags(
                 edited_by: device_id,
                 version: existing_version,
             };
-            enqueue_outbox(
-                conn,
-                CatalogEntityType::TrackTag,
-                &format!("{track_id}:{field_name}"),
-                MutationOp::Upsert,
-                existing_version,
-                serde_json::to_value(&tag)?,
-                now,
+            let payload_json = serde_json::to_string(&tag)?;
+
+            // Coalesce consecutive offline edits to the same tag field before syncing.
+            let updated_existing = conn.execute(
+                "UPDATE sync_outbox
+                 SET payload_json = ?2, created_at = ?3
+                 WHERE entity_type = 'track_tag' AND entity_id = ?1",
+                params![entity_id, payload_json, now.to_rfc3339()],
             )?;
+            if updated_existing == 0 {
+                enqueue_outbox(
+                    conn,
+                    CatalogEntityType::TrackTag,
+                    &entity_id,
+                    MutationOp::Upsert,
+                    existing_version,
+                    serde_json::to_value(&tag)?,
+                    now,
+                )?;
+            }
 
             conn.execute(
                 "INSERT INTO track_tags (
@@ -193,19 +228,17 @@ pub fn update_track_tags(
         Ok(())
     })?;
 
-    let mut warnings = Vec::new();
+    let mut ctx = SyncDiskContext {
+        store,
+        library_root: &library_root,
+        fs_ops,
+        deferred_count: 0,
+        warnings: Vec::new(),
+    };
     if embedded_touched {
-        let mut deferred = 0usize;
-        materialize_track_tags_on_disk(
-            store,
-            &library_root,
-            track_id,
-            fs_ops,
-            &mut deferred,
-            &mut warnings,
-        )?;
+        materialize_track_tags_on_disk(&mut ctx, track_id)?;
     }
-    Ok(warnings)
+    Ok(ctx.warnings)
 }
 
 /// Pulls monotonic `catalog_seq` deltas, scans local audio files, and pushes `sync_outbox`.
@@ -229,36 +262,32 @@ pub async fn sync_device_with_fs(
         .load_token(device_id)?
         .ok_or(CoreError::NotInitialized)?;
 
-    let mut warnings = Vec::new();
-    let mut deferred_fs_ops = 0usize;
+    let mut ctx = SyncDiskContext {
+        store,
+        library_root: &library_root,
+        fs_ops,
+        deferred_count: 0,
+        warnings: Vec::new(),
+    };
 
     // 0. Drain deferred sharing-violation operations before scanning new diffs.
-    let drained_fs_ops = drain_pending_fs_ops(
-        store,
-        &library_root,
-        fs_ops,
-        &mut deferred_fs_ops,
-        &mut warnings,
-    )?;
+    let drained_fs_ops = drain_pending_fs_ops(&mut ctx)?;
 
     let client = reqwest::Client::new();
 
     // 1. Pull Catalog deltas before scanning so local files match existing Catalog identities.
     let initial_deltas = pull_deltas(store, &client, &server_url, &token).await?;
     let mut pulled_deltas = initial_deltas.len();
-    materialize_pulled_deltas(
-        store,
-        &library_root,
-        &initial_deltas,
-        fs_ops,
-        &mut deferred_fs_ops,
-        &mut warnings,
-    )?;
+    materialize_pulled_deltas(&mut ctx, &initial_deltas)?;
 
     // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
-    let scan = scan_library_with_fs(store, &library_root, fs_ops)?;
-    deferred_fs_ops += scan.deferred_fs_ops;
-    warnings.extend(scan.warnings.clone());
+    let (scan, tracks_needing_catalog_tags) = scan_library_internal(store, &library_root, fs_ops)?;
+    ctx.deferred_count += scan.deferred_fs_ops;
+    ctx.warnings.extend(scan.warnings.clone());
+
+    for track_id in tracks_needing_catalog_tags {
+        materialize_track_tags_on_disk(&mut ctx, track_id)?;
+    }
 
     // 3. Push pending sync_outbox batches, retiring only mutations confirmed in `applied`,
     //    and auto-disambiguating `409 case_collision` responses with ` (2)`.
@@ -326,22 +355,8 @@ pub async fn sync_device_with_fs(
                     collision_retries += 1;
                     let latest = pull_deltas(store, &client, &server_url, &token).await?;
                     pulled_deltas += latest.len();
-                    materialize_pulled_deltas(
-                        store,
-                        &library_root,
-                        &latest,
-                        fs_ops,
-                        &mut deferred_fs_ops,
-                        &mut warnings,
-                    )?;
-                    resolve_case_collision_in_outbox(
-                        store,
-                        &library_root,
-                        parsed.collision.as_ref(),
-                        fs_ops,
-                        &mut deferred_fs_ops,
-                        &mut warnings,
-                    )?;
+                    materialize_pulled_deltas(&mut ctx, &latest)?;
+                    resolve_case_collision_in_outbox(&mut ctx, parsed.collision.as_ref())?;
                     continue;
                 }
 
@@ -360,6 +375,7 @@ pub async fn sync_device_with_fs(
     if pushed_mutations > 0 {
         let post_push = pull_deltas(store, &client, &server_url, &token).await?;
         pulled_deltas += post_push.len();
+        materialize_pulled_deltas(&mut ctx, &post_push)?;
     }
 
     let last_pulled_seq = store.get_last_pulled_seq()?;
@@ -369,8 +385,8 @@ pub async fn sync_device_with_fs(
         pulled_deltas,
         last_pulled_seq,
         drained_fs_ops,
-        deferred_fs_ops,
-        warnings,
+        deferred_fs_ops: ctx.deferred_count,
+        warnings: ctx.warnings,
     })
 }
 
@@ -401,46 +417,39 @@ async fn pull_deltas(
     Ok(body.deltas)
 }
 
-fn drain_pending_fs_ops(
-    store: &LocalStore,
-    library_root: &Path,
-    fs_ops: &dyn FsOps,
-    deferred_count: &mut usize,
-    warnings: &mut Vec<String>,
-) -> Result<usize, CoreError> {
-    let ops = store.list_pending_fs_ops()?;
+fn drain_pending_fs_ops(ctx: &mut SyncDiskContext<'_>) -> Result<usize, CoreError> {
+    let ops = ctx.store.list_pending_fs_ops()?;
     let mut drained = 0usize;
 
     for op in ops {
-        match op.op_kind {
-            PendingFsOpKind::RenameDir => {
-                let from_name = op.payload["from_name"].as_str().unwrap_or_default();
-                let to_name = op.payload["to_name"].as_str().unwrap_or_default();
-                let from_path = library_root.join(from_name);
-                let to_path = library_root.join(to_name);
+        match op.payload.clone() {
+            PendingFsOpPayload::RenameDir { from_name, to_name } => {
+                let from_path = ctx.library_root.join(&from_name);
+                let to_path = ctx.library_root.join(&to_name);
                 if !from_path.exists() && to_path.exists() {
-                    store.remove_pending_fs_op(op.op_id)?;
+                    ctx.store.remove_pending_fs_op(op.op_id)?;
                     drained += 1;
                     continue;
                 }
-                let (res, attempts) =
-                    retry_on_sharing_violation(fs_ops, || fs_ops.rename_dir(&from_path, &to_path));
+                let (res, attempts) = retry_on_sharing_violation(ctx.fs_ops, || {
+                    ctx.fs_ops.rename_dir(&from_path, &to_path)
+                });
                 match res {
                     Ok(()) => {
-                        store.with_tx(|conn| {
-                            update_local_files_for_dir_rename(conn, from_name, to_name)
+                        ctx.store.with_tx(|conn| {
+                            update_local_files_for_dir_rename(conn, &from_name, &to_name)
                         })?;
-                        store.remove_pending_fs_op(op.op_id)?;
+                        ctx.store.remove_pending_fs_op(op.op_id)?;
                         drained += 1;
                     }
-                    Err(err) if fs_ops.is_sharing_violation(&err) => {
-                        store.record_pending_fs_op_error(
+                    Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+                        ctx.store.record_pending_fs_op_error(
                             op.op_id,
                             attempts as i64,
                             &err.to_string(),
                         )?;
-                        *deferred_count += 1;
-                        warnings.push(format!(
+                        ctx.deferred_count += 1;
+                        ctx.warnings.push(format!(
                             "Deferred playlist rename '{}' -> '{}' still locked ({err})",
                             from_name, to_name
                         ));
@@ -448,20 +457,24 @@ fn drain_pending_fs_ops(
                     Err(err) => return Err(err.into()),
                 }
             }
-            PendingFsOpKind::RenameFile => {
-                let from_rel = op.payload["from_relative_path"]
-                    .as_str()
-                    .unwrap_or_default();
-                let to_rel = op.payload["to_relative_path"].as_str().unwrap_or_default();
-                let from_path = library_root.join(from_rel);
-                let to_path = library_root.join(to_rel);
+            PendingFsOpPayload::RenameFile {
+                from_relative_path,
+                to_relative_path,
+                track_id,
+            } => {
+                let from_path = ctx.library_root.join(&from_relative_path);
+                let to_path = ctx.library_root.join(&to_relative_path);
                 if !from_path.exists() && to_path.exists() {
-                    store.remove_pending_fs_op(op.op_id)?;
+                    ctx.store.remove_pending_fs_op(op.op_id)?;
                     drained += 1;
+                    if let Some(tid) = track_id {
+                        materialize_track_tags_on_disk(ctx, tid)?;
+                    }
                     continue;
                 }
-                let (res, attempts) =
-                    retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&from_path, &to_path));
+                let (res, attempts) = retry_on_sharing_violation(ctx.fs_ops, || {
+                    ctx.fs_ops.rename_file(&from_path, &to_path)
+                });
                 match res {
                     Ok(()) => {
                         let new_filename = to_path
@@ -469,36 +482,41 @@ fn drain_pending_fs_ops(
                             .and_then(|n| n.to_str())
                             .unwrap_or_default()
                             .to_string();
-                        store.with_tx(|conn| {
+                        ctx.store.with_tx(|conn| {
                             conn.execute(
                                 "UPDATE local_files
                                  SET relative_path = ?2, filename = ?3
                                  WHERE relative_path = ?1",
-                                params![from_rel, to_rel, new_filename],
+                                params![from_relative_path, to_relative_path, new_filename],
                             )?;
                             Ok(())
                         })?;
-                        store.remove_pending_fs_op(op.op_id)?;
+                        ctx.store.remove_pending_fs_op(op.op_id)?;
                         drained += 1;
+                        if let Some(tid) = track_id {
+                            materialize_track_tags_on_disk(ctx, tid)?;
+                        }
                     }
-                    Err(err) if fs_ops.is_sharing_violation(&err) => {
-                        store.record_pending_fs_op_error(
+                    Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+                        ctx.store.record_pending_fs_op_error(
                             op.op_id,
                             attempts as i64,
                             &err.to_string(),
                         )?;
-                        *deferred_count += 1;
-                        warnings.push(format!(
+                        ctx.deferred_count += 1;
+                        ctx.warnings.push(format!(
                             "Deferred file rename '{}' -> '{}' still locked ({err})",
-                            from_rel, to_rel
+                            from_relative_path, to_relative_path
                         ));
                     }
                     Err(err) => return Err(err.into()),
                 }
             }
-            PendingFsOpKind::WriteTags => {
-                if drain_write_tags_op(store, library_root, &op, fs_ops, deferred_count, warnings)?
-                {
+            PendingFsOpPayload::WriteTags {
+                relative_path,
+                track_id,
+            } => {
+                if drain_write_tags_op(ctx, &op, &relative_path, track_id)? {
                     drained += 1;
                 }
             }
@@ -509,62 +527,86 @@ fn drain_pending_fs_ops(
 }
 
 fn drain_write_tags_op(
-    store: &LocalStore,
-    library_root: &Path,
+    ctx: &mut SyncDiskContext<'_>,
     op: &PendingFsOp,
-    fs_ops: &dyn FsOps,
-    deferred_count: &mut usize,
-    warnings: &mut Vec<String>,
+    rel_path: &str,
+    track_id: Uuid,
 ) -> Result<bool, CoreError> {
-    let rel_path = op.payload["relative_path"].as_str().unwrap_or_default();
-    let track_id_str = op.payload["track_id"].as_str().unwrap_or_default();
-    let track_id = Uuid::parse_str(track_id_str)?;
-    let target_path = library_root.join(rel_path);
+    let target_path = ctx.library_root.join(rel_path);
     if !target_path.exists() {
-        store.remove_pending_fs_op(op.op_id)?;
+        ctx.store.remove_pending_fs_op(op.op_id)?;
         return Ok(true);
     }
 
-    let Some(track) = store
+    let Some(track) = ctx
+        .store
         .list_tracks()?
         .into_iter()
         .find(|t| t.track_id == track_id)
     else {
-        store.remove_pending_fs_op(op.op_id)?;
+        ctx.store.remove_pending_fs_op(op.op_id)?;
         return Ok(true);
     };
 
-    let desired_tags = build_desired_embedded_tags(store, track_id, &target_path)?;
-    let tmp_path = write_tags_to_temp_and_verify(
-        library_root,
+    match apply_track_tags_to_single_file(ctx, rel_path, &track)? {
+        SingleFileTagOutcome::Applied => {
+            ctx.store.remove_pending_fs_op(op.op_id)?;
+            Ok(true)
+        }
+        SingleFileTagOutcome::Deferred { attempts, error } => {
+            ctx.store
+                .record_pending_fs_op_error(op.op_id, attempts, &error)?;
+            ctx.deferred_count += 1;
+            ctx.warnings.push(format!(
+                "Deferred tag write for '{}' still locked ({error})",
+                rel_path
+            ));
+            Ok(false)
+        }
+    }
+}
+
+fn apply_track_tags_to_single_file(
+    ctx: &SyncDiskContext<'_>,
+    rel_path: &str,
+    track: &Track,
+) -> Result<SingleFileTagOutcome, CoreError> {
+    let target_path = ctx.library_root.join(rel_path);
+    let desired_tags = build_desired_embedded_tags(ctx.store, track.track_id, &target_path)?;
+    let desired_digest = desired_tags.digest();
+
+    let tmp_path = match write_tags_to_temp_and_verify_with_fs(
+        ctx.library_root,
         &target_path,
         &track.codec,
         &track.stream_hash,
         &desired_tags,
-    )?;
+        ctx.fs_ops,
+    ) {
+        Ok(p) => p,
+        Err(CoreError::Io(err)) if ctx.fs_ops.is_sharing_violation(&err) => {
+            return Ok(SingleFileTagOutcome::Deferred {
+                attempts: (ctx.fs_ops.retry_delays().len() + 1) as i64,
+                error: err.to_string(),
+            });
+        }
+        Err(err) => return Err(err),
+    };
 
-    let (res, attempts) =
-        retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&tmp_path, &target_path));
+    let (res, attempts) = retry_on_sharing_violation(ctx.fs_ops, || {
+        ctx.fs_ops.rename_file(&tmp_path, &target_path)
+    });
     match res {
         Ok(()) => {
-            update_local_file_stat_and_digest(
-                store,
-                rel_path,
-                &target_path,
-                &desired_tags.digest(),
-            )?;
-            store.remove_pending_fs_op(op.op_id)?;
-            Ok(true)
+            update_local_file_stat_and_digest(ctx.store, rel_path, &target_path, &desired_digest)?;
+            Ok(SingleFileTagOutcome::Applied)
         }
-        Err(err) if fs_ops.is_sharing_violation(&err) => {
+        Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
             let _ = fs::remove_file(&tmp_path);
-            store.record_pending_fs_op_error(op.op_id, attempts as i64, &err.to_string())?;
-            *deferred_count += 1;
-            warnings.push(format!(
-                "Deferred tag write for '{}' still locked ({err})",
-                rel_path
-            ));
-            Ok(false)
+            Ok(SingleFileTagOutcome::Deferred {
+                attempts: attempts as i64,
+                error: err.to_string(),
+            })
         }
         Err(err) => {
             let _ = fs::remove_file(&tmp_path);
@@ -574,12 +616,8 @@ fn drain_write_tags_op(
 }
 
 fn materialize_pulled_deltas(
-    store: &LocalStore,
-    library_root: &Path,
+    ctx: &mut SyncDiskContext<'_>,
     deltas: &[CatalogDeltaEntry],
-    fs_ops: &dyn FsOps,
-    deferred_count: &mut usize,
-    warnings: &mut Vec<String>,
 ) -> Result<(), CoreError> {
     if deltas.is_empty() {
         return Ok(());
@@ -604,14 +642,7 @@ fn materialize_pulled_deltas(
             }
             CatalogEntityType::Playlist => {
                 if let Ok(playlist) = serde_json::from_value::<Playlist>(delta.payload.clone()) {
-                    align_local_playlist_dir(
-                        store,
-                        library_root,
-                        &playlist,
-                        fs_ops,
-                        deferred_count,
-                        warnings,
-                    )?;
+                    align_local_playlist_dir(ctx, &playlist)?;
                 }
             }
             CatalogEntityType::PlaylistMembership | CatalogEntityType::CoverArt => {}
@@ -619,39 +650,21 @@ fn materialize_pulled_deltas(
     }
 
     for track_id in renamed_tracks {
-        align_local_track_filenames(
-            store,
-            library_root,
-            track_id,
-            fs_ops,
-            deferred_count,
-            warnings,
-        )?;
+        align_local_track_filenames(ctx, track_id)?;
     }
 
     for track_id in tagged_tracks {
-        materialize_track_tags_on_disk(
-            store,
-            library_root,
-            track_id,
-            fs_ops,
-            deferred_count,
-            warnings,
-        )?;
+        materialize_track_tags_on_disk(ctx, track_id)?;
     }
 
     Ok(())
 }
 
 fn align_local_playlist_dir(
-    store: &LocalStore,
-    library_root: &Path,
+    ctx: &mut SyncDiskContext<'_>,
     playlist: &Playlist,
-    fs_ops: &dyn FsOps,
-    deferred_count: &mut usize,
-    warnings: &mut Vec<String>,
 ) -> Result<(), CoreError> {
-    let pending_outbox_collides = store.pending_outbox()?.into_iter().any(|item| {
+    let pending_outbox_collides = ctx.store.pending_outbox()?.into_iter().any(|item| {
         item.entity_type == CatalogEntityType::Playlist
             && serde_json::from_value::<Playlist>(item.payload)
                 .ok()
@@ -664,14 +677,16 @@ fn align_local_playlist_dir(
         return Ok(());
     }
 
-    let member_track_ids: HashSet<Uuid> = store
+    let member_track_ids: HashSet<Uuid> = ctx
+        .store
         .list_playlist_memberships()?
         .into_iter()
         .filter(|m| m.playlist_id == playlist.playlist_id && m.deleted_at.is_none())
         .map(|m| m.track_id)
         .collect();
 
-    let old_names: HashSet<String> = store
+    let old_names: HashSet<String> = ctx
+        .store
         .list_local_files()?
         .into_iter()
         .filter(|lf| {
@@ -685,31 +700,30 @@ fn align_local_playlist_dir(
         .collect();
 
     for old_name in old_names {
-        let from_path = library_root.join(&old_name);
-        let to_path = library_root.join(&playlist.name);
+        let from_path = ctx.library_root.join(&old_name);
+        let to_path = ctx.library_root.join(&playlist.name);
         if !from_path.exists() || to_path.exists() {
             continue;
         }
         let (res, attempts) =
-            retry_on_sharing_violation(fs_ops, || fs_ops.rename_dir(&from_path, &to_path));
+            retry_on_sharing_violation(ctx.fs_ops, || ctx.fs_ops.rename_dir(&from_path, &to_path));
         match res {
             Ok(()) => {
-                store.with_tx(|conn| {
+                ctx.store.with_tx(|conn| {
                     update_local_files_for_dir_rename(conn, &old_name, &playlist.name)
                 })?;
             }
-            Err(err) if fs_ops.is_sharing_violation(&err) => {
-                store.enqueue_pending_fs_op(
-                    PendingFsOpKind::RenameDir,
-                    serde_json::json!({
-                        "from_name": old_name,
-                        "to_name": playlist.name,
-                    }),
+            Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+                ctx.store.enqueue_pending_fs_op(
+                    &PendingFsOpPayload::RenameDir {
+                        from_name: old_name.clone(),
+                        to_name: playlist.name.clone(),
+                    },
                     attempts as i64,
                     &err.to_string(),
                 )?;
-                *deferred_count += 1;
-                warnings.push(format!(
+                ctx.deferred_count += 1;
+                ctx.warnings.push(format!(
                     "Deferred playlist rename '{}' -> '{}' ({err})",
                     old_name, playlist.name
                 ));
@@ -721,14 +735,11 @@ fn align_local_playlist_dir(
 }
 
 fn align_local_track_filenames(
-    store: &LocalStore,
-    library_root: &Path,
+    ctx: &mut SyncDiskContext<'_>,
     track_id: Uuid,
-    fs_ops: &dyn FsOps,
-    deferred_count: &mut usize,
-    warnings: &mut Vec<String>,
 ) -> Result<(), CoreError> {
-    let Some(track) = store
+    let Some(track) = ctx
+        .store
         .list_tracks()?
         .into_iter()
         .find(|t| t.track_id == track_id)
@@ -736,7 +747,8 @@ fn align_local_track_filenames(
         return Ok(());
     };
 
-    let matching_files: Vec<_> = store
+    let matching_files: Vec<_> = ctx
+        .store
         .list_local_files()?
         .into_iter()
         .filter(|lf| {
@@ -747,17 +759,17 @@ fn align_local_track_filenames(
         .collect();
 
     for lf in matching_files {
-        let from_path = library_root.join(&lf.relative_path);
+        let from_path = ctx.library_root.join(&lf.relative_path);
         let to_rel = format!("{}/{}", lf.playlist_name, track.canonical_filename);
-        let to_path = library_root.join(&to_rel);
+        let to_path = ctx.library_root.join(&to_rel);
         if !from_path.exists() || to_path.exists() {
             continue;
         }
         let (res, attempts) =
-            retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&from_path, &to_path));
+            retry_on_sharing_violation(ctx.fs_ops, || ctx.fs_ops.rename_file(&from_path, &to_path));
         match res {
             Ok(()) => {
-                store.with_tx(|conn| {
+                ctx.store.with_tx(|conn| {
                     conn.execute(
                         "UPDATE local_files
                          SET relative_path = ?2, filename = ?3, track_id = ?4
@@ -772,19 +784,18 @@ fn align_local_track_filenames(
                     Ok(())
                 })?;
             }
-            Err(err) if fs_ops.is_sharing_violation(&err) => {
-                store.enqueue_pending_fs_op(
-                    PendingFsOpKind::RenameFile,
-                    serde_json::json!({
-                        "from_relative_path": lf.relative_path,
-                        "to_relative_path": to_rel,
-                        "track_id": track_id.to_string(),
-                    }),
+            Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+                ctx.store.enqueue_pending_fs_op(
+                    &PendingFsOpPayload::RenameFile {
+                        from_relative_path: lf.relative_path.clone(),
+                        to_relative_path: to_rel.clone(),
+                        track_id: Some(track_id),
+                    },
                     attempts as i64,
                     &err.to_string(),
                 )?;
-                *deferred_count += 1;
-                warnings.push(format!(
+                ctx.deferred_count += 1;
+                ctx.warnings.push(format!(
                     "Deferred filename sync '{}' -> '{}' ({err})",
                     lf.relative_path, to_rel
                 ));
@@ -796,14 +807,11 @@ fn align_local_track_filenames(
 }
 
 fn materialize_track_tags_on_disk(
-    store: &LocalStore,
-    library_root: &Path,
+    ctx: &mut SyncDiskContext<'_>,
     track_id: Uuid,
-    fs_ops: &dyn FsOps,
-    deferred_count: &mut usize,
-    warnings: &mut Vec<String>,
 ) -> Result<(), CoreError> {
-    let Some(track) = store
+    let Some(track) = ctx
+        .store
         .list_tracks()?
         .into_iter()
         .find(|t| t.track_id == track_id)
@@ -811,74 +819,56 @@ fn materialize_track_tags_on_disk(
         return Ok(());
     };
 
-    let locked_write_paths: HashSet<String> = store
+    let locked_paths: HashSet<String> = ctx
+        .store
         .list_pending_fs_ops()?
         .into_iter()
-        .filter(|op| op.op_kind == PendingFsOpKind::WriteTags)
-        .filter_map(|op| op.payload["relative_path"].as_str().map(str::to_string))
+        .filter_map(|op| match op.payload {
+            PendingFsOpPayload::WriteTags { relative_path, .. } => Some(relative_path),
+            PendingFsOpPayload::RenameFile {
+                from_relative_path, ..
+            } => Some(from_relative_path),
+            PendingFsOpPayload::RenameDir { .. } => None,
+        })
         .collect();
 
-    let local_copies: Vec<_> = store
+    let local_copies: Vec<_> = ctx
+        .store
         .list_local_files()?
         .into_iter()
         .filter(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
         .collect();
 
     for lf in local_copies {
-        if locked_write_paths.contains(&lf.relative_path) {
+        if locked_paths.contains(&lf.relative_path) {
             continue;
         }
-        let target_path = library_root.join(&lf.relative_path);
+        let target_path = ctx.library_root.join(&lf.relative_path);
         if !target_path.exists() {
             continue;
         }
 
-        let desired_tags = build_desired_embedded_tags(store, track_id, &target_path)?;
-        let desired_digest = desired_tags.digest();
-        if lf.last_tags_digest == desired_digest {
+        let desired_tags = build_desired_embedded_tags(ctx.store, track_id, &target_path)?;
+        if lf.last_tags_digest == desired_tags.digest() {
             continue;
         }
 
-        let tmp_path = write_tags_to_temp_and_verify(
-            library_root,
-            &target_path,
-            &track.codec,
-            &track.stream_hash,
-            &desired_tags,
-        )?;
-
-        let (res, attempts) =
-            retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&tmp_path, &target_path));
-        match res {
-            Ok(()) => {
-                update_local_file_stat_and_digest(
-                    store,
-                    &lf.relative_path,
-                    &target_path,
-                    &desired_digest,
-                )?;
-            }
-            Err(err) if fs_ops.is_sharing_violation(&err) => {
-                let _ = fs::remove_file(&tmp_path);
-                store.enqueue_pending_fs_op(
-                    PendingFsOpKind::WriteTags,
-                    serde_json::json!({
-                        "relative_path": lf.relative_path,
-                        "track_id": track_id.to_string(),
-                    }),
-                    attempts as i64,
-                    &err.to_string(),
-                )?;
-                *deferred_count += 1;
-                warnings.push(format!(
-                    "Deferred tag write for locked file '{}' ({err})",
-                    lf.relative_path
-                ));
-            }
-            Err(err) => {
-                let _ = fs::remove_file(&tmp_path);
-                return Err(err.into());
-            }
+        if let SingleFileTagOutcome::Deferred { attempts, error } =
+            apply_track_tags_to_single_file(ctx, &lf.relative_path, &track)?
+        {
+            ctx.store.enqueue_pending_fs_op(
+                &PendingFsOpPayload::WriteTags {
+                    relative_path: lf.relative_path.clone(),
+                    track_id,
+                },
+                attempts,
+                &error,
+            )?;
+            ctx.deferred_count += 1;
+            ctx.warnings.push(format!(
+                "Deferred tag write for locked file '{}' ({error})",
+                lf.relative_path
+            ));
         }
     }
 
@@ -940,13 +930,17 @@ fn update_local_file_stat_and_digest(
 }
 
 fn resolve_case_collision_in_outbox(
-    store: &LocalStore,
-    library_root: &Path,
+    ctx: &mut SyncDiskContext<'_>,
     collision: Option<&CollisionErrorDetails>,
-    fs_ops: &dyn FsOps,
-    deferred_count: &mut usize,
-    warnings: &mut Vec<String>,
 ) -> Result<(), CoreError> {
+    let SyncDiskContext {
+        store,
+        library_root,
+        fs_ops,
+        deferred_count,
+        warnings,
+    } = ctx;
+
     store.with_tx(|conn| {
         let mut active_playlists_ci: HashMap<String, Uuid> = HashMap::new();
         {
@@ -1005,7 +999,7 @@ fn resolve_case_collision_in_outbox(
                     let from_dir = library_root.join(&old_name);
                     let to_dir = library_root.join(&disambig);
                     if from_dir.exists() && !to_dir.exists() {
-                        let (res, attempts) = retry_on_sharing_violation(fs_ops, || {
+                        let (res, attempts) = retry_on_sharing_violation(*fs_ops, || {
                             fs_ops.rename_dir(&from_dir, &to_dir)
                         });
                         match res {
@@ -1015,11 +1009,10 @@ fn resolve_case_collision_in_outbox(
                             Err(err) if fs_ops.is_sharing_violation(&err) => {
                                 enqueue_pending_fs_op_tx(
                                     conn,
-                                    PendingFsOpKind::RenameDir,
-                                    &serde_json::json!({
-                                        "from_name": old_name,
-                                        "to_name": disambig,
-                                    }),
+                                    &PendingFsOpPayload::RenameDir {
+                                        from_name: old_name.clone(),
+                                        to_name: disambig.clone(),
+                                    },
                                     attempts as i64,
                                     &err.to_string(),
                                     &Utc::now().to_rfc3339(),
@@ -1068,7 +1061,7 @@ fn resolve_case_collision_in_outbox(
                         library_root,
                         &track,
                         &disambig,
-                        fs_ops,
+                        *fs_ops,
                         deferred_count,
                     )?;
 
@@ -1087,7 +1080,6 @@ fn resolve_case_collision_in_outbox(
             }
         }
 
-        // Rotate batch idempotency_key so the corrected outbox batch submits cleanly.
         if let Some(first) = outbox.first() {
             conn.execute(
                 "UPDATE sync_outbox SET idempotency_key = ?2 WHERE outbox_id = ?1",
@@ -1142,12 +1134,11 @@ fn rename_local_files_for_track_collision(
             Err(err) if fs_ops.is_sharing_violation(&err) => {
                 enqueue_pending_fs_op_tx(
                     conn,
-                    PendingFsOpKind::RenameFile,
-                    &serde_json::json!({
-                        "from_relative_path": old_rel,
-                        "to_relative_path": to_rel,
-                        "track_id": track.track_id.to_string(),
-                    }),
+                    &PendingFsOpPayload::RenameFile {
+                        from_relative_path: old_rel,
+                        to_relative_path: to_rel,
+                        track_id: Some(track.track_id),
+                    },
                     attempts as i64,
                     &err.to_string(),
                     &Utc::now().to_rfc3339(),

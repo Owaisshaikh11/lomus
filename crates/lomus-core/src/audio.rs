@@ -1,4 +1,5 @@
 use crate::error::CoreError;
+use crate::fs_ops::{FsOps, RealFsOps, retry_on_sharing_violation};
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
@@ -191,6 +192,26 @@ pub fn write_tags_to_temp_and_verify(
     expected_stream_hash: &str,
     tags: &EmbeddedTags,
 ) -> Result<PathBuf, CoreError> {
+    write_tags_to_temp_and_verify_with_fs(
+        library_root,
+        source_path,
+        expected_codec,
+        expected_stream_hash,
+        tags,
+        &RealFsOps,
+    )
+}
+
+/// Copies `source_path` into `<library_root>/.lomus/tmp/` using `fs_ops` retry policy on read
+/// sharing violations, writes `tags`, verifies the audio-stream hash, and returns the temp path.
+pub fn write_tags_to_temp_and_verify_with_fs(
+    library_root: &Path,
+    source_path: &Path,
+    expected_codec: &str,
+    expected_stream_hash: &str,
+    tags: &EmbeddedTags,
+    fs_ops: &dyn FsOps,
+) -> Result<PathBuf, CoreError> {
     let tmp_dir = library_root.join(".lomus").join("tmp");
     fs::create_dir_all(&tmp_dir)?;
 
@@ -199,7 +220,12 @@ pub fn write_tags_to_temp_and_verify(
         .and_then(|e| e.to_str())
         .unwrap_or("bin");
     let tmp_path = tmp_dir.join(format!("{}.{ext}", Uuid::new_v4()));
-    fs::copy(source_path, &tmp_path)?;
+    let (copy_res, _) =
+        retry_on_sharing_violation(fs_ops, || fs::copy(source_path, &tmp_path).map(|_| ()));
+    if let Err(err) = copy_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err.into());
+    }
 
     let res = (|| -> Result<(), CoreError> {
         write_tags_in_file(&tmp_path, tags)?;
