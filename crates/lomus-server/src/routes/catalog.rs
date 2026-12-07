@@ -5,8 +5,8 @@ use axum::Json;
 use axum::extract::{Query, State};
 use lomus_core::{
     AppliedMutation, CatalogDeltaEntry, CatalogDeltasResponse, CatalogEntityType,
-    CatalogMutationsRequest, CatalogMutationsResponse, MutationOp, Playlist, PlaylistMembership,
-    Track,
+    CatalogMutationsRequest, CatalogMutationsResponse, CoverArtBlob, MutationOp, Playlist,
+    PlaylistMembership, Track, TrackTag, validate_track_tag_field,
 };
 use serde::Deserialize;
 use sqlx::{Postgres, Transaction};
@@ -69,9 +69,13 @@ pub async fn post_mutations(
                         "playlist entity_id does not match payload.playlist_id",
                     ));
                 }
-                let updated =
-                    apply_playlist_upsert(&mut tx, device.device_id, item.base_version, &mut playlist)
-                        .await?;
+                let updated = apply_playlist_upsert(
+                    &mut tx,
+                    device.device_id,
+                    item.base_version,
+                    &mut playlist,
+                )
+                .await?;
                 let ver = updated.version;
                 (serde_json::to_value(&updated)?, ver)
             }
@@ -107,6 +111,42 @@ pub async fn post_mutations(
                 .await?;
                 let ver = updated.version;
                 (serde_json::to_value(&updated)?, ver)
+            }
+            CatalogEntityType::TrackTag => {
+                let tag: TrackTag = serde_json::from_value(item.payload.clone())?;
+                if format!("{}:{}", tag.track_id, tag.field_name) != item.entity_id {
+                    return Err(ServerError::bad_request(
+                        "entity_id_mismatch",
+                        "track_tag entity_id must be '<track_id>:<field_name>'",
+                    ));
+                }
+                if let Err(msg) =
+                    validate_track_tag_field(&tag.field_name, tag.field_value.as_deref())
+                {
+                    return Err(ServerError::bad_request("invalid_tag_field", msg));
+                }
+                let updated =
+                    apply_track_tag_upsert(&mut tx, device.device_id, item.base_version, &tag)
+                        .await?;
+                let ver = updated.version;
+                (serde_json::to_value(&updated)?, ver)
+            }
+            CatalogEntityType::CoverArt => {
+                let art: CoverArtBlob = serde_json::from_value(item.payload.clone())?;
+                if art.art_hash != item.entity_id {
+                    return Err(ServerError::bad_request(
+                        "entity_id_mismatch",
+                        "cover_art entity_id does not match payload.art_hash",
+                    ));
+                }
+                if art.byte_size <= 0 {
+                    return Err(ServerError::bad_request(
+                        "invalid_cover_art",
+                        "cover_art byte_size must be positive",
+                    ));
+                }
+                let updated = apply_cover_art_upsert(&mut tx, &art).await?;
+                (serde_json::to_value(&updated)?, 1)
             }
         };
 
@@ -171,11 +211,10 @@ pub async fn get_deltas(
         .execute(&mut *tx)
         .await?;
 
-    let current_seq = sqlx::query_scalar!(
-        "SELECT COALESCE(MAX(seq), 0) AS \"seq!\" FROM catalog_changelog"
-    )
-    .fetch_one(&mut *tx)
-    .await?;
+    let current_seq =
+        sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) AS \"seq!\" FROM catalog_changelog")
+            .fetch_one(&mut *tx)
+            .await?;
 
     let rows = sqlx::query!(
         "SELECT seq, entity_type, entity_id, op, payload, origin_device_id, created_at
@@ -246,7 +285,15 @@ async fn apply_playlist_upsert(
             device_id,
         )
         .fetch_one(&mut **tx)
-        .await?;
+        .await
+        .map_err(|err| {
+            map_case_collision(
+                err,
+                CatalogEntityType::Playlist,
+                &playlist.playlist_id.to_string(),
+                &playlist.name,
+            )
+        })?;
 
         Ok(Playlist {
             playlist_id: row.playlist_id,
@@ -275,7 +322,15 @@ async fn apply_playlist_upsert(
             base_version,
         )
         .fetch_optional(&mut **tx)
-        .await?
+        .await
+        .map_err(|err| {
+            map_case_collision(
+                err,
+                CatalogEntityType::Playlist,
+                &playlist.playlist_id.to_string(),
+                &playlist.name,
+            )
+        })?
         .ok_or_else(|| {
             ServerError::conflict("version_conflict", "playlist base_version mismatch")
         })?;
@@ -323,7 +378,15 @@ async fn apply_track_upsert(
             track.date_added,
         )
         .fetch_one(&mut **tx)
-        .await?;
+        .await
+        .map_err(|err| {
+            map_case_collision(
+                err,
+                CatalogEntityType::Track,
+                &track.track_id.to_string(),
+                &track.canonical_filename,
+            )
+        })?;
 
         Ok(Track {
             track_id: row.track_id,
@@ -365,7 +428,15 @@ async fn apply_track_upsert(
             base_version,
         )
         .fetch_optional(&mut **tx)
-        .await?
+        .await
+        .map_err(|err| {
+            map_case_collision(
+                err,
+                CatalogEntityType::Track,
+                &track.track_id.to_string(),
+                &track.canonical_filename,
+            )
+        })?
         .ok_or_else(|| ServerError::conflict("version_conflict", "track base_version mismatch"))?;
 
         Ok(Track {
@@ -452,4 +523,116 @@ async fn apply_membership_upsert(
             deleted_by: row.deleted_by,
         })
     }
+}
+
+async fn apply_track_tag_upsert(
+    tx: &mut Transaction<'_, Postgres>,
+    device_id: Uuid,
+    base_version: i64,
+    tag: &TrackTag,
+) -> Result<TrackTag, ServerError> {
+    if base_version == 0 {
+        let row = sqlx::query!(
+            "INSERT INTO track_tags (track_id, field_name, field_value, edited_at, edited_by, version)
+             VALUES ($1, $2, $3, $4, $5, 1)
+             RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
+            tag.track_id,
+            tag.field_name,
+            tag.field_value,
+            tag.edited_at,
+            device_id,
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+
+        Ok(TrackTag {
+            track_id: row.track_id,
+            field_name: row.field_name,
+            field_value: row.field_value,
+            edited_at: row.edited_at,
+            edited_by: row.edited_by,
+            version: row.version,
+        })
+    } else {
+        let row = sqlx::query!(
+            "UPDATE track_tags
+             SET field_value = $3,
+                 edited_at = $4,
+                 edited_by = $5,
+                 version = version + 1
+             WHERE track_id = $1 AND field_name = $2 AND version = $6
+             RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
+            tag.track_id,
+            tag.field_name,
+            tag.field_value,
+            tag.edited_at,
+            device_id,
+            base_version,
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| {
+            ServerError::conflict("version_conflict", "track_tag base_version mismatch")
+        })?;
+
+        Ok(TrackTag {
+            track_id: row.track_id,
+            field_name: row.field_name,
+            field_value: row.field_value,
+            edited_at: row.edited_at,
+            edited_by: row.edited_by,
+            version: row.version,
+        })
+    }
+}
+
+async fn apply_cover_art_upsert(
+    tx: &mut Transaction<'_, Postgres>,
+    art: &CoverArtBlob,
+) -> Result<CoverArtBlob, ServerError> {
+    let row = sqlx::query!(
+        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, r2_key)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT(art_hash) DO UPDATE SET
+            mime_type = excluded.mime_type,
+            byte_size = excluded.byte_size
+         RETURNING art_hash, mime_type, byte_size, r2_key, created_at",
+        art.art_hash,
+        art.mime_type,
+        art.byte_size,
+        art.r2_key,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+
+    Ok(CoverArtBlob {
+        art_hash: row.art_hash,
+        mime_type: row.mime_type,
+        byte_size: row.byte_size,
+        r2_key: row.r2_key,
+        created_at: row.created_at,
+    })
+}
+
+fn map_case_collision(
+    err: sqlx::Error,
+    entity_type: CatalogEntityType,
+    entity_id: &str,
+    colliding_name: &str,
+) -> ServerError {
+    if let Some(db_err) = err.as_database_error()
+        && db_err.code().as_deref() == Some("23505")
+        && matches!(
+            db_err.constraint(),
+            Some("playlists_active_name_ci" | "tracks_active_canonical_filename_ci")
+        )
+    {
+        return ServerError::case_collision(
+            entity_type,
+            entity_id,
+            colliding_name,
+            db_err.message(),
+        );
+    }
+    ServerError::Database(err)
 }

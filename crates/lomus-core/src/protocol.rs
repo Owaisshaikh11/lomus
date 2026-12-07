@@ -72,9 +72,19 @@ pub struct CatalogDeltasResponse {
     pub deltas: Vec<CatalogDeltaEntry>,
 }
 
+/// Case-insensitive collision details returned on `409 Conflict` (`case_collision`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollisionErrorDetails {
+    pub entity_type: CatalogEntityType,
+    pub entity_id: String,
+    pub colliding_name: String,
+}
+
 /// Structured error payload returned by `lomus-server`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiErrorBody {
     pub code: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collision: Option<CollisionErrorDetails>,
 }

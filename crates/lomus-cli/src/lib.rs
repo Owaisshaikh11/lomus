@@ -8,7 +8,11 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 #[derive(Debug, Parser)]
-#[command(name = "lomus", version, about = "Lomus offline music library sync CLI")]
+#[command(
+    name = "lomus",
+    version,
+    about = "Lomus offline music library sync CLI"
+)]
 pub struct Cli {
     /// Directory for local SQLite state and credentials (defaults to XDG/local data dir).
     #[arg(long, global = true, env = "LOMUS_DATA_DIR")]
@@ -130,10 +134,7 @@ pub async fn run(cli: Cli) -> Result<String> {
             bootstrap_secret,
         } => {
             fs::create_dir_all(&library_root).with_context(|| {
-                format!(
-                    "failed to ensure library root {}",
-                    library_root.display()
-                )
+                format!("failed to ensure library root {}", library_root.display())
             })?;
             let resp = init_device(
                 &store,
@@ -157,7 +158,7 @@ pub async fn run(cli: Cli) -> Result<String> {
         }
         Command::Sync => {
             let summary = sync_device(&store, &credentials).await?;
-            Ok(format!(
+            let mut out = format!(
                 "Sync complete: scanned={} hashed={} skipped={} pushed={} pulled={} seq={}",
                 summary.scan.scanned_files,
                 summary.scan.hashed_files,
@@ -165,7 +166,14 @@ pub async fn run(cli: Cli) -> Result<String> {
                 summary.pushed_mutations,
                 summary.pulled_deltas,
                 summary.last_pulled_seq,
-            ))
+            );
+            if summary.deferred_fs_ops > 0 {
+                out.push_str(&format!(" deferred_fs_ops={}", summary.deferred_fs_ops));
+            }
+            for w in &summary.warnings {
+                out.push_str(&format!("\nWarning: {w}"));
+            }
+            Ok(out)
         }
     }
 }

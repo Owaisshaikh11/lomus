@@ -101,24 +101,14 @@ async fn cli_init_and_sync_round_trip_two_devices(pool: PgPool) {
     .unwrap();
 
     // Sync Device A, then Sync Device B.
-    let sync_a_out = run_from([
-        "lomus",
-        "--data-dir",
-        data_a.to_str().unwrap(),
-        "sync",
-    ])
-    .await
-    .unwrap();
+    let sync_a_out = run_from(["lomus", "--data-dir", data_a.to_str().unwrap(), "sync"])
+        .await
+        .unwrap();
     assert!(sync_a_out.contains("pushed=3"));
 
-    let sync_b_out = run_from([
-        "lomus",
-        "--data-dir",
-        data_b.to_str().unwrap(),
-        "sync",
-    ])
-    .await
-    .unwrap();
+    let sync_b_out = run_from(["lomus", "--data-dir", data_b.to_str().unwrap(), "sync"])
+        .await
+        .unwrap();
     assert!(sync_b_out.contains("pulled=3"));
 
     // Verify Device B's persisted SQLite Catalog mirror received the Track, Playlist, and Membership.

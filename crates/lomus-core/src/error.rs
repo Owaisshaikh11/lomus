@@ -19,11 +19,23 @@ pub enum CoreError {
     #[error("UUID parse error: {0}")]
     Uuid(#[from] uuid::Error),
 
-    #[error("FLAC metadata parse error for {path}: {message}")]
-    FlacParse { path: PathBuf, message: String },
+    #[error("audio parse error for {path}: {message}")]
+    AudioParse { path: PathBuf, message: String },
 
-    #[error("FLAC file {path} has an all-zero STREAMINFO MD5 (PCM fallback not yet supported)")]
-    ZeroStreamInfoMd5 { path: PathBuf },
+    #[error(
+        "tag write failed stream-hash verification for {path}: expected {expected}, got {actual}"
+    )]
+    StreamHashMismatch {
+        path: PathBuf,
+        expected: String,
+        actual: String,
+    },
+
+    #[error("invalid rating {0}: expected integer between 1 and 5")]
+    InvalidRating(String),
+
+    #[error("invalid tag field or value: {0}")]
+    InvalidTagField(String),
 
     #[error("device is not initialized")]
     NotInitialized,

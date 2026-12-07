@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use lomus_core::ApiErrorBody;
+use lomus_core::{ApiErrorBody, CatalogEntityType, CollisionErrorDetails};
 use thiserror::Error;
 
 /// HTTP/API error returned by `lomus-server` handlers.
@@ -14,7 +14,11 @@ pub enum ServerError {
     Unauthorized { code: String, message: String },
 
     #[error("{message}")]
-    Conflict { code: String, message: String },
+    Conflict {
+        code: String,
+        message: String,
+        collision: Option<CollisionErrorDetails>,
+    },
 
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
@@ -42,16 +46,38 @@ impl ServerError {
         Self::Conflict {
             code: code.into(),
             message: message.into(),
+            collision: None,
+        }
+    }
+
+    pub fn case_collision(
+        entity_type: CatalogEntityType,
+        entity_id: impl Into<String>,
+        colliding_name: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self::Conflict {
+            code: "case_collision".to_string(),
+            message: message.into(),
+            collision: Some(CollisionErrorDetails {
+                entity_type,
+                entity_id: entity_id.into(),
+                colliding_name: colliding_name.into(),
+            }),
         }
     }
 }
 
 impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
-        let (status, code, message) = match self {
-            Self::BadRequest { code, message } => (StatusCode::BAD_REQUEST, code, message),
-            Self::Unauthorized { code, message } => (StatusCode::UNAUTHORIZED, code, message),
-            Self::Conflict { code, message } => (StatusCode::CONFLICT, code, message),
+        let (status, code, message, collision) = match self {
+            Self::BadRequest { code, message } => (StatusCode::BAD_REQUEST, code, message, None),
+            Self::Unauthorized { code, message } => (StatusCode::UNAUTHORIZED, code, message, None),
+            Self::Conflict {
+                code,
+                message,
+                collision,
+            } => (StatusCode::CONFLICT, code, message, collision),
             Self::Database(err) => {
                 if let Some(db_err) = err.as_database_error()
                     && db_err.code().as_deref() == Some("23505")
@@ -63,9 +89,10 @@ impl IntoResponse for ServerError {
                             "case_collision"
                         }
                         "tracks_codec_stream_hash_key" => "duplicate_track_stream",
-                        "playlists_pkey" | "tracks_pkey" | "playlist_memberships_pkey" => {
-                            "version_conflict"
-                        }
+                        "playlists_pkey"
+                        | "tracks_pkey"
+                        | "playlist_memberships_pkey"
+                        | "track_tags_pkey" => "version_conflict",
                         _ => "unique_violation",
                     };
                     return (
@@ -73,6 +100,7 @@ impl IntoResponse for ServerError {
                         Json(ApiErrorBody {
                             code: code.to_string(),
                             message: db_err.message().to_string(),
+                            collision: None,
                         }),
                     )
                         .into_response();
@@ -82,15 +110,25 @@ impl IntoResponse for ServerError {
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal_error".to_string(),
                     "internal server error".to_string(),
+                    None,
                 )
             }
             Self::Json(err) => (
                 StatusCode::BAD_REQUEST,
                 "invalid_json".to_string(),
                 err.to_string(),
+                None,
             ),
         };
 
-        (status, Json(ApiErrorBody { code, message })).into_response()
+        (
+            status,
+            Json(ApiErrorBody {
+                code,
+                message,
+                collision,
+            }),
+        )
+            .into_response()
     }
 }

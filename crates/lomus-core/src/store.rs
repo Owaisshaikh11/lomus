@@ -1,6 +1,7 @@
+use crate::audio::CoverArtData;
 use crate::domain::{
-    CatalogEntityType, LocalFileRecord, MutationOp, Playlist, PlaylistMembership, SyncOutboxItem,
-    Track,
+    CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PendingFsOp, PendingFsOpKind,
+    Playlist, PlaylistMembership, SyncOutboxItem, Track, TrackTag,
 };
 use crate::error::CoreError;
 use crate::protocol::CatalogDeltaEntry;
@@ -11,10 +12,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use uuid::Uuid;
 
-const MIGRATIONS: &[(u32, &str)] = &[(
-    1,
-    include_str!("../migrations/sqlite/0001_initial_local.sql"),
-)];
+const MIGRATIONS: &[(u32, &str)] = &[
+    (
+        1,
+        include_str!("../migrations/sqlite/0001_initial_local.sql"),
+    ),
+    (
+        2,
+        include_str!("../migrations/sqlite/0002_tags_cover_art_and_fs_ops.sql"),
+    ),
+];
 
 /// Local SQLite index and offline **Catalog** mirror owned by `lomus-core`.
 pub struct LocalStore {
@@ -180,10 +187,7 @@ impl LocalStore {
                 date_added: parse_dt(&date_added)?,
                 version,
                 deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
-                deleted_by: deleted_by
-                    .as_deref()
-                    .map(Uuid::parse_str)
-                    .transpose()?,
+                deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
             });
         }
         Ok(tracks)
@@ -210,8 +214,15 @@ impl LocalStore {
 
         let mut playlists = Vec::new();
         for row in rows {
-            let (playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by) =
-                row?;
+            let (
+                playlist_id,
+                name,
+                name_edited_at,
+                name_edited_by,
+                version,
+                deleted_at,
+                deleted_by,
+            ) = row?;
             playlists.push(Playlist {
                 playlist_id: Uuid::parse_str(&playlist_id)?,
                 name,
@@ -219,10 +230,7 @@ impl LocalStore {
                 name_edited_by: Uuid::parse_str(&name_edited_by)?,
                 version,
                 deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
-                deleted_by: deleted_by
-                    .as_deref()
-                    .map(Uuid::parse_str)
-                    .transpose()?,
+                deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
             });
         }
         Ok(playlists)
@@ -249,8 +257,7 @@ impl LocalStore {
 
         let mut memberships = Vec::new();
         for row in rows {
-            let (playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by) =
-                row?;
+            let (playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by) = row?;
             memberships.push(PlaylistMembership {
                 playlist_id: Uuid::parse_str(&playlist_id)?,
                 track_id: Uuid::parse_str(&track_id)?,
@@ -258,10 +265,7 @@ impl LocalStore {
                 added_by: Uuid::parse_str(&added_by)?,
                 version,
                 deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
-                deleted_by: deleted_by
-                    .as_deref()
-                    .map(Uuid::parse_str)
-                    .transpose()?,
+                deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
             });
         }
         Ok(memberships)
@@ -271,7 +275,7 @@ impl LocalStore {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT relative_path, playlist_name, filename, file_size, mtime_ns,
-                    codec, stream_hash, track_id, last_seen_scan_id
+                    codec, stream_hash, track_id, last_tags_digest, last_seen_scan_id
              FROM local_files
              ORDER BY relative_path ASC",
         )?;
@@ -285,7 +289,8 @@ impl LocalStore {
                 row.get::<_, String>(5)?,
                 row.get::<_, String>(6)?,
                 row.get::<_, Option<String>>(7)?,
-                row.get::<_, i64>(8)?,
+                row.get::<_, String>(8)?,
+                row.get::<_, i64>(9)?,
             ))
         })?;
 
@@ -300,6 +305,7 @@ impl LocalStore {
                 codec,
                 stream_hash,
                 track_id,
+                last_tags_digest,
                 last_seen_scan_id,
             ) = row?;
             files.push(LocalFileRecord {
@@ -311,10 +317,203 @@ impl LocalStore {
                 codec,
                 stream_hash,
                 track_id: track_id.as_deref().map(Uuid::parse_str).transpose()?,
+                last_tags_digest,
                 last_seen_scan_id,
             });
         }
         Ok(files)
+    }
+
+    pub fn list_track_tags(&self, track_id: Uuid) -> Result<Vec<TrackTag>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT track_id, field_name, field_value, edited_at, edited_by, version
+             FROM track_tags
+             WHERE track_id = ?1
+             ORDER BY field_name ASC",
+        )?;
+        map_track_tag_rows(stmt.query(params![track_id.to_string()])?)
+    }
+
+    pub fn list_all_track_tags(&self) -> Result<Vec<TrackTag>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT track_id, field_name, field_value, edited_at, edited_by, version
+             FROM track_tags
+             ORDER BY track_id ASC, field_name ASC",
+        )?;
+        map_track_tag_rows(stmt.query([])?)
+    }
+
+    pub fn list_cover_art_blobs(&self) -> Result<Vec<(CoverArtBlob, Option<PathBuf>)>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT art_hash, mime_type, byte_size, local_cached_path
+             FROM cover_art_blobs
+             ORDER BY art_hash ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (art_hash, mime_type, byte_size, local_cached_path) = row?;
+            out.push((
+                CoverArtBlob {
+                    art_hash,
+                    mime_type,
+                    byte_size,
+                    r2_key: None,
+                    created_at: Utc::now(),
+                },
+                local_cached_path.map(PathBuf::from),
+            ));
+        }
+        Ok(out)
+    }
+
+    pub fn cache_cover_art(
+        &self,
+        library_root: &Path,
+        art: &CoverArtData,
+    ) -> Result<PathBuf, CoreError> {
+        let art_dir = library_root.join(".lomus").join("art");
+        fs::create_dir_all(&art_dir)?;
+        let cache_path = art_dir.join(&art.art_hash);
+        if !cache_path.exists() {
+            let tmp_path = art_dir.join(format!("{}.tmp", Uuid::new_v4()));
+            fs::write(&tmp_path, &art.bytes)?;
+            fs::rename(&tmp_path, &cache_path)?;
+        }
+
+        let cache_path_str = cache_path.to_string_lossy().to_string();
+        self.with_tx(|conn| {
+            conn.execute(
+                "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(art_hash) DO UPDATE SET
+                    mime_type = excluded.mime_type,
+                    byte_size = excluded.byte_size,
+                    local_cached_path = COALESCE(cover_art_blobs.local_cached_path, excluded.local_cached_path)",
+                params![
+                    art.art_hash,
+                    art.mime_type,
+                    art.bytes.len() as i64,
+                    cache_path_str,
+                ],
+            )?;
+            Ok(())
+        })?;
+        Ok(cache_path)
+    }
+
+    pub fn load_cached_cover_art(&self, art_hash: &str) -> Result<Option<CoverArtData>, CoreError> {
+        let row: Option<(String, Option<String>)> = {
+            let conn = self.conn.lock().expect("sqlite mutex poisoned");
+            conn.query_row(
+                "SELECT mime_type, local_cached_path FROM cover_art_blobs WHERE art_hash = ?1",
+                params![art_hash],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+        };
+        let Some((mime_type, Some(path))) = row else {
+            return Ok(None);
+        };
+        let bytes = match fs::read(&path) {
+            Ok(b) => b,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        Ok(Some(CoverArtData {
+            art_hash: art_hash.to_string(),
+            mime_type,
+            bytes,
+        }))
+    }
+
+    pub fn list_pending_fs_ops(&self) -> Result<Vec<PendingFsOp>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT op_id, op_kind, payload_json, attempts, last_error, created_at
+             FROM pending_fs_ops
+             ORDER BY op_id ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, String>(5)?,
+            ))
+        })?;
+        let mut ops = Vec::new();
+        for row in rows {
+            let (op_id, op_kind, payload_json, attempts, last_error, created_at) = row?;
+            ops.push(PendingFsOp {
+                op_id,
+                op_kind: PendingFsOpKind::parse(&op_kind).ok_or_else(|| {
+                    CoreError::Sqlite(rusqlite::Error::FromSqlConversionFailure(
+                        1,
+                        rusqlite::types::Type::Text,
+                        format!("unknown op_kind: {op_kind}").into(),
+                    ))
+                })?,
+                payload: serde_json::from_str(&payload_json)?,
+                attempts,
+                last_error,
+                created_at: parse_dt(&created_at)?,
+            });
+        }
+        Ok(ops)
+    }
+
+    pub fn enqueue_pending_fs_op(
+        &self,
+        op_kind: PendingFsOpKind,
+        payload: serde_json::Value,
+        attempts: i64,
+        last_error: &str,
+    ) -> Result<i64, CoreError> {
+        let now = Utc::now().to_rfc3339();
+        self.with_tx(|conn| {
+            enqueue_pending_fs_op_tx(conn, op_kind, &payload, attempts, last_error, &now)
+        })
+    }
+
+    pub fn remove_pending_fs_op(&self, op_id: i64) -> Result<(), CoreError> {
+        self.with_tx(|conn| {
+            conn.execute(
+                "DELETE FROM pending_fs_ops WHERE op_id = ?1",
+                params![op_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn record_pending_fs_op_error(
+        &self,
+        op_id: i64,
+        attempts_delta: i64,
+        last_error: &str,
+    ) -> Result<(), CoreError> {
+        self.with_tx(|conn| {
+            conn.execute(
+                "UPDATE pending_fs_ops
+                 SET attempts = attempts + ?2,
+                     last_error = ?3
+                 WHERE op_id = ?1",
+                params![op_id, attempts_delta, last_error],
+            )?;
+            Ok(())
+        })
     }
 
     pub(crate) fn with_tx<T>(
@@ -352,6 +551,14 @@ impl LocalStore {
                         let m: PlaylistMembership = serde_json::from_value(delta.payload.clone())?;
                         upsert_local_membership(conn, &m)?;
                     }
+                    CatalogEntityType::TrackTag => {
+                        let tag: TrackTag = serde_json::from_value(delta.payload.clone())?;
+                        upsert_local_track_tag(conn, &tag)?;
+                    }
+                    CatalogEntityType::CoverArt => {
+                        let art: CoverArtBlob = serde_json::from_value(delta.payload.clone())?;
+                        upsert_local_cover_art(conn, &art)?;
+                    }
                 }
             }
 
@@ -378,7 +585,11 @@ impl LocalStore {
         })
     }
 
-    pub fn record_outbox_error(&self, outbox_ids: &[i64], error_message: &str) -> Result<(), CoreError> {
+    pub fn record_outbox_error(
+        &self,
+        outbox_ids: &[i64],
+        error_message: &str,
+    ) -> Result<(), CoreError> {
         if outbox_ids.is_empty() {
             return Ok(());
         }
@@ -496,6 +707,86 @@ fn upsert_local_membership(conn: &Connection, m: &PlaylistMembership) -> Result<
         ],
     )?;
     Ok(())
+}
+
+pub(crate) fn upsert_local_track_tag(conn: &Connection, tag: &TrackTag) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO track_tags (
+            track_id, field_name, field_value, edited_at, edited_by, version
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(track_id, field_name) DO UPDATE SET
+            field_value = excluded.field_value,
+            edited_at = excluded.edited_at,
+            edited_by = excluded.edited_by,
+            version = excluded.version",
+        params![
+            tag.track_id.to_string(),
+            tag.field_name,
+            tag.field_value,
+            tag.edited_at.to_rfc3339(),
+            tag.edited_by.to_string(),
+            tag.version,
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn upsert_local_cover_art(
+    conn: &Connection,
+    art: &CoverArtBlob,
+) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path)
+         VALUES (?1, ?2, ?3, NULL)
+         ON CONFLICT(art_hash) DO UPDATE SET
+            mime_type = excluded.mime_type,
+            byte_size = excluded.byte_size",
+        params![art.art_hash, art.mime_type, art.byte_size],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn enqueue_pending_fs_op_tx(
+    conn: &Connection,
+    op_kind: PendingFsOpKind,
+    payload: &serde_json::Value,
+    attempts: i64,
+    last_error: &str,
+    created_at: &str,
+) -> Result<i64, CoreError> {
+    conn.execute(
+        "INSERT INTO pending_fs_ops (op_kind, payload_json, attempts, last_error, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            op_kind.as_str(),
+            serde_json::to_string(payload)?,
+            attempts,
+            last_error,
+            created_at,
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn map_track_tag_rows(mut rows: rusqlite::Rows<'_>) -> Result<Vec<TrackTag>, CoreError> {
+    let mut tags = Vec::new();
+    while let Some(row) = rows.next()? {
+        let track_id: String = row.get(0)?;
+        let field_name: String = row.get(1)?;
+        let field_value: Option<String> = row.get(2)?;
+        let edited_at: String = row.get(3)?;
+        let edited_by: String = row.get(4)?;
+        let version: i64 = row.get(5)?;
+        tags.push(TrackTag {
+            track_id: Uuid::parse_str(&track_id)?,
+            field_name,
+            field_value,
+            edited_at: parse_dt(&edited_at)?,
+            edited_by: Uuid::parse_str(&edited_by)?,
+            version,
+        });
+    }
+    Ok(tags)
 }
 
 fn run_migrations(conn: &Connection) -> Result<(), CoreError> {

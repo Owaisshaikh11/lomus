@@ -4,7 +4,14 @@ use std::path::Path;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-fn write_minimal_flac(path: &Path, md5: [u8; 16], sample_rate: u32, channels: u8, bps: u8, total_samples: u64) {
+fn write_minimal_flac(
+    path: &Path,
+    md5: [u8; 16],
+    sample_rate: u32,
+    channels: u8,
+    bps: u8,
+    total_samples: u64,
+) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).unwrap();
     }
@@ -33,7 +40,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     let db_path = tmp.path().join("lomus.db");
 
     let store = LocalStore::open(&db_path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 1);
+    assert_eq!(store.schema_version().unwrap(), 2);
     assert_eq!(store.journal_mode().unwrap().to_lowercase(), "wal");
     assert!(store.foreign_keys_enabled().unwrap());
     assert_eq!(store.get_last_pulled_seq().unwrap(), 0);
@@ -41,7 +48,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     // Reopening is idempotent and preserves schema version.
     drop(store);
     let reopened = LocalStore::open(&db_path).unwrap();
-    assert_eq!(reopened.schema_version().unwrap(), 1);
+    assert_eq!(reopened.schema_version().unwrap(), 2);
 }
 
 #[test]
@@ -135,7 +142,7 @@ fn scan_library_hashes_flat_flacs_enqueues_outbox_and_skips_unchanged() {
 }
 
 #[test]
-fn scan_library_rejects_zero_streaminfo_md5() {
+fn scan_library_hashes_zero_md5_flac_via_pcm_fallback_and_rejects_empty_zero_md5() {
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("lomus.db");
     let lib_root = tmp.path().join("library");
@@ -144,15 +151,39 @@ fn scan_library_rejects_zero_streaminfo_md5() {
         .set_device_registration(Uuid::new_v4(), "http://127.0.0.1:8080", &lib_root)
         .unwrap();
 
+    // Real FLAC with zeroed STREAMINFO MD5 succeeds via decoded PCM SHA-256 fallback.
+    let fixture_flac = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("sample.flac");
+    let mut bytes = fs::read(&fixture_flac).unwrap();
+    for b in &mut bytes[26..42] {
+        *b = 0;
+    }
+    let zero_real = lib_root.join("Favorites").join("zero_real.flac");
+    fs::create_dir_all(zero_real.parent().unwrap()).unwrap();
+    fs::write(&zero_real, bytes).unwrap();
+
+    let summary = scan_library(&store, &lib_root).unwrap();
+    assert_eq!(summary.scanned_files, 1);
+    assert_eq!(summary.hashed_files, 1);
+    let outbox = store.pending_outbox().unwrap();
+    let track = outbox
+        .iter()
+        .find(|i| i.entity_type == CatalogEntityType::Track)
+        .unwrap();
+    assert_eq!(track.payload["codec"], "flac");
+    assert_eq!(track.payload["stream_hash"].as_str().unwrap().len(), 64);
+
+    // Header-only 42-byte FLAC with zero MD5 and no PCM frames returns AudioParse.
     write_minimal_flac(
-        &lib_root.join("Favorites").join("zero.flac"),
+        &lib_root.join("Favorites").join("zero_empty.flac"),
         [0u8; 16],
         44100,
         2,
         16,
         44100,
     );
-
     let err = scan_library(&store, &lib_root).unwrap_err();
-    assert!(matches!(err, CoreError::ZeroStreamInfoMd5 { .. }));
+    assert!(matches!(err, CoreError::AudioParse { .. }));
 }

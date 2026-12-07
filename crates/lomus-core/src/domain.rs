@@ -2,6 +2,22 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Valid field names stored in `track_tags`.
+pub const ALL_TRACK_TAG_FIELDS: &[&str] = &[
+    "title",
+    "artist",
+    "album",
+    "album_artist",
+    "track_number",
+    "disc_number",
+    "year",
+    "genre",
+    "isrc",
+    "cover_art_hash",
+    "rating",
+    "notes",
+];
+
 /// Synchronized **Track** metadata in the **Catalog**.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Track {
@@ -21,6 +37,27 @@ pub struct Track {
     pub version: i64,
     pub deleted_at: Option<DateTime<Utc>>,
     pub deleted_by: Option<Uuid>,
+}
+
+/// Per-field **Track** tag or **Catalog**-only annotation (`rating`, `notes`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackTag {
+    pub track_id: Uuid,
+    pub field_name: String,
+    pub field_value: Option<String>,
+    pub edited_at: DateTime<Utc>,
+    pub edited_by: Uuid,
+    pub version: i64,
+}
+
+/// Content-addressed `Cover Art` metadata record in the **Catalog**.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoverArtBlob {
+    pub art_hash: String,
+    pub mime_type: String,
+    pub byte_size: i64,
+    pub r2_key: Option<String>,
+    pub created_at: DateTime<Utc>,
 }
 
 /// Synchronized flat **Playlist** metadata in the **Catalog**.
@@ -58,6 +95,7 @@ pub struct LocalFileRecord {
     pub codec: String,
     pub stream_hash: String,
     pub track_id: Option<Uuid>,
+    pub last_tags_digest: String,
     pub last_seen_scan_id: i64,
 }
 
@@ -68,6 +106,8 @@ pub enum CatalogEntityType {
     Playlist,
     Track,
     PlaylistMembership,
+    TrackTag,
+    CoverArt,
 }
 
 impl CatalogEntityType {
@@ -76,6 +116,8 @@ impl CatalogEntityType {
             Self::Playlist => "playlist",
             Self::Track => "track",
             Self::PlaylistMembership => "playlist_membership",
+            Self::TrackTag => "track_tag",
+            Self::CoverArt => "cover_art",
         }
     }
 
@@ -84,6 +126,8 @@ impl CatalogEntityType {
             "playlist" => Some(Self::Playlist),
             "track" => Some(Self::Track),
             "playlist_membership" => Some(Self::PlaylistMembership),
+            "track_tag" => Some(Self::TrackTag),
+            "cover_art" => Some(Self::CoverArt),
             _ => None,
         }
     }
@@ -129,11 +173,73 @@ pub struct SyncOutboxItem {
     pub last_error: Option<String>,
 }
 
+/// Deferred local filesystem operation queued in `pending_fs_ops` after sharing-violation retries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PendingFsOpKind {
+    WriteTags,
+    RenameFile,
+    RenameDir,
+}
+
+impl PendingFsOpKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WriteTags => "write_tags",
+            Self::RenameFile => "rename_file",
+            Self::RenameDir => "rename_dir",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "write_tags" => Some(Self::WriteTags),
+            "rename_file" => Some(Self::RenameFile),
+            "rename_dir" => Some(Self::RenameDir),
+            _ => None,
+        }
+    }
+}
+
+/// Entry persisted in `pending_fs_ops` when a file or folder is locked by an external player.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingFsOp {
+    pub op_id: i64,
+    pub op_kind: PendingFsOpKind,
+    pub payload: serde_json::Value,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
 /// Summary returned by [`crate::scanner::scan_library`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ScanSummary {
     pub scanned_files: usize,
     pub hashed_files: usize,
     pub skipped_cached: usize,
     pub enqueued_mutations: usize,
+    pub adopted_tag_edits: usize,
+    pub sanitized_renames: usize,
+    pub deferred_fs_ops: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Validates a `track_tags` `(field_name, field_value)` pair.
+pub fn validate_track_tag_field(field_name: &str, field_value: Option<&str>) -> Result<(), String> {
+    if !ALL_TRACK_TAG_FIELDS.contains(&field_name) {
+        return Err(format!("unsupported track_tags field_name: {field_name}"));
+    }
+    if field_name == "rating"
+        && let Some(raw) = field_value
+    {
+        let trimmed = raw.trim();
+        let valid = trimmed
+            .parse::<u8>()
+            .is_ok_and(|rating| (1..=5).contains(&rating));
+        if !valid {
+            return Err(format!("rating must be between 1 and 5, got {raw:?}"));
+        }
+    }
+    Ok(())
 }

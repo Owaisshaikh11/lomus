@@ -22,16 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let listener = TcpListener::bind(&bind_addr).await?;
     tracing::info!(addr = %bind_addr, "lomus-server listening");
-    axum::serve(
-        listener,
-        router(
-            pool,
-            ServerConfig {
-                bootstrap_secret,
-            },
-        ),
-    )
-    .await?;
+    axum::serve(listener, router(pool, ServerConfig { bootstrap_secret })).await?;
 
     Ok(())
 }
