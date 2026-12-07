@@ -1,5 +1,10 @@
 /target/
 .env
+.env.*
 *.db
 *.db-wal
 *.db-shm
+credentials.json
+credentials.json.tmp
+.lomus-data/
+.DS_Store
