@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO playlist_memberships (playlist_id, track_id, added_at, added_by, version)\n             VALUES ($1, $2, $3, $4, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f42db65eb63449feb6340c910e96a7063bf6d57b33d94e42b01cf6028ea4abd"
+}

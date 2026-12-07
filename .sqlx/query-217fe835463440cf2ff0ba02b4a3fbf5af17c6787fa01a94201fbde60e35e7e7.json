@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog_changelog (entity_type, entity_id, op, payload, origin_device_id)\n             VALUES ($1, $2, $3, $4, $5)\n             RETURNING seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "catalog_changelog",
+            "name": "seq"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "217fe835463440cf2ff0ba02b4a3fbf5af17c6787fa01a94201fbde60e35e7e7"
+}

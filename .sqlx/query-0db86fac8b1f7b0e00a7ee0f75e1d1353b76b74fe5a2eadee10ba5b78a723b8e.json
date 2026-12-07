@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE playlists\n             SET name = $2,\n                 name_edited_at = $3,\n                 name_edited_by = $4,\n                 version = version + 1,\n                 deleted_at = NULL,\n                 deleted_by = NULL\n             WHERE playlist_id = $1 AND version = $5\n             RETURNING version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0db86fac8b1f7b0e00a7ee0f75e1d1353b76b74fe5a2eadee10ba5b78a723b8e"
+}

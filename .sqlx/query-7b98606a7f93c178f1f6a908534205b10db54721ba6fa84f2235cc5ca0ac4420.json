@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO device_sync_state (device_id, last_pulled_seq) VALUES ($1, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b98606a7f93c178f1f6a908534205b10db54721ba6fa84f2235cc5ca0ac4420"
+}
