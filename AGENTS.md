@@ -22,4 +22,4 @@ Local dev and integration tests run Postgres 17 in rootless Podman (`lomus-pg` c
 
 ### Learning notes
 
-Generate Obsidian study notes for completed tickets in `~/Documents/Engineering-Vault/lomus/` using `.agents/skills/ticket-notes/SKILL.md`.
+After `/implement` finishes `/code-review` fixes for a ticket, delegate `.agents/skills/ticket-notes/SKILL.md` to a dedicated `self` subagent (supplied with the ticket, commit range, and verified test summary) to write study notes in `~/Documents/Engineering-Vault/lomus/`.

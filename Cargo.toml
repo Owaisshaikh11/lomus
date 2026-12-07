@@ -35,3 +35,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

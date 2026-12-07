@@ -25,3 +25,6 @@ uuid.workspace = true
 lofty.workspace = true
 reqwest.workspace = true
 tempfile.workspace = true
+
+[lints]
+workspace = true

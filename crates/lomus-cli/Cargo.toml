@@ -20,3 +20,6 @@ axum.workspace = true
 lomus-server = { path = "../lomus-server" }
 sqlx.workspace = true
 tempfile.workspace = true
+
+[lints]
+workspace = true

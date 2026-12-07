@@ -22,7 +22,7 @@ All notes live in `~/Documents/Engineering-Vault/`:
         └── <nnnn>-<kebab-slug>.md
 ```
 
-Because `~/Documents/Engineering-Vault/` sits outside a repo workspace, write files there explicitly (never dump notes into the code repo unless requested).
+Because `~/Documents/Engineering-Vault/` sits outside a repo workspace, write files there explicitly via `read_file`, `write_file`, and `edit_file` (use file tools rather than shell `cat`/`head`/`ls` commands against the vault). When running after `/implement`, delegate this skill to a dedicated `self` subagent supplied with the ticket, commit range, and test verification summary.
 
 ## Process
 
@@ -31,7 +31,7 @@ Never write from memory. Collect exact facts before drafting:
 1. Read the originating ticket (`gh issue view <n> --json number,title,body,comments` or local spec) and relevant ADRs/`GLOSSARY.md`.
 2. Pin the ticket's commit range (`git log --grep="#<n>" --oneline` or `<base>..HEAD`) and inspect `git diff <base>..<head> --stat` plus the full code diff (excluding lockfiles and generated caches like `.sqlx/`).
 3. Read every new or modified source file, migration, and test file you plan to explain.
-4. List `~/Documents/Engineering-Vault/concepts/` and `<project>/MOC.md` so you reuse existing `[[wikilinks]]` instead of duplicating concept cards.
+4. Read `<project>/MOC.md` and `Home.md` via `read_file` to inspect existing `[[wikilinks]]` and concept slugs before creating new concept cards.
 
 ### 2. Plan concept cards (lazy creation)
 Identify 4–8 transferable concepts central to the ticket (language mechanics, DB internals, sync/distributed patterns, tooling).
