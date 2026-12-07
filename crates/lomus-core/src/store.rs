@@ -499,19 +499,18 @@ fn upsert_local_membership(conn: &Connection, m: &PlaylistMembership) -> Result<
 }
 
 fn run_migrations(conn: &Connection) -> Result<(), CoreError> {
-    let current_version: u32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
-    for &(version, sql) in MIGRATIONS {
-        if version > current_version {
-            conn.execute_batch("BEGIN IMMEDIATE;")?;
-            let res = (|| -> Result<(), CoreError> {
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let res = (|| -> Result<(), CoreError> {
+        let current_version: u32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+        for &(version, sql) in MIGRATIONS {
+            if version > current_version {
                 conn.execute_batch(sql)?;
                 conn.execute_batch(&format!("PRAGMA user_version = {version};"))?;
-                Ok(())
-            })();
-            finish_tx(conn, res)?;
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })();
+    finish_tx(conn, res)
 }
 
 fn finish_tx<T>(conn: &Connection, res: Result<T, CoreError>) -> Result<T, CoreError> {

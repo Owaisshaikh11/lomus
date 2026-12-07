@@ -1,0 +1,220 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tracks (\n                track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,\n                channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,\n                blob_state, date_added, version\n             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1)\n             RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,\n                       channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,\n                       blob_state, date_added, version, deleted_at, deleted_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "codec",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "codec"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stream_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "stream_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "byte_size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "byte_size"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "duration_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sample_rate_hz",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "sample_rate_hz"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "channels",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "channels"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "bit_depth",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "bit_depth"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "canonical_filename",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "canonical_filename"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "filename_edited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "filename_edited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "filename_edited_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "filename_edited_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "blob_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "blob_state"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "date_added",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "date_added"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "deleted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "deleted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "deleted_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int4",
+        "Int2",
+        "Int2",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b8a7d2f66d752fae2847dff0fc7a6d92814a085ecfc320a7bc95cfcac53e1a2f"
+}

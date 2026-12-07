@@ -3,7 +3,6 @@ use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
 use axum::Json;
 use axum::extract::{Query, State};
-use chrono::Utc;
 use lomus_core::{
     AppliedMutation, CatalogDeltaEntry, CatalogDeltasResponse, CatalogEntityType,
     CatalogMutationsRequest, CatalogMutationsResponse, MutationOp, Playlist, PlaylistMembership,
@@ -54,8 +53,15 @@ pub async fn post_mutations(
     let mut applied = Vec::with_capacity(req.mutations.len());
 
     for item in &req.mutations {
-        let (canonical_payload, new_version) = match (item.entity_type, item.op) {
-            (CatalogEntityType::Playlist, MutationOp::Upsert) => {
+        if item.op != MutationOp::Upsert {
+            return Err(ServerError::bad_request(
+                "unsupported_op",
+                "only upsert mutations are supported in this endpoint",
+            ));
+        }
+
+        let (canonical_payload, new_version) = match item.entity_type {
+            CatalogEntityType::Playlist => {
                 let mut playlist: Playlist = serde_json::from_value(item.payload.clone())?;
                 if playlist.playlist_id.to_string() != item.entity_id {
                     return Err(ServerError::bad_request(
@@ -63,18 +69,13 @@ pub async fn post_mutations(
                         "playlist entity_id does not match payload.playlist_id",
                     ));
                 }
-                let ver = apply_playlist_upsert(&mut tx, device.device_id, item.base_version, &mut playlist).await?;
-                (serde_json::to_value(&playlist)?, ver)
+                let updated =
+                    apply_playlist_upsert(&mut tx, device.device_id, item.base_version, &mut playlist)
+                        .await?;
+                let ver = updated.version;
+                (serde_json::to_value(&updated)?, ver)
             }
-            (CatalogEntityType::Playlist, MutationOp::Tombstone) => {
-                let playlist_id = Uuid::parse_str(&item.entity_id).map_err(|e| {
-                    ServerError::bad_request("invalid_entity_id", e.to_string())
-                })?;
-                let playlist = apply_playlist_tombstone(&mut tx, device.device_id, item.base_version, playlist_id).await?;
-                let ver = playlist.version;
-                (serde_json::to_value(&playlist)?, ver)
-            }
-            (CatalogEntityType::Track, MutationOp::Upsert) => {
+            CatalogEntityType::Track => {
                 let mut track: Track = serde_json::from_value(item.payload.clone())?;
                 if track.track_id.to_string() != item.entity_id {
                     return Err(ServerError::bad_request(
@@ -82,46 +83,30 @@ pub async fn post_mutations(
                         "track entity_id does not match payload.track_id",
                     ));
                 }
-                let ver = apply_track_upsert(&mut tx, device.device_id, item.base_version, &mut track).await?;
-                (serde_json::to_value(&track)?, ver)
+                let updated =
+                    apply_track_upsert(&mut tx, device.device_id, item.base_version, &mut track)
+                        .await?;
+                let ver = updated.version;
+                (serde_json::to_value(&updated)?, ver)
             }
-            (CatalogEntityType::Track, MutationOp::Tombstone) => {
-                let track_id = Uuid::parse_str(&item.entity_id).map_err(|e| {
-                    ServerError::bad_request("invalid_entity_id", e.to_string())
-                })?;
-                let track = apply_track_tombstone(&mut tx, device.device_id, item.base_version, track_id).await?;
-                let ver = track.version;
-                (serde_json::to_value(&track)?, ver)
-            }
-            (CatalogEntityType::PlaylistMembership, MutationOp::Upsert) => {
-                let mut membership: PlaylistMembership = serde_json::from_value(item.payload.clone())?;
+            CatalogEntityType::PlaylistMembership => {
+                let mut membership: PlaylistMembership =
+                    serde_json::from_value(item.payload.clone())?;
                 if format!("{}:{}", membership.playlist_id, membership.track_id) != item.entity_id {
                     return Err(ServerError::bad_request(
                         "entity_id_mismatch",
                         "playlist_membership entity_id must be '<playlist_id>:<track_id>'",
                     ));
                 }
-                let ver = apply_membership_upsert(&mut tx, device.device_id, item.base_version, &mut membership).await?;
-                (serde_json::to_value(&membership)?, ver)
-            }
-            (CatalogEntityType::PlaylistMembership, MutationOp::Tombstone) => {
-                let (playlist_id, track_id) = parse_membership_id(&item.entity_id)?;
-                let membership = apply_membership_tombstone(
+                let updated = apply_membership_upsert(
                     &mut tx,
                     device.device_id,
                     item.base_version,
-                    playlist_id,
-                    track_id,
+                    &mut membership,
                 )
                 .await?;
-                let ver = membership.version;
-                (serde_json::to_value(&membership)?, ver)
-            }
-            (_, MutationOp::Resurrect) => {
-                return Err(ServerError::bad_request(
-                    "unsupported_op",
-                    "resurrect cannot be submitted directly by clients",
-                ));
+                let ver = updated.version;
+                (serde_json::to_value(&updated)?, ver)
             }
         };
 
@@ -181,10 +166,15 @@ pub async fn get_deltas(
 ) -> Result<Json<CatalogDeltasResponse>, ServerError> {
     let since_seq = query.since_seq.unwrap_or(0).max(0);
 
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+
     let current_seq = sqlx::query_scalar!(
         "SELECT COALESCE(MAX(seq), 0) AS \"seq!\" FROM catalog_changelog"
     )
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
 
     let rows = sqlx::query!(
@@ -194,8 +184,22 @@ pub async fn get_deltas(
          ORDER BY seq ASC",
         since_seq
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *tx)
     .await?;
+
+    // Only advance server-side last_pulled_seq up to `since_seq`, which the Device already persisted.
+    sqlx::query!(
+        "UPDATE device_sync_state
+         SET last_pulled_seq = GREATEST(last_pulled_seq, $2),
+             last_sync_at = now()
+         WHERE device_id = $1",
+        device.device_id,
+        since_seq,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
 
     let mut deltas = Vec::with_capacity(rows.len());
     for row in rows {
@@ -219,18 +223,6 @@ pub async fn get_deltas(
         });
     }
 
-    let pulled_seq = deltas.last().map(|d| d.seq).unwrap_or(current_seq.max(since_seq));
-    sqlx::query!(
-        "UPDATE device_sync_state
-         SET last_pulled_seq = GREATEST(last_pulled_seq, $2),
-             last_sync_at = now()
-         WHERE device_id = $1",
-        device.device_id,
-        pulled_seq,
-    )
-    .execute(&state.pool)
-    .await?;
-
     Ok(Json(CatalogDeltasResponse {
         current_seq,
         deltas,
@@ -242,26 +234,31 @@ async fn apply_playlist_upsert(
     device_id: Uuid,
     base_version: i64,
     playlist: &mut Playlist,
-) -> Result<i64, ServerError> {
-    playlist.name_edited_by = device_id;
-    playlist.deleted_at = None;
-    playlist.deleted_by = None;
-
+) -> Result<Playlist, ServerError> {
     if base_version == 0 {
-        sqlx::query!(
+        let row = sqlx::query!(
             "INSERT INTO playlists (playlist_id, name, name_edited_at, name_edited_by, version)
-             VALUES ($1, $2, $3, $4, 1)",
+             VALUES ($1, $2, $3, $4, 1)
+             RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
             playlist.playlist_id,
             playlist.name,
             playlist.name_edited_at,
             device_id,
         )
-        .execute(&mut **tx)
+        .fetch_one(&mut **tx)
         .await?;
-        playlist.version = 1;
-        Ok(1)
+
+        Ok(Playlist {
+            playlist_id: row.playlist_id,
+            name: row.name,
+            name_edited_at: row.name_edited_at,
+            name_edited_by: row.name_edited_by,
+            version: row.version,
+            deleted_at: row.deleted_at,
+            deleted_by: row.deleted_by,
+        })
     } else {
-        let version = sqlx::query_scalar!(
+        let row = sqlx::query!(
             "UPDATE playlists
              SET name = $2,
                  name_edited_at = $3,
@@ -270,7 +267,7 @@ async fn apply_playlist_upsert(
                  deleted_at = NULL,
                  deleted_by = NULL
              WHERE playlist_id = $1 AND version = $5
-             RETURNING version",
+             RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
             playlist.playlist_id,
             playlist.name,
             playlist.name_edited_at,
@@ -282,51 +279,17 @@ async fn apply_playlist_upsert(
         .ok_or_else(|| {
             ServerError::conflict("version_conflict", "playlist base_version mismatch")
         })?;
-        playlist.version = version;
-        Ok(version)
-    }
-}
 
-async fn apply_playlist_tombstone(
-    tx: &mut Transaction<'_, Postgres>,
-    device_id: Uuid,
-    base_version: i64,
-    playlist_id: Uuid,
-) -> Result<Playlist, ServerError> {
-    if base_version <= 0 {
-        return Err(ServerError::conflict(
-            "version_conflict",
-            "tombstone requires positive base_version",
-        ));
+        Ok(Playlist {
+            playlist_id: row.playlist_id,
+            name: row.name,
+            name_edited_at: row.name_edited_at,
+            name_edited_by: row.name_edited_by,
+            version: row.version,
+            deleted_at: row.deleted_at,
+            deleted_by: row.deleted_by,
+        })
     }
-    let now = Utc::now();
-    let row = sqlx::query!(
-        "UPDATE playlists
-         SET deleted_at = $2,
-             deleted_by = $3,
-             version = version + 1
-         WHERE playlist_id = $1 AND version = $4
-         RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
-        playlist_id,
-        now,
-        device_id,
-        base_version,
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(|| {
-        ServerError::conflict("version_conflict", "playlist base_version mismatch")
-    })?;
-
-    Ok(Playlist {
-        playlist_id: row.playlist_id,
-        name: row.name,
-        name_edited_at: row.name_edited_at,
-        name_edited_by: row.name_edited_by,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    })
 }
 
 async fn apply_track_upsert(
@@ -334,18 +297,17 @@ async fn apply_track_upsert(
     device_id: Uuid,
     base_version: i64,
     track: &mut Track,
-) -> Result<i64, ServerError> {
-    track.filename_edited_by = device_id;
-    track.deleted_at = None;
-    track.deleted_by = None;
-
+) -> Result<Track, ServerError> {
     if base_version == 0 {
-        sqlx::query!(
+        let row = sqlx::query!(
             "INSERT INTO tracks (
                 track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
                 channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
                 blob_state, date_added, version
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1)",
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1)
+             RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                       channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                       blob_state, date_added, version, deleted_at, deleted_by",
             track.track_id,
             track.codec,
             track.stream_hash,
@@ -360,12 +322,29 @@ async fn apply_track_upsert(
             track.blob_state,
             track.date_added,
         )
-        .execute(&mut **tx)
+        .fetch_one(&mut **tx)
         .await?;
-        track.version = 1;
-        Ok(1)
+
+        Ok(Track {
+            track_id: row.track_id,
+            codec: row.codec,
+            stream_hash: row.stream_hash,
+            byte_size: row.byte_size,
+            duration_ms: row.duration_ms,
+            sample_rate_hz: row.sample_rate_hz,
+            channels: row.channels,
+            bit_depth: row.bit_depth,
+            canonical_filename: row.canonical_filename,
+            filename_edited_at: row.filename_edited_at,
+            filename_edited_by: row.filename_edited_by,
+            blob_state: row.blob_state,
+            date_added: row.date_added,
+            version: row.version,
+            deleted_at: row.deleted_at,
+            deleted_by: row.deleted_by,
+        })
     } else {
-        let version = sqlx::query_scalar!(
+        let row = sqlx::query!(
             "UPDATE tracks
              SET canonical_filename = $2,
                  filename_edited_at = $3,
@@ -375,7 +354,9 @@ async fn apply_track_upsert(
                  deleted_at = NULL,
                  deleted_by = NULL
              WHERE track_id = $1 AND version = $6
-             RETURNING version",
+             RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                       channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                       blob_state, date_added, version, deleted_at, deleted_by",
             track.track_id,
             track.canonical_filename,
             track.filename_edited_at,
@@ -386,60 +367,26 @@ async fn apply_track_upsert(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(|| ServerError::conflict("version_conflict", "track base_version mismatch"))?;
-        track.version = version;
-        Ok(version)
-    }
-}
 
-async fn apply_track_tombstone(
-    tx: &mut Transaction<'_, Postgres>,
-    device_id: Uuid,
-    base_version: i64,
-    track_id: Uuid,
-) -> Result<Track, ServerError> {
-    if base_version <= 0 {
-        return Err(ServerError::conflict(
-            "version_conflict",
-            "tombstone requires positive base_version",
-        ));
+        Ok(Track {
+            track_id: row.track_id,
+            codec: row.codec,
+            stream_hash: row.stream_hash,
+            byte_size: row.byte_size,
+            duration_ms: row.duration_ms,
+            sample_rate_hz: row.sample_rate_hz,
+            channels: row.channels,
+            bit_depth: row.bit_depth,
+            canonical_filename: row.canonical_filename,
+            filename_edited_at: row.filename_edited_at,
+            filename_edited_by: row.filename_edited_by,
+            blob_state: row.blob_state,
+            date_added: row.date_added,
+            version: row.version,
+            deleted_at: row.deleted_at,
+            deleted_by: row.deleted_by,
+        })
     }
-    let now = Utc::now();
-    let row = sqlx::query!(
-        "UPDATE tracks
-         SET deleted_at = $2,
-             deleted_by = $3,
-             version = version + 1
-         WHERE track_id = $1 AND version = $4
-         RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
-                   channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
-                   blob_state, date_added, version, deleted_at, deleted_by",
-        track_id,
-        now,
-        device_id,
-        base_version,
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(|| ServerError::conflict("version_conflict", "track base_version mismatch"))?;
-
-    Ok(Track {
-        track_id: row.track_id,
-        codec: row.codec,
-        stream_hash: row.stream_hash,
-        byte_size: row.byte_size,
-        duration_ms: row.duration_ms,
-        sample_rate_hz: row.sample_rate_hz,
-        channels: row.channels,
-        bit_depth: row.bit_depth,
-        canonical_filename: row.canonical_filename,
-        filename_edited_at: row.filename_edited_at,
-        filename_edited_by: row.filename_edited_by,
-        blob_state: row.blob_state,
-        date_added: row.date_added,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    })
 }
 
 async fn apply_membership_upsert(
@@ -447,26 +394,31 @@ async fn apply_membership_upsert(
     device_id: Uuid,
     base_version: i64,
     membership: &mut PlaylistMembership,
-) -> Result<i64, ServerError> {
-    membership.added_by = device_id;
-    membership.deleted_at = None;
-    membership.deleted_by = None;
-
+) -> Result<PlaylistMembership, ServerError> {
     if base_version == 0 {
-        sqlx::query!(
+        let row = sqlx::query!(
             "INSERT INTO playlist_memberships (playlist_id, track_id, added_at, added_by, version)
-             VALUES ($1, $2, $3, $4, 1)",
+             VALUES ($1, $2, $3, $4, 1)
+             RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
             membership.playlist_id,
             membership.track_id,
             membership.added_at,
             device_id,
         )
-        .execute(&mut **tx)
+        .fetch_one(&mut **tx)
         .await?;
-        membership.version = 1;
-        Ok(1)
+
+        Ok(PlaylistMembership {
+            playlist_id: row.playlist_id,
+            track_id: row.track_id,
+            added_at: row.added_at,
+            added_by: row.added_by,
+            version: row.version,
+            deleted_at: row.deleted_at,
+            deleted_by: row.deleted_by,
+        })
     } else {
-        let version = sqlx::query_scalar!(
+        let row = sqlx::query!(
             "UPDATE playlist_memberships
              SET added_at = $3,
                  added_by = $4,
@@ -474,7 +426,7 @@ async fn apply_membership_upsert(
                  deleted_at = NULL,
                  deleted_by = NULL
              WHERE playlist_id = $1 AND track_id = $2 AND version = $5
-             RETURNING version",
+             RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
             membership.playlist_id,
             membership.track_id,
             membership.added_at,
@@ -484,67 +436,20 @@ async fn apply_membership_upsert(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(|| {
-            ServerError::conflict("version_conflict", "playlist_membership base_version mismatch")
+            ServerError::conflict(
+                "version_conflict",
+                "playlist_membership base_version mismatch",
+            )
         })?;
-        membership.version = version;
-        Ok(version)
+
+        Ok(PlaylistMembership {
+            playlist_id: row.playlist_id,
+            track_id: row.track_id,
+            added_at: row.added_at,
+            added_by: row.added_by,
+            version: row.version,
+            deleted_at: row.deleted_at,
+            deleted_by: row.deleted_by,
+        })
     }
-}
-
-async fn apply_membership_tombstone(
-    tx: &mut Transaction<'_, Postgres>,
-    device_id: Uuid,
-    base_version: i64,
-    playlist_id: Uuid,
-    track_id: Uuid,
-) -> Result<PlaylistMembership, ServerError> {
-    if base_version <= 0 {
-        return Err(ServerError::conflict(
-            "version_conflict",
-            "tombstone requires positive base_version",
-        ));
-    }
-    let now = Utc::now();
-    let row = sqlx::query!(
-        "UPDATE playlist_memberships
-         SET deleted_at = $3,
-             deleted_by = $4,
-             version = version + 1
-         WHERE playlist_id = $1 AND track_id = $2 AND version = $5
-         RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
-        playlist_id,
-        track_id,
-        now,
-        device_id,
-        base_version,
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(|| {
-        ServerError::conflict("version_conflict", "playlist_membership base_version mismatch")
-    })?;
-
-    Ok(PlaylistMembership {
-        playlist_id: row.playlist_id,
-        track_id: row.track_id,
-        added_at: row.added_at,
-        added_by: row.added_by,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    })
-}
-
-fn parse_membership_id(entity_id: &str) -> Result<(Uuid, Uuid), ServerError> {
-    let (p, t) = entity_id.split_once(':').ok_or_else(|| {
-        ServerError::bad_request(
-            "invalid_entity_id",
-            "playlist_membership entity_id must be '<playlist_id>:<track_id>'",
-        )
-    })?;
-    let pid = Uuid::parse_str(p)
-        .map_err(|e| ServerError::bad_request("invalid_entity_id", e.to_string()))?;
-    let tid = Uuid::parse_str(t)
-        .map_err(|e| ServerError::bad_request("invalid_entity_id", e.to_string()))?;
-    Ok((pid, tid))
 }

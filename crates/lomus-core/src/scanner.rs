@@ -18,6 +18,12 @@ struct TrackIdentityEntry {
 
 type TrackIdentityMap = HashMap<(String, String), TrackIdentityEntry>;
 
+struct KnownCatalogState {
+    playlist_ids: HashMap<String, Uuid>,
+    track_ids: TrackIdentityMap,
+    membership_keys: HashSet<(Uuid, Uuid)>,
+}
+
 struct FlacStreamInfo {
     stream_hash: String,
     duration_ms: Option<i64>,
@@ -47,9 +53,7 @@ pub fn scan_library(store: &LocalStore, library_root: &Path) -> Result<ScanSumma
             + 1;
         set_kv(conn, "scan_counter", &next_scan_id.to_string())?;
 
-        let mut playlist_ids = load_known_playlist_ids(conn)?;
-        let mut track_ids = load_known_track_ids(conn)?;
-        let mut membership_keys = load_known_membership_keys(conn)?;
+        let mut known = load_known_state(conn)?;
 
         let mut summary = ScanSummary::default();
 
@@ -70,7 +74,7 @@ pub fn scan_library(store: &LocalStore, library_root: &Path) -> Result<ScanSumma
             let now = Utc::now();
 
             let playlist_key = entry.playlist_name.to_lowercase();
-            let playlist_id = if let Some(&id) = playlist_ids.get(&playlist_key) {
+            let playlist_id = if let Some(&id) = known.playlist_ids.get(&playlist_key) {
                 id
             } else {
                 let id = Uuid::new_v4();
@@ -92,13 +96,13 @@ pub fn scan_library(store: &LocalStore, library_root: &Path) -> Result<ScanSumma
                     serde_json::to_value(&playlist)?,
                     now,
                 )?;
-                playlist_ids.insert(playlist_key, id);
+                known.playlist_ids.insert(playlist_key, id);
                 summary.enqueued_mutations += 1;
                 id
             };
 
             let track_key = ("flac".to_string(), info.stream_hash.clone());
-            let (track_id, track_in_catalog) = if let Some(existing) = track_ids.get(&track_key) {
+            let (track_id, track_in_catalog) = if let Some(existing) = known.track_ids.get(&track_key) {
                 (existing.track_id, existing.in_catalog)
             } else {
                 let id = Uuid::new_v4();
@@ -129,7 +133,7 @@ pub fn scan_library(store: &LocalStore, library_root: &Path) -> Result<ScanSumma
                     serde_json::to_value(&track)?,
                     now,
                 )?;
-                track_ids.insert(
+                known.track_ids.insert(
                     track_key,
                     TrackIdentityEntry {
                         track_id: id,
@@ -140,7 +144,7 @@ pub fn scan_library(store: &LocalStore, library_root: &Path) -> Result<ScanSumma
                 (id, false)
             };
 
-            if membership_keys.insert((playlist_id, track_id)) {
+            if known.membership_keys.insert((playlist_id, track_id)) {
                 let membership = PlaylistMembership {
                     playlist_id,
                     track_id,
@@ -303,33 +307,17 @@ fn read_flac_stream_info(path: &Path) -> Result<FlacStreamInfo, CoreError> {
     })
 }
 
-fn load_known_playlist_ids(conn: &Connection) -> Result<HashMap<String, Uuid>, CoreError> {
-    let mut map = HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT playlist_id, name FROM playlists WHERE deleted_at IS NULL",
-    )?;
+fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {
+    let mut playlist_ids = HashMap::new();
+    let mut stmt = conn.prepare("SELECT playlist_id, name FROM playlists WHERE deleted_at IS NULL")?;
     let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
     for row in rows {
         let (id, name) = row?;
-        map.insert(name.to_lowercase(), Uuid::parse_str(&id)?);
+        playlist_ids.insert(name.to_lowercase(), Uuid::parse_str(&id)?);
     }
 
-    for item in read_pending_outbox(conn)? {
-        if item.entity_type == CatalogEntityType::Playlist
-            && item.op == MutationOp::Upsert
-            && let Ok(p) = serde_json::from_value::<Playlist>(item.payload)
-        {
-            map.entry(p.name.to_lowercase()).or_insert(p.playlist_id);
-        }
-    }
-    Ok(map)
-}
-
-fn load_known_track_ids(conn: &Connection) -> Result<TrackIdentityMap, CoreError> {
-    let mut map = HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT track_id, codec, stream_hash FROM tracks",
-    )?;
+    let mut track_ids = HashMap::new();
+    let mut stmt = conn.prepare("SELECT track_id, codec, stream_hash FROM tracks")?;
     let rows = stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -339,7 +327,7 @@ fn load_known_track_ids(conn: &Connection) -> Result<TrackIdentityMap, CoreError
     })?;
     for row in rows {
         let (id, codec, hash) = row?;
-        map.insert(
+        track_ids.insert(
             (codec, hash),
             TrackIdentityEntry {
                 track_id: Uuid::parse_str(&id)?,
@@ -348,41 +336,50 @@ fn load_known_track_ids(conn: &Connection) -> Result<TrackIdentityMap, CoreError
         );
     }
 
-    for item in read_pending_outbox(conn)? {
-        if item.entity_type == CatalogEntityType::Track
-            && item.op == MutationOp::Upsert
-            && let Ok(t) = serde_json::from_value::<Track>(item.payload)
-        {
-            map.entry((t.codec, t.stream_hash))
-                .or_insert(TrackIdentityEntry {
-                    track_id: t.track_id,
-                    in_catalog: false,
-                });
-        }
-    }
-    Ok(map)
-}
-
-fn load_known_membership_keys(conn: &Connection) -> Result<HashSet<(Uuid, Uuid)>, CoreError> {
-    let mut set = HashSet::new();
-    let mut stmt = conn.prepare(
-        "SELECT playlist_id, track_id FROM playlist_memberships WHERE deleted_at IS NULL",
-    )?;
+    let mut membership_keys = HashSet::new();
+    let mut stmt =
+        conn.prepare("SELECT playlist_id, track_id FROM playlist_memberships WHERE deleted_at IS NULL")?;
     let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
     for row in rows {
         let (pid, tid) = row?;
-        set.insert((Uuid::parse_str(&pid)?, Uuid::parse_str(&tid)?));
+        membership_keys.insert((Uuid::parse_str(&pid)?, Uuid::parse_str(&tid)?));
     }
 
     for item in read_pending_outbox(conn)? {
-        if item.entity_type == CatalogEntityType::PlaylistMembership
-            && item.op == MutationOp::Upsert
-            && let Ok(m) = serde_json::from_value::<PlaylistMembership>(item.payload)
-        {
-            set.insert((m.playlist_id, m.track_id));
+        if item.op != MutationOp::Upsert {
+            continue;
+        }
+        match item.entity_type {
+            CatalogEntityType::Playlist => {
+                if let Ok(p) = serde_json::from_value::<Playlist>(item.payload) {
+                    playlist_ids
+                        .entry(p.name.to_lowercase())
+                        .or_insert(p.playlist_id);
+                }
+            }
+            CatalogEntityType::Track => {
+                if let Ok(t) = serde_json::from_value::<Track>(item.payload) {
+                    track_ids
+                        .entry((t.codec, t.stream_hash))
+                        .or_insert(TrackIdentityEntry {
+                            track_id: t.track_id,
+                            in_catalog: false,
+                        });
+                }
+            }
+            CatalogEntityType::PlaylistMembership => {
+                if let Ok(m) = serde_json::from_value::<PlaylistMembership>(item.payload) {
+                    membership_keys.insert((m.playlist_id, m.track_id));
+                }
+            }
         }
     }
-    Ok(set)
+
+    Ok(KnownCatalogState {
+        playlist_ids,
+        track_ids,
+        membership_keys,
+    })
 }
 
 fn enqueue_outbox(

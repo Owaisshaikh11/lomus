@@ -2,7 +2,7 @@ use chrono::Utc;
 use lomus_core::{
     ApiErrorBody, CatalogEntityType, CatalogMutationsRequest, CatalogMutationsResponse,
     InitOptions, LocalStore, MemoryCredentialStore, MutationItem, MutationOp, Playlist, Track,
-    init_device, sync_device,
+    init_device, scan_library, sync_device,
 };
 use lomus_server::{ServerConfig, router};
 use reqwest::StatusCode;
@@ -124,6 +124,112 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     let summary_b_repeat = sync_device(&store_b, &creds).await.unwrap();
     assert_eq!(summary_b_repeat.pulled_deltas, 0);
     assert_eq!(summary_b_repeat.last_pulled_seq, 5);
+
+    // Bidirectional sync: Device B adds a new Playlist & Track and syncs back to Device A.
+    let md5_b: [u8; 16] = [
+        0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0, 0xf0,
+        0x01,
+    ];
+    write_minimal_flac(&lib_b.join("Chill").join("Night.flac"), md5_b);
+    let summary_b_push = sync_device(&store_b, &creds).await.unwrap();
+    assert_eq!(summary_b_push.pushed_mutations, 3);
+    assert_eq!(summary_b_push.last_pulled_seq, 8);
+
+    let summary_a_pull = sync_device(&store_a, &creds).await.unwrap();
+    assert_eq!(summary_a_pull.pushed_mutations, 0);
+    assert_eq!(summary_a_pull.pulled_deltas, 3);
+    assert_eq!(summary_a_pull.last_pulled_seq, 8);
+    assert_eq!(store_a.list_tracks().unwrap().len(), 2);
+    assert_eq!(store_a.list_playlists().unwrap().len(), 3);
+    assert_eq!(store_a.list_playlist_memberships().unwrap().len(), 3);
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items(pool: PgPool) {
+    let base_url = spawn_test_server(pool, "sync-secret").await;
+    let tmp = TempDir::new().unwrap();
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    fs::create_dir_all(&lib_a).unwrap();
+    fs::create_dir_all(&lib_b).unwrap();
+
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+    let creds = MemoryCredentialStore::new();
+
+    let init_a = init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "linux-pc",
+            platform: "linux",
+            bootstrap_secret: "sync-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "windows-laptop",
+            platform: "windows",
+            bootstrap_secret: "sync-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    let md5_1: [u8; 16] = [1; 16];
+    let md5_2: [u8; 16] = [2; 16];
+    write_minimal_flac(&lib_a.join("Favorites").join("One.flac"), md5_1);
+
+    // Scan first track and simulate a server commit whose HTTP response dropped before outbox cleanup.
+    let first_scan = scan_library(&store_a, &lib_a).unwrap();
+    assert_eq!(first_scan.enqueued_mutations, 3);
+    let initial_outbox = store_a.pending_outbox().unwrap();
+    let dropped_resp_req = CatalogMutationsRequest {
+        idempotency_key: initial_outbox[0].idempotency_key,
+        mutations: initial_outbox
+            .iter()
+            .map(|item| MutationItem {
+                entity_type: item.entity_type,
+                entity_id: item.entity_id.clone(),
+                op: item.op,
+                base_version: item.base_version,
+                payload: item.payload.clone(),
+            })
+            .collect(),
+    };
+    let committed_resp = reqwest::Client::new()
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&init_a.bearer_token)
+        .json(&dropped_resp_req)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(committed_resp.status(), StatusCode::OK);
+
+    // Add a second Track locally before retrying sync_device.
+    write_minimal_flac(&lib_a.join("Ambient").join("Two.flac"), md5_2);
+    let summary_a = sync_device(&store_a, &creds).await.unwrap();
+    // 3 retired via idempotency_key + 3 new mutations pushed = 6 total outbox items retired.
+    assert_eq!(summary_a.pushed_mutations, 6);
+    assert_eq!(summary_a.last_pulled_seq, 6);
+    assert!(store_a.pending_outbox().unwrap().is_empty());
+
+    // Device B also already has One.flac on disk in Favorites before its first sync:
+    // pulling first prevents duplicate Track/Playlist creation conflicts.
+    write_minimal_flac(&lib_b.join("Favorites").join("One.flac"), md5_1);
+    let summary_b = sync_device(&store_b, &creds).await.unwrap();
+    assert_eq!(summary_b.pushed_mutations, 0);
+    assert_eq!(summary_b.pulled_deltas, 6);
+    assert_eq!(store_b.list_tracks().unwrap().len(), 2);
+    assert_eq!(store_b.list_playlists().unwrap().len(), 2);
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]

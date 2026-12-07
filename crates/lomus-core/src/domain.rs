@@ -2,15 +2,6 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Sync transport policy configured for a **Device**.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SyncMode {
-    Auto,
-    LocalOnly,
-    CloudOnly,
-}
-
 /// Synchronized **Track** metadata in the **Catalog**.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Track {
@@ -71,7 +62,7 @@ pub struct LocalFileRecord {
 }
 
 /// Entity kind carried by `sync_outbox` and `catalog_changelog`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CatalogEntityType {
     Playlist,
@@ -99,12 +90,11 @@ impl CatalogEntityType {
 }
 
 /// Mutation operation kind in `sync_outbox` and `catalog_changelog`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MutationOp {
     Upsert,
     Tombstone,
-    Resurrect,
 }
 
 impl MutationOp {
@@ -112,7 +102,6 @@ impl MutationOp {
         match self {
             Self::Upsert => "upsert",
             Self::Tombstone => "tombstone",
-            Self::Resurrect => "resurrect",
         }
     }
 
@@ -120,7 +109,6 @@ impl MutationOp {
         match value {
             "upsert" => Some(Self::Upsert),
             "tombstone" => Some(Self::Tombstone),
-            "resurrect" => Some(Self::Resurrect),
             _ => None,
         }
     }

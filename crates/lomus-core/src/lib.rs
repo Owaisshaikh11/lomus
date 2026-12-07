@@ -9,7 +9,7 @@ pub mod sync;
 pub use credentials::{CredentialStore, MemoryCredentialStore};
 pub use domain::{
     CatalogEntityType, LocalFileRecord, MutationOp, Playlist, PlaylistMembership, ScanSummary,
-    SyncMode, SyncOutboxItem, Track,
+    SyncOutboxItem, Track,
 };
 pub use error::CoreError;
 pub use protocol::{

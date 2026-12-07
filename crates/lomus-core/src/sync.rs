@@ -8,6 +8,7 @@ use crate::protocol::{
 use crate::scanner::scan_library;
 use crate::store::LocalStore;
 use reqwest::StatusCode;
+use std::collections::HashSet;
 use std::path::Path;
 
 /// Arguments for initializing a **Device** via `POST /devices/init`.
@@ -49,7 +50,10 @@ pub async fn init_device(
 
     let status = resp.status();
     if !status.is_success() {
-        return Err(parse_http_error(status, resp.text().await.unwrap_or_default()));
+        return Err(parse_http_error(
+            status,
+            resp.text().await.unwrap_or_default(),
+        ));
     }
 
     let body: InitDeviceResponse = resp.json().await?;
@@ -59,7 +63,7 @@ pub async fn init_device(
     Ok(body)
 }
 
-/// Runs local FLAC scan, pulls monotonic `catalog_seq` deltas, and pushes `sync_outbox`.
+/// Pulls monotonic `catalog_seq` deltas, scans local FLAC files, and pushes `sync_outbox`.
 pub async fn sync_device(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
@@ -73,26 +77,30 @@ pub async fn sync_device(
 
     let client = reqwest::Client::new();
 
-    // Phase 1: Local Scan of <Library Root>/<Playlist>/<Track>.flac
-    let scan = scan_library(store, &library_root)?;
-
-    // Phase 2: Pull Catalog Deltas before pushing
+    // Pull Catalog deltas before scanning so local files match existing Catalog identities.
     let mut pulled_deltas = pull_deltas(store, &client, &server_url, &token).await?;
 
-    // Phase 4: Push pending sync_outbox with deterministic batch idempotency_key
-    let outbox = store.pending_outbox()?;
+    // Scan <Library Root>/<Playlist>/<Track>.flac and enqueue pending mutations.
+    let scan = scan_library(store, &library_root)?;
+
+    // Push pending sync_outbox batches, retiring only mutations confirmed in `applied`.
     let mut pushed_mutations = 0;
-    if !outbox.is_empty() {
+    loop {
+        let outbox = store.pending_outbox()?;
+        if outbox.is_empty() {
+            break;
+        }
+
         let batch_idempotency_key = outbox[0].idempotency_key;
-        let outbox_ids: Vec<i64> = outbox.iter().map(|item| item.outbox_id).collect();
-        let mutations = outbox
-            .into_iter()
+        let all_outbox_ids: Vec<i64> = outbox.iter().map(|item| item.outbox_id).collect();
+        let mutations: Vec<MutationItem> = outbox
+            .iter()
             .map(|item| MutationItem {
                 entity_type: item.entity_type,
-                entity_id: item.entity_id,
+                entity_id: item.entity_id.clone(),
                 op: item.op,
                 base_version: item.base_version,
-                payload: item.payload,
+                payload: item.payload.clone(),
             })
             .collect();
 
@@ -109,23 +117,40 @@ pub async fn sync_device(
         match push_resp {
             Ok(resp) if resp.status().is_success() => {
                 let committed: CatalogMutationsResponse = resp.json().await?;
-                pushed_mutations = committed.applied.len();
-                store.remove_outbox_items(&outbox_ids)?;
-                pulled_deltas += pull_deltas(store, &client, &server_url, &token).await?;
+                let applied_keys: HashSet<(crate::domain::CatalogEntityType, &str)> = committed
+                    .applied
+                    .iter()
+                    .map(|a| (a.entity_type, a.entity_id.as_str()))
+                    .collect();
+                let committed_ids: Vec<i64> = outbox
+                    .iter()
+                    .filter(|item| applied_keys.contains(&(item.entity_type, item.entity_id.as_str())))
+                    .map(|item| item.outbox_id)
+                    .collect();
+
+                if committed_ids.is_empty() {
+                    break;
+                }
+                pushed_mutations += committed_ids.len();
+                store.remove_outbox_items(&committed_ids)?;
             }
             Ok(resp) => {
                 let status = resp.status();
                 let body = resp.text().await.unwrap_or_default();
                 let err = parse_http_error(status, body);
-                store.record_outbox_error(&outbox_ids, &err.to_string())?;
+                store.record_outbox_error(&all_outbox_ids, &err.to_string())?;
                 return Err(err);
             }
             Err(err) => {
                 let core_err = CoreError::from(err);
-                store.record_outbox_error(&outbox_ids, &core_err.to_string())?;
+                store.record_outbox_error(&all_outbox_ids, &core_err.to_string())?;
                 return Err(core_err);
             }
         }
+    }
+
+    if pushed_mutations > 0 {
+        pulled_deltas += pull_deltas(store, &client, &server_url, &token).await?;
     }
 
     let last_pulled_seq = store.get_last_pulled_seq()?;
@@ -153,7 +178,10 @@ async fn pull_deltas(
 
     let status = resp.status();
     if !status.is_success() {
-        return Err(parse_http_error(status, resp.text().await.unwrap_or_default()));
+        return Err(parse_http_error(
+            status,
+            resp.text().await.unwrap_or_default(),
+        ));
     }
 
     let body: CatalogDeltasResponse = resp.json().await?;
