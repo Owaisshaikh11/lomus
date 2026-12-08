@@ -18,7 +18,7 @@ Before implementing Desktop TUI (`ratatui`) or Android (`Compose`) UI, establish
 
 ### Local Postgres
 
-Local dev and integration tests run Postgres 17 in rootless Podman (`lomus-pg` container on `127.0.0.1:5432`), not Docker. Default `DATABASE_URL`: `postgres://postgres:postgres@127.0.0.1:5432/lomus_dev`.
+Local dev and integration tests run Postgres 17 in rootless Podman (`lomus-pg` container on `127.0.0.1:5432`), not Docker. Default `DATABASE_URL`: `postgres://postgres:postgres@127.0.0.1:5432/lomus_dev` (use `SQLX_OFFLINE=true` for offline `lomus-core` checks).
 
 ### Learning notes
 

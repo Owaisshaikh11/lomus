@@ -2,6 +2,7 @@ use crate::audio::{
     CoverArtData, EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file,
     write_tags_to_temp_and_verify_with_fs,
 };
+use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
 use crate::domain::{
     CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOp, PendingFsOpPayload, Playlist,
@@ -9,6 +10,7 @@ use crate::domain::{
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps, retry_on_sharing_violation};
+use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery, generate_tls_identity};
 use crate::protocol::{
     ApiErrorBody, CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest,
     CatalogMutationsResponse, CollisionErrorDetails, InitDeviceRequest, InitDeviceResponse,
@@ -23,7 +25,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 use uuid::Uuid;
 
 /// Arguments for initializing a **Device** via `POST /devices/init`.
@@ -35,6 +37,25 @@ pub struct InitOptions<'a> {
     pub library_root: &'a Path,
 }
 
+/// Optional OS/network edge adapters for [`sync_device_with_options`].
+pub struct SyncOptions<'a> {
+    pub fs_ops: &'a dyn FsOps,
+    pub discovery: &'a dyn DeviceDiscovery,
+    pub discovery_timeout: Duration,
+}
+
+impl Default for SyncOptions<'static> {
+    fn default() -> Self {
+        static DEFAULT_FS: RealFsOps = RealFsOps;
+        static DEFAULT_MDNS: MdnsDeviceDiscovery = MdnsDeviceDiscovery;
+        Self {
+            fs_ops: &DEFAULT_FS,
+            discovery: &DEFAULT_MDNS,
+            discovery_timeout: Duration::from_millis(500),
+        }
+    }
+}
+
 /// Summary returned by [`sync_device`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SyncSummary {
@@ -44,15 +65,19 @@ pub struct SyncSummary {
     pub last_pulled_seq: i64,
     pub drained_fs_ops: usize,
     pub deferred_fs_ops: usize,
+    pub downloaded_tracks: usize,
+    pub downloaded_cover_arts: usize,
+    pub resumed_downloads: usize,
+    pub acked_blobs: usize,
     pub warnings: Vec<String>,
 }
 
-struct SyncDiskContext<'a> {
-    store: &'a LocalStore,
-    library_root: &'a Path,
-    fs_ops: &'a dyn FsOps,
-    deferred_count: usize,
-    warnings: Vec<String>,
+pub(crate) struct SyncDiskContext<'a> {
+    pub store: &'a LocalStore,
+    pub library_root: &'a Path,
+    pub fs_ops: &'a dyn FsOps,
+    pub deferred_count: usize,
+    pub warnings: Vec<String>,
 }
 
 enum SingleFileTagOutcome {
@@ -67,6 +92,7 @@ pub async fn init_device(
     opts: InitOptions<'_>,
 ) -> Result<InitDeviceResponse, CoreError> {
     let base_url = opts.server_url.trim_end_matches('/');
+    let tls_identity = generate_tls_identity(opts.name)?;
     let client = reqwest::Client::new();
     let resp = client
         .post(format!("{base_url}/devices/init"))
@@ -74,7 +100,7 @@ pub async fn init_device(
             name: opts.name.to_string(),
             platform: opts.platform.to_string(),
             bootstrap_secret: opts.bootstrap_secret.to_string(),
-            tls_fingerprint: None,
+            tls_fingerprint: Some(tls_identity.fingerprint.clone()),
         })
         .send()
         .await?;
@@ -89,6 +115,7 @@ pub async fn init_device(
 
     let body: InitDeviceResponse = resp.json().await?;
     credentials.save_token(body.device_id, &body.bearer_token)?;
+    credentials.save_tls_identity(body.device_id, &tls_identity)?;
     store.set_device_registration(body.device_id, base_url, opts.library_root)?;
 
     Ok(body)
@@ -241,12 +268,13 @@ pub fn update_track_tags(
     Ok(ctx.warnings)
 }
 
-/// Pulls monotonic `catalog_seq` deltas, scans local audio files, and pushes `sync_outbox`.
+/// Pulls monotonic `catalog_seq` deltas, scans local audio files, pushes `sync_outbox`,
+/// and executes Phase 5 resumable LAN P2P blob transfers.
 pub async fn sync_device(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
 ) -> Result<SyncSummary, CoreError> {
-    sync_device_with_fs(store, credentials, &RealFsOps).await
+    sync_device_with_options(store, credentials, SyncOptions::default()).await
 }
 
 /// Runs [`sync_device`] using a caller-supplied [`FsOps`] OS-edge adapter.
@@ -254,6 +282,25 @@ pub async fn sync_device_with_fs(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
     fs_ops: &dyn FsOps,
+) -> Result<SyncSummary, CoreError> {
+    let defaults = SyncOptions::default();
+    sync_device_with_options(
+        store,
+        credentials,
+        SyncOptions {
+            fs_ops,
+            discovery: defaults.discovery,
+            discovery_timeout: defaults.discovery_timeout,
+        },
+    )
+    .await
+}
+
+/// Runs [`sync_device`] with custom [`SyncOptions`] (filesystem and device-discovery adapters).
+pub async fn sync_device_with_options(
+    store: &LocalStore,
+    credentials: &dyn CredentialStore,
+    opts: SyncOptions<'_>,
 ) -> Result<SyncSummary, CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
     let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
@@ -265,7 +312,7 @@ pub async fn sync_device_with_fs(
     let mut ctx = SyncDiskContext {
         store,
         library_root: &library_root,
-        fs_ops,
+        fs_ops: opts.fs_ops,
         deferred_count: 0,
         warnings: Vec::new(),
     };
@@ -281,7 +328,8 @@ pub async fn sync_device_with_fs(
     materialize_pulled_deltas(&mut ctx, &initial_deltas)?;
 
     // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
-    let (scan, tracks_needing_catalog_tags) = scan_library_internal(store, &library_root, fs_ops)?;
+    let (scan, tracks_needing_catalog_tags) =
+        scan_library_internal(store, &library_root, opts.fs_ops)?;
     ctx.deferred_count += scan.deferred_fs_ops;
     ctx.warnings.extend(scan.warnings.clone());
 
@@ -378,6 +426,22 @@ pub async fn sync_device_with_fs(
         materialize_pulled_deltas(&mut ctx, &post_push)?;
     }
 
+    // 5. Download missing audio and Cover Art blobs via LAN P2P, verify hashes,
+    //    place into all target Playlist folders, and ack via POST /blobs/ack.
+    let phase5 = transfer_missing_blobs(
+        &mut ctx,
+        &BlobTransferContext {
+            client: &client,
+            credentials,
+            device_id,
+            server_url: &server_url,
+            token: &token,
+            discovery: opts.discovery,
+            discovery_timeout: opts.discovery_timeout,
+        },
+    )
+    .await?;
+
     let last_pulled_seq = store.get_last_pulled_seq()?;
     Ok(SyncSummary {
         scan,
@@ -386,6 +450,10 @@ pub async fn sync_device_with_fs(
         last_pulled_seq,
         drained_fs_ops,
         deferred_fs_ops: ctx.deferred_count,
+        downloaded_tracks: phase5.downloaded_tracks,
+        downloaded_cover_arts: phase5.downloaded_cover_arts,
+        resumed_downloads: phase5.resumed_downloads,
+        acked_blobs: phase5.acked_blobs,
         warnings: ctx.warnings,
     })
 }
@@ -806,7 +874,7 @@ fn align_local_track_filenames(
     Ok(())
 }
 
-fn materialize_track_tags_on_disk(
+pub(crate) fn materialize_track_tags_on_disk(
     ctx: &mut SyncDiskContext<'_>,
     track_id: Uuid,
 ) -> Result<(), CoreError> {
@@ -1151,7 +1219,7 @@ fn rename_local_files_for_track_collision(
     Ok(())
 }
 
-fn parse_http_error(status: StatusCode, body: String) -> CoreError {
+pub(crate) fn parse_http_error(status: StatusCode, body: String) -> CoreError {
     if status == StatusCode::CONFLICT {
         if let Ok(parsed) = serde_json::from_str::<ApiErrorBody>(&body) {
             return CoreError::Conflict(format!("{}: {}", parsed.code, parsed.message));

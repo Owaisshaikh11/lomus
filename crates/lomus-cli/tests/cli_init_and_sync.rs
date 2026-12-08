@@ -1,8 +1,10 @@
-use lomus_cli::run_from;
+use clap::Parser;
+use lomus_cli::{Cli, Command, run_from};
 use lomus_core::LocalStore;
 use lomus_server::{ServerConfig, router};
 use sqlx::PgPool;
 use std::fs;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -79,6 +81,34 @@ async fn cli_init_and_sync_round_trip_two_devices(pool: PgPool) {
     .unwrap();
     assert!(init_a_out.contains("Initialized device"));
     assert!(data_a.join("credentials.json").exists());
+    assert!(data_a.join("tls_identities.json").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(data_a.join("tls_identities.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    let parsed_serve = Cli::try_parse_from([
+        "lomus",
+        "serve",
+        "--bind",
+        "127.0.0.1:41820",
+        "--disable-mdns",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed_serve.command,
+        Command::Serve {
+            bind,
+            disable_mdns: true,
+            ..
+        } if bind == SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 41820)
+    ));
 
     // Initialize Device B via CLI args.
     run_from([

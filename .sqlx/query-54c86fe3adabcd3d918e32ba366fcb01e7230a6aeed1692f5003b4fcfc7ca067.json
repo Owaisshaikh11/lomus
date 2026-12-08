@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state, updated_at)\n             VALUES ($1, $2, $3, $4, now())\n             ON CONFLICT (blob_kind, blob_id, device_id) DO UPDATE SET\n                state = excluded.state,\n                updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "54c86fe3adabcd3d918e32ba366fcb01e7230a6aeed1692f5003b4fcfc7ca067"
+}

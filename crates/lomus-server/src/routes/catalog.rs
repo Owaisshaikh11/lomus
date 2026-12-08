@@ -4,7 +4,7 @@ use crate::error::ServerError;
 use axum::Json;
 use axum::extract::{Query, State};
 use lomus_core::{
-    AppliedMutation, CatalogDeltaEntry, CatalogDeltasResponse, CatalogEntityType,
+    AppliedMutation, BlobKind, CatalogDeltaEntry, CatalogDeltasResponse, CatalogEntityType,
     CatalogMutationsRequest, CatalogMutationsResponse, CoverArtBlob, MutationOp, Playlist,
     PlaylistMembership, Track, TrackTag, validate_track_tag_field,
 };
@@ -145,7 +145,7 @@ pub async fn post_mutations(
                         "cover_art byte_size must be positive",
                     ));
                 }
-                let updated = apply_cover_art_upsert(&mut tx, &art).await?;
+                let updated = apply_cover_art_upsert(&mut tx, device.device_id, &art).await?;
                 (serde_json::to_value(&updated)?, 1)
             }
         };
@@ -388,7 +388,7 @@ async fn apply_track_upsert(
             )
         })?;
 
-        Ok(Track {
+        let out = Track {
             track_id: row.track_id,
             codec: row.codec,
             stream_hash: row.stream_hash,
@@ -405,14 +405,22 @@ async fn apply_track_upsert(
             version: row.version,
             deleted_at: row.deleted_at,
             deleted_by: row.deleted_by,
-        })
+        };
+        record_blob_deliveries_for_upsert(
+            tx,
+            BlobKind::Track,
+            &out.track_id.to_string(),
+            device_id,
+        )
+        .await?;
+        Ok(out)
     } else {
         let row = sqlx::query!(
             "UPDATE tracks
              SET canonical_filename = $2,
                  filename_edited_at = $3,
                  filename_edited_by = $4,
-                 blob_state = $5,
+                 blob_state = CASE WHEN tracks.blob_state = 'delivered' THEN 'delivered' ELSE $5 END,
                  version = version + 1,
                  deleted_at = NULL,
                  deleted_by = NULL
@@ -439,7 +447,7 @@ async fn apply_track_upsert(
         })?
         .ok_or_else(|| ServerError::conflict("version_conflict", "track base_version mismatch"))?;
 
-        Ok(Track {
+        let out = Track {
             track_id: row.track_id,
             codec: row.codec,
             stream_hash: row.stream_hash,
@@ -456,7 +464,15 @@ async fn apply_track_upsert(
             version: row.version,
             deleted_at: row.deleted_at,
             deleted_by: row.deleted_by,
-        })
+        };
+        record_blob_deliveries_for_upsert(
+            tx,
+            BlobKind::Track,
+            &out.track_id.to_string(),
+            device_id,
+        )
+        .await?;
+        Ok(out)
     }
 }
 
@@ -588,6 +604,7 @@ async fn apply_track_tag_upsert(
 
 async fn apply_cover_art_upsert(
     tx: &mut Transaction<'_, Postgres>,
+    device_id: Uuid,
     art: &CoverArtBlob,
 ) -> Result<CoverArtBlob, ServerError> {
     let row = sqlx::query!(
@@ -605,6 +622,8 @@ async fn apply_cover_art_upsert(
     .fetch_one(&mut **tx)
     .await?;
 
+    record_blob_deliveries_for_upsert(tx, BlobKind::CoverArt, &row.art_hash, device_id).await?;
+
     Ok(CoverArtBlob {
         art_hash: row.art_hash,
         mime_type: row.mime_type,
@@ -612,6 +631,43 @@ async fn apply_cover_art_upsert(
         r2_key: row.r2_key,
         created_at: row.created_at,
     })
+}
+
+async fn record_blob_deliveries_for_upsert(
+    tx: &mut Transaction<'_, Postgres>,
+    blob_kind: BlobKind,
+    blob_id: &str,
+    origin_device_id: Uuid,
+) -> Result<(), ServerError> {
+    let kind_str = blob_kind.as_str();
+    sqlx::query!(
+        "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state, updated_at)
+         VALUES ($1, $2, $3, 'delivered', now())
+         ON CONFLICT (blob_kind, blob_id, device_id) DO UPDATE SET
+            state = 'delivered',
+            updated_at = now()",
+        kind_str,
+        blob_id,
+        origin_device_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query!(
+        "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state, updated_at)
+         SELECT $1, $2, d.device_id, 'pending', now()
+         FROM devices d
+         WHERE d.revoked_at IS NULL
+           AND d.device_id <> $3
+         ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
+        kind_str,
+        blob_id,
+        origin_device_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
 }
 
 fn map_case_collision(
