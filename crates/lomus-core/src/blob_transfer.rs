@@ -8,7 +8,7 @@ use crate::error::CoreError;
 use crate::fs_ops::{FsOps, retry_on_sharing_violation};
 use crate::p2p::{
     DeviceDiscovery, DiscoveredDevice, DiscoverySource, build_pinned_https_client,
-    ensure_tls_identity, peer_https_base_url,
+    device_https_base_url, ensure_tls_identity,
 };
 use crate::protocol::{
     BlobAckItem, BlobsAckRequest, BlobsAckResponse, DeviceInfo, DevicesListResponse,
@@ -576,7 +576,7 @@ async fn download_from_device_resumable(
     let client = build_pinned_https_client(&endpoint.tls_fingerprint)?;
     let url = format!(
         "{}/p2p/v1/blobs/{}/{}",
-        peer_https_base_url(endpoint.addr),
+        device_https_base_url(endpoint.addr),
         spec.kind.as_str(),
         spec.id
     );

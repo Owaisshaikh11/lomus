@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// `GET /blobs/pending` — lists pending Track and Cover Art blobs for the calling **Device**
-/// along with active peer **Devices** holding a `delivered` copy.
+/// along with active remote **Devices** holding a `delivered` copy.
 pub async fn get_pending_blobs(
     State(state): State<AppState>,
     device: AuthenticatedDevice,

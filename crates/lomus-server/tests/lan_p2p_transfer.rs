@@ -174,7 +174,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
         ]
     );
 
-    // Device A starts trigger-first LAN HTTPS serving registered with PeerDiscovery.
+    // Device A starts trigger-first LAN HTTPS serving registered with DeviceDiscovery.
     let session_a = start_serve_session(
         &store_a,
         &creds,

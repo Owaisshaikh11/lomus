@@ -296,7 +296,7 @@ pub async fn sync_device_with_fs(
     .await
 }
 
-/// Runs [`sync_device`] with custom [`SyncOptions`] (filesystem and peer-discovery adapters).
+/// Runs [`sync_device`] with custom [`SyncOptions`] (filesystem and device-discovery adapters).
 pub async fn sync_device_with_options(
     store: &LocalStore,
     credentials: &dyn CredentialStore,

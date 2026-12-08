@@ -31,8 +31,8 @@ pub use p2p::{
     LOMUS_MDNS_SERVICE_TYPE, MdnsDeviceDiscovery, MemoryDeviceDiscovery, P2P_PROTOCOL_VERSION,
     P2pServerConfig, P2pServerHandle, ServeOptions, ServeSession, build_pinned_https_client,
     build_rustls_server_config, cert_sha256_fingerprint, detect_lan_ipv4, detect_tailscale_ip,
-    ensure_tls_identity, generate_tls_identity, is_tailscale_ip, parse_http_range,
-    peer_https_base_url, start_p2p_server, start_serve_session,
+    device_https_base_url, ensure_tls_identity, generate_tls_identity, is_tailscale_ip,
+    parse_http_range, start_p2p_server, start_serve_session,
 };
 pub use protocol::{
     ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,

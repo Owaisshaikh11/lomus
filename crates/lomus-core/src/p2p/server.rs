@@ -380,7 +380,7 @@ pub fn parse_http_range(header_value: &str, total_len: u64) -> Option<(u64, u64)
 }
 
 /// Resolves a remote **Device** base URL (`https://<ip>:<port>`) from a [`SocketAddr`].
-pub fn peer_https_base_url(addr: SocketAddr) -> String {
+pub fn device_https_base_url(addr: SocketAddr) -> String {
     match addr {
         SocketAddr::V4(v4) => format!("https://{v4}"),
         SocketAddr::V6(v6) => format!("https://{v6}"),

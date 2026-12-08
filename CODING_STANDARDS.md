@@ -7,7 +7,7 @@ Mechanical checks (formatting, `clippy -- -D warnings`, `lomus-core` banned-depe
 ## 1. Domain Vocabulary & Boundaries
 
 - **Use `GLOSSARY.md` terms in types, SQL, API errors, and tests**: **Device**, **Library Root**, **Playlist**, **Track**, **Playlist Membership**, **Catalog**, **Tombstone**, **Sync Conflict** (avoid `client` when referring to a **Device**).
-- **Keep `lomus-core` pure**: Put OS credential storage, file pickers, terminal UI, and server code behind edge traits/crates rather than leaking OS or UI concerns into core domain logic.
+- **Keep `lomus-core` pure**: Put OS credential storage, file pickers, terminal UI, and control-plane server code behind edge traits/crates rather than leaking OS or UI concerns into core domain logic; embedded LAN P2P HTTP serving in `lomus-core` uses `hyper` + `tokio-rustls` directly, keeping `axum` in `lomus-server`.
 - **Share wire DTOs**: Request/response and **Catalog** entity types shared between `lomus-core` and `lomus-server` live in `lomus-core` so schema drift fails at compile time.
 
 ## 2. Sync, Database & Transaction Invariants

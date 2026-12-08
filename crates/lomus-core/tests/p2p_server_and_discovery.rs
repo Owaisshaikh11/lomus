@@ -1,7 +1,7 @@
 use lomus_core::{
     DeviceAnnouncement, DeviceDiscovery, LocalStore, MdnsDeviceDiscovery, P2pHealthResponse,
-    P2pServerConfig, build_pinned_https_client, detect_lan_ipv4, generate_tls_identity,
-    is_tailscale_ip, parse_http_range, peer_https_base_url, start_p2p_server,
+    P2pServerConfig, build_pinned_https_client, detect_lan_ipv4, device_https_base_url,
+    generate_tls_identity, is_tailscale_ip, parse_http_range, start_p2p_server,
 };
 use reqwest::StatusCode;
 use std::fs;
@@ -83,7 +83,7 @@ async fn p2p_https_server_enforces_tls_fingerprint_and_serves_http_ranges() {
     .await
     .unwrap();
 
-    let base_url = peer_https_base_url(server.local_addr());
+    let base_url = device_https_base_url(server.local_addr());
 
     // Matching fingerprint connects cleanly and returns health + full/range blobs.
     let pinned_client = build_pinned_https_client(&identity.fingerprint).unwrap();
@@ -158,12 +158,12 @@ fn mdns_peer_discovery_registers_and_discovers_on_local_network() {
     }
 
     let mdns = MdnsDeviceDiscovery;
-    let peer_id = Uuid::new_v4();
+    let remote_device_id = Uuid::new_v4();
     let self_id = Uuid::new_v4();
     let guard = mdns
         .register(&DeviceAnnouncement {
-            device_id: peer_id,
-            device_name: "mdns-test-peer".to_string(),
+            device_id: remote_device_id,
+            device_name: "mdns-test-device".to_string(),
             port: 45123,
             tls_fingerprint: "ab".repeat(32),
             bind_ip: None,
@@ -175,8 +175,8 @@ fn mdns_peer_discovery_registers_and_discovers_on_local_network() {
 
     let found = discovered
         .iter()
-        .find(|p| p.device_id == peer_id)
-        .expect("mDNS should discover registered local peer");
+        .find(|p| p.device_id == remote_device_id)
+        .expect("mDNS should discover registered local Device");
     assert_eq!(found.addr.port(), 45123);
     assert_eq!(
         found.tls_fingerprint.as_deref(),

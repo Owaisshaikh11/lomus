@@ -109,7 +109,7 @@ pub struct BlobsAckResponse {
     pub updated: usize,
 }
 
-/// A pending blob along with active peer **Devices** that currently hold a delivered copy.
+/// A pending blob along with active remote **Devices** that currently hold a delivered copy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingBlobSource {
     pub blob_kind: BlobKind,
