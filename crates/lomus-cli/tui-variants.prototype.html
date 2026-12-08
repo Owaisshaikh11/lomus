@@ -1,0 +1,4008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lomus Desktop TUI — Prototype Variants (A / B / C)</title>
+<!--
+  PROTOTYPE (THROWAWAY): Three structurally distinct UI variants of the Lomus Desktop TUI
+  (Views 1-4 + ? Help Overlay), switchable via ?variant=A|B|C, Alt+Left/Right, and the
+  floating bottom bar. Built on a strict ratatui-style character-cell buffer so every border,
+  gauge, QR half-block, checkbox, and NO_COLOR mode renders with 100% terminal fidelity.
+-->
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --page-bg: #101216;
+    --term-bg: #181a1f;
+    --term-fg: #e4e6eb;
+    --bezel-border: #2c313a;
+    --bar-bg: #1e222a;
+    --bar-border: #3a404d;
+    --bar-fg: #eef1f6;
+    --bar-muted: #9aa3b2;
+    --bar-accent: #e5a93c;
+  }
+
+  body.theme-light {
+    --page-bg: #e8e4dc;
+    --term-bg: #f7f5f0;
+    --term-fg: #1f2328;
+    --bezel-border: #cfc9be;
+    --bar-bg: #23262d;
+    --bar-border: #414754;
+    --bar-fg: #f3f5f8;
+    --bar-muted: #a8b0be;
+    --bar-accent: #e5a93c;
+  }
+
+  body.theme-nocolor {
+    --page-bg: #121212;
+    --term-bg: #1a1a1a;
+    --term-fg: #e6e6e6;
+    --bezel-border: #444444;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: var(--page-bg);
+    color: var(--term-fg);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .stage {
+    padding: 20px 20px 88px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-width: 100vw;
+    overflow-x: auto;
+  }
+
+  .terminal-bezel {
+    background: var(--term-bg);
+    border: 1px solid var(--bezel-border);
+    padding: 12px 14px;
+    display: inline-block;
+  }
+
+  /* 100% ratatui character-cell viewport: zero border-radius, zero shadow, zero gradients */
+  .tui-viewport {
+    font-family: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace;
+    font-size: 13.5px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1, "zero" 0;
+    background: var(--term-bg);
+    color: var(--term-fg);
+    white-space: pre;
+    overflow: hidden;
+    user-select: none;
+    cursor: default;
+    outline: none;
+  }
+
+  .tui-viewport.size-narrow {
+    font-size: 14px;
+  }
+
+  .tui-row {
+    height: 1.35em;
+    line-height: 1.35;
+    white-space: pre;
+    overflow: hidden;
+  }
+
+  .tui-run {
+    display: inline-block;
+    vertical-align: top;
+    white-space: pre;
+    height: 1.35em;
+  }
+
+  .tui-sym {
+    display: inline-block;
+    width: 1ch;
+    text-align: center;
+    vertical-align: top;
+    white-space: pre;
+    height: 1.35em;
+  }
+
+  .tui-click {
+    cursor: pointer;
+  }
+
+  /* Outside-the-TUI floating prototype switcher bar */
+  .proto-bar {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9999;
+    background: var(--bar-bg);
+    color: var(--bar-fg);
+    border: 1px solid var(--bar-border);
+    border-radius: 999px;
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+    font-size: 12px;
+    white-space: nowrap;
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+
+  .proto-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .proto-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--bar-border);
+    flex-shrink: 0;
+  }
+
+  .proto-label {
+    color: var(--bar-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    margin-right: 2px;
+  }
+
+  .proto-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--bar-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+
+  .proto-btn:hover {
+    color: var(--bar-fg);
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  .proto-btn.active {
+    background: var(--bar-accent);
+    color: #15171c;
+    font-weight: 700;
+  }
+
+  .proto-arrow {
+    padding: 4px 8px;
+    font-weight: 700;
+    color: var(--bar-fg);
+    border-color: var(--bar-border);
+  }
+
+  .proto-caption {
+    font-size: 11.5px;
+    color: var(--bar-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="proto-caption" id="protoCaption"></div>
+    <div class="terminal-bezel">
+      <div class="tui-viewport" id="tuiViewport" tabindex="0" aria-label="Simulated Lomus ratatui terminal"></div>
+    </div>
+  </div>
+
+  <!-- Floating Prototype Controls (outside the TUI) -->
+  <div class="proto-bar" role="region" aria-label="Prototype switcher controls">
+    <div class="proto-group">
+      <button class="proto-btn proto-arrow" id="btnPrevVariant" title="Previous Variant (Alt+Left)">◀</button>
+      <button class="proto-btn" data-variant="A">A · Strict Contract</button>
+      <button class="proto-btn" data-variant="B">B · Editorial Rail</button>
+      <button class="proto-btn" data-variant="C">C · Cockpit Dock</button>
+      <button class="proto-btn proto-arrow" id="btnNextVariant" title="Next Variant (Alt+Right)">▶</button>
+    </div>
+    <div class="proto-sep"></div>
+    <div class="proto-group">
+      <span class="proto-label">Size</span>
+      <button class="proto-btn" data-size="wide">Wide (128×36)</button>
+      <button class="proto-btn" data-size="medium">Medium (96×30)</button>
+      <button class="proto-btn" data-size="narrow">Narrow (68×26)</button>
+    </div>
+    <div class="proto-sep"></div>
+    <div class="proto-group">
+      <span class="proto-label">Theme</span>
+      <button class="proto-btn" data-theme="dark">Dark Terminal</button>
+      <button class="proto-btn" data-theme="light">Light Terminal</button>
+      <button class="proto-btn" data-theme="nocolor">NO_COLOR=1</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. Unicode Grapheme Segmentation, Cell Width & Truncation Helpers
+  // =========================================================================
+  const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? new Intl.Segmenter('en', { granularity: 'grapheme' })
+    : null;
+
+  function toGraphemes(str) {
+    const clean = sanitizeDisplay(String(str ?? ''));
+    if (!segmenter) return Array.from(clean);
+    const out = [];
+    for (const seg of segmenter.segment(clean)) out.push(seg.segment);
+    return out;
+  }
+
+  function sanitizeDisplay(str) {
+    // Strip C0/C1 control characters and ANSI escape sequences per DESIGN.md
+    return str
+      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+      .replace(/[\u0000-\u001F\u007F-\u009F]/g, '');
+  }
+
+  function charCellWidth(g) {
+    if (!g) return 0;
+    const cp = g.codePointAt(0);
+    // Treat standard ASCII, Latin, box drawing, block elements, geometric shapes, dingbats as 1 cell
+    if (
+      (cp >= 0x20 && cp <= 0x24FF) ||
+      (cp >= 0x2500 && cp <= 0x27BF)
+    ) return 1;
+    // Wide CJK / fullwidth / emoji fallback
+    if (
+      (cp >= 0x1100 && cp <= 0x115F) ||
+      (cp >= 0x2E80 && cp <= 0xA4CF) ||
+      (cp >= 0xAC00 && cp <= 0xD7A3) ||
+      (cp >= 0xF900 && cp <= 0xFAFF) ||
+      (cp >= 0xFE10 && cp <= 0xFE6F) ||
+      (cp >= 0xFF00 && cp <= 0xFF60) ||
+      cp >= 0x1F300
+    ) return 2;
+    return 1;
+  }
+
+  function displayWidth(str) {
+    let w = 0;
+    for (const g of toGraphemes(str)) w += charCellWidth(g);
+    return w;
+  }
+
+  function truncateEnd(str, maxCols) {
+    if (maxCols <= 0) return '';
+    const gs = toGraphemes(str);
+    let total = 0;
+    for (const g of gs) total += charCellWidth(g);
+    if (total <= maxCols) return gs.join('');
+    if (maxCols === 1) return '…';
+    let acc = '';
+    let w = 0;
+    for (const g of gs) {
+      const cw = charCellWidth(g);
+      if (w + cw > maxCols - 1) break;
+      acc += g;
+      w += cw;
+    }
+    return acc + '…';
+  }
+
+  // Extension-preserving middle ellipsization for Canonical Filenames (DESIGN.md)
+  function truncateMiddleFilename(str, maxCols) {
+    if (maxCols <= 0) return '';
+    const clean = sanitizeDisplay(str);
+    if (displayWidth(clean) <= maxCols) return clean;
+    if (maxCols <= 4) return truncateEnd(clean, maxCols);
+
+    const dotIdx = clean.lastIndexOf('.');
+    const hasExt = dotIdx > 0 && clean.length - dotIdx <= 6;
+    const ext = hasExt ? clean.slice(dotIdx) : '';
+    const stem = hasExt ? clean.slice(0, dotIdx) : clean;
+    const gs = toGraphemes(stem);
+    const tailBudget = Math.min(6, Math.floor((maxCols - displayWidth(ext) - 1) / 3)) + displayWidth(ext);
+    const keepSuffixFromStem = Math.max(0, tailBudget - displayWidth(ext));
+    const headBudget = Math.max(1, maxCols - 1 - keepSuffixFromStem - displayWidth(ext));
+
+    let head = '';
+    let hw = 0;
+    for (const g of gs) {
+      const cw = charCellWidth(g);
+      if (hw + cw > headBudget) break;
+      head += g;
+      hw += cw;
+    }
+
+    let tail = '';
+    let tw = 0;
+    for (let i = gs.length - 1; i >= 0; i--) {
+      const cw = charCellWidth(gs[i]);
+      if (tw + cw > keepSuffixFromStem) break;
+      tail = gs[i] + tail;
+      tw += cw;
+    }
+    return head + '…' + tail + ext;
+  }
+
+  function padRight(str, cols) {
+    const t = truncateEnd(str, cols);
+    const rem = Math.max(0, cols - displayWidth(t));
+    return t + ' '.repeat(rem);
+  }
+
+  function padLeft(str, cols) {
+    const t = truncateEnd(str, cols);
+    const rem = Math.max(0, cols - displayWidth(t));
+    return ' '.repeat(rem) + t;
+  }
+
+  function isIsolatedSymbol(ch) {
+    if (!ch || ch.length === 0) return false;
+    const cp = ch.codePointAt(0);
+    // Isolate geometric shapes, arrows, checkmarks, stars so browser fallback glyphs never shift 1ch columns
+    // Keep ASCII (0x20-0x7E) and box-drawing/blocks (0x2500-0x259F) contiguous!
+    return (cp >= 0x2190 && cp <= 0x24FF) || (cp >= 0x25A0 && cp <= 0x27BF);
+  }
+
+  // =========================================================================
+  // 2. Ratatui-Style Character-Cell Buffer
+  // =========================================================================
+  const BORDERS = {
+    rounded: { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', v: '│' },
+    thick:   { tl: '┏', tr: '┓', bl: '┗', br: '┛', h: '━', v: '┃' },
+    double:  { tl: '╔', tr: '╗', bl: '╚', br: '╝', h: '═', v: '║' },
+    plain:   { tl: '┌', tr: '┐', bl: '└', br: '┘', h: '─', v: '│' },
+  };
+
+  class TerminalBuffer {
+    constructor(cols, rows) {
+      this.cols = cols;
+      this.rows = rows;
+      this.cells = new Array(cols * rows);
+      for (let i = 0; i < this.cells.length; i++) {
+        this.cells[i] = { ch: ' ', fg: null, bg: null, bold: false, dim: false, underline: false, reversed: false, action: null };
+      }
+    }
+
+    setCell(x, y, ch, style = {}, action = null) {
+      if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
+      const cell = this.cells[y * this.cols + x];
+      cell.ch = ch;
+      if (style.fg !== undefined) cell.fg = style.fg;
+      if (style.bg !== undefined) cell.bg = style.bg;
+      cell.bold = !!style.bold;
+      cell.dim = !!style.dim;
+      cell.underline = !!style.underline;
+      cell.reversed = !!style.reversed;
+      if (action !== undefined) cell.action = action;
+    }
+
+    setString(x, y, text, style = {}, action = undefined, maxCols = null) {
+      if (y < 0 || y >= this.rows) return 0;
+      const limit = maxCols !== null ? Math.min(this.cols - x, maxCols) : this.cols - x;
+      if (limit <= 0) return 0;
+      const gs = toGraphemes(text);
+      let cx = x;
+      let used = 0;
+      for (const g of gs) {
+        const w = charCellWidth(g);
+        if (used + w > limit) break;
+        if (cx >= 0 && cx < this.cols) {
+          this.setCell(cx, y, g, style, action);
+        }
+        cx += w;
+        used += w;
+      }
+      return used;
+    }
+
+    fillRect(x, y, w, h, ch = ' ', style = {}, action = null) {
+      const xEnd = Math.min(this.cols, x + w);
+      const yEnd = Math.min(this.rows, y + h);
+      for (let ry = Math.max(0, y); ry < yEnd; ry++) {
+        for (let rx = Math.max(0, x); rx < xEnd; rx++) {
+          this.setCell(rx, ry, ch, style, action);
+        }
+      }
+    }
+
+    clearRect(x, y, w, h, bg = null) {
+      this.fillRect(x, y, w, h, ' ', { fg: null, bg, bold: false, dim: false, underline: false, reversed: false }, null);
+    }
+
+    drawHLine(x, y, w, ch = '─', style = {}) {
+      if (y < 0 || y >= this.rows || w <= 0) return;
+      const xEnd = Math.min(this.cols, x + w);
+      for (let rx = Math.max(0, x); rx < xEnd; rx++) {
+        this.setCell(rx, y, ch, style);
+      }
+    }
+
+    drawVLine(x, y, h, ch = '│', style = {}) {
+      if (x < 0 || x >= this.cols || h <= 0) return;
+      const yEnd = Math.min(this.rows, y + h);
+      for (let ry = Math.max(0, y); ry < yEnd; ry++) {
+        this.setCell(x, ry, ch, style);
+      }
+    }
+
+    drawBox(x, y, w, h, borderType = 'rounded', title = '', titleStyle = {}, borderStyle = {}, fillBg = null) {
+      if (w < 2 || h < 2) return;
+      const b = BORDERS[borderType] || BORDERS.rounded;
+      if (fillBg !== undefined) {
+        this.clearRect(x, y, w, h, fillBg);
+      }
+      this.setCell(x, y, b.tl, borderStyle);
+      this.setCell(x + w - 1, y, b.tr, borderStyle);
+      this.setCell(x, y + h - 1, b.bl, borderStyle);
+      this.setCell(x + w - 1, y + h - 1, b.br, borderStyle);
+      this.drawHLine(x + 1, y, w - 2, b.h, borderStyle);
+      this.drawHLine(x + 1, y + h - 1, w - 2, b.h, borderStyle);
+      this.drawVLine(x, y + 1, h - 2, b.v, borderStyle);
+      this.drawVLine(x + w - 1, y + 1, h - 2, b.v, borderStyle);
+      if (title && w > 4) {
+        const t = ' ' + truncateEnd(title, w - 4) + ' ';
+        this.setString(x + 2, y, t, titleStyle);
+      }
+    }
+
+    drawProgressBar(x, y, barWidth, pct, fgFill, fgEmpty) {
+      const clamped = Math.max(0, Math.min(100, pct));
+      const inner = Math.max(2, barWidth - 2);
+      const filled = Math.round((clamped / 100) * inner);
+      this.setCell(x, y, '[', fgEmpty);
+      for (let i = 0; i < inner; i++) {
+        this.setCell(x + 1 + i, y, i < filled ? '█' : '░', i < filled ? fgFill : fgEmpty);
+      }
+      this.setCell(x + 1 + inner, y, ']', fgEmpty);
+    }
+
+    // Half-block UTF-8 QR matrix renderer (▀, ▄, █, ' ')
+    drawQR(x, y, matrix, style) {
+      const size = matrix.length;
+      for (let r = 0; r < size; r += 2) {
+        const rowTop = matrix[r];
+        const rowBot = matrix[r + 1] || new Array(size).fill(0);
+        const py = y + (r >> 1);
+        for (let c = 0; c < size; c++) {
+          const t = rowTop[c] ? 1 : 0;
+          const b = rowBot[c] ? 1 : 0;
+          const ch = t && b ? '█' : t ? '▀' : b ? '▄' : ' ';
+          this.setCell(x + c, py, ch, style);
+        }
+      }
+    }
+
+    renderToDOM(container, palette, isNoColor) {
+      const frag = document.createDocumentFragment();
+      const canvasBg = palette.canvasBg;
+      const canvasFg = palette.inkPrimary;
+
+      for (let y = 0; y < this.rows; y++) {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'tui-row';
+        let x = 0;
+        while (x < this.cols) {
+          const first = this.cells[y * this.cols + x];
+          if (isIsolatedSymbol(first.ch)) {
+            const span = this._makeSpan(first, first.ch, true, canvasFg, canvasBg, isNoColor);
+            rowEl.appendChild(span);
+            x++;
+            continue;
+          }
+          let text = first.ch;
+          let runEnd = x + 1;
+          while (runEnd < this.cols) {
+            const nxt = this.cells[y * this.cols + runEnd];
+            if (isIsolatedSymbol(nxt.ch)) break;
+            if (!sameCellStyle(first, nxt)) break;
+            text += nxt.ch;
+            runEnd++;
+          }
+          const span = this._makeSpan(first, text, false, canvasFg, canvasBg, isNoColor);
+          rowEl.appendChild(span);
+          x = runEnd;
+        }
+        frag.appendChild(rowEl);
+      }
+      container.replaceChildren(frag);
+    }
+
+    _makeSpan(cell, text, isSym, canvasFg, canvasBg, isNoColor) {
+      const span = document.createElement('span');
+      span.className = isSym ? 'tui-sym' : 'tui-run';
+      if (cell.action) {
+        span.classList.add('tui-click');
+        span.dataset.action = cell.action;
+      }
+      let fg = isNoColor ? null : cell.fg;
+      let bg = isNoColor ? null : cell.bg;
+      if (cell.reversed) {
+        const oldFg = fg || canvasFg;
+        const oldBg = bg || canvasBg;
+        fg = oldBg;
+        bg = oldFg;
+      }
+      if (fg) span.style.color = fg;
+      if (bg) span.style.backgroundColor = bg;
+      if (cell.bold) span.style.fontWeight = '700';
+      if (cell.dim) span.style.opacity = isNoColor ? '0.62' : '0.72';
+      if (cell.underline) span.style.textDecoration = 'underline';
+      span.textContent = text;
+      return span;
+    }
+  }
+
+  function sameCellStyle(a, b) {
+    return a.fg === b.fg &&
+      a.bg === b.bg &&
+      a.bold === b.bold &&
+      a.dim === b.dim &&
+      a.underline === b.underline &&
+      a.reversed === b.reversed &&
+      a.action === b.action;
+  }
+
+  // Deterministic 21x21 QR-like matrix with real 7x7 finder patterns + quiet zone
+  function makePairQRMatrix(seedStr) {
+    const N = 21;
+    const m = Array.from({ length: N }, () => new Array(N).fill(0));
+    function finder(ox, oy) {
+      for (let r = 0; r < 7; r++) {
+        for (let c = 0; c < 7; c++) {
+          const edge = r === 0 || r === 6 || c === 0 || c === 6;
+          const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+          m[oy + r][ox + c] = edge || inner ? 1 : 0;
+        }
+      }
+    }
+    finder(0, 0);
+    finder(N - 7, 0);
+    finder(0, N - 7);
+    for (let i = 8; i < N - 8; i++) {
+      m[6][i] = i % 2 === 0 ? 1 : 0;
+      m[i][6] = i % 2 === 0 ? 1 : 0;
+    }
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        const inFinder = (r < 8 && c < 8) || (r < 8 && c >= N - 8) || (r >= N - 8 && c < 8);
+        const inTiming = r === 6 || c === 6;
+        if (inFinder || inTiming) continue;
+        h ^= (r * 31 + c * 17);
+        h = Math.imul(h, 16777619);
+        m[r][c] = (h >>> 30) & 1;
+      }
+    }
+    return m;
+  }
+
+  // =========================================================================
+  // 3. Variant Palettes (Dark Terminal, Light Terminal, NO_COLOR)
+  // =========================================================================
+  const PALETTES = {
+    A: {
+      name: 'Strict Contract · Archival Liner Notes',
+      dark: {
+        canvasBg: '#181a1f',
+        inkPrimary: '#e4e6eb',
+        inkMuted: '#787e89',
+        accent: '#d99b26',
+        secondary: '#4ea8b8',
+        synced: '#4e9a65',
+        warning: '#e0a526',
+        error: '#c94f4f',
+        borderQuiet: '#6e737d',
+        borderActive: '#d99b26',
+        surfaceLift: '#21242b',
+      },
+      light: {
+        canvasBg: '#f7f5f0',
+        inkPrimary: '#1f2328',
+        inkMuted: '#636973',
+        accent: '#a86f00',
+        secondary: '#177586',
+        synced: '#22723b',
+        warning: '#9e6900',
+        error: '#b82e2e',
+        borderQuiet: '#8e949e',
+        borderActive: '#a86f00',
+        surfaceLift: '#ece9e2',
+      },
+    },
+    B: {
+      name: 'Editorial Index Rail · Slate & Teal-Emerald',
+      dark: {
+        canvasBg: '#15191e',
+        inkPrimary: '#dde4ec',
+        inkMuted: '#738192',
+        accent: '#38b2ac',
+        secondary: '#7f9cf5',
+        synced: '#48bb78',
+        warning: '#e5b84b',
+        error: '#e86666',
+        borderQuiet: '#4a5568',
+        borderActive: '#38b2ac',
+        surfaceLift: '#1c2229',
+      },
+      light: {
+        canvasBg: '#f4f6f8',
+        inkPrimary: '#1a202c',
+        inkMuted: '#5b6778',
+        accent: '#0c7a74',
+        secondary: '#3c55b5',
+        synced: '#1f7a46',
+        warning: '#986700',
+        error: '#c53030',
+        borderQuiet: '#9aa5b5',
+        borderActive: '#0c7a74',
+        surfaceLift: '#e8ecf1',
+      },
+    },
+    C: {
+      name: 'Cockpit Dock · Terracotta & Olive Sage',
+      dark: {
+        canvasBg: '#1a1715',
+        inkPrimary: '#ebe4dc',
+        inkMuted: '#8a8076',
+        accent: '#d97757',
+        secondary: '#84a97c',
+        synced: '#5ea873',
+        warning: '#e2a83b',
+        error: '#d65a5a',
+        borderQuiet: '#685f56',
+        borderActive: '#d97757',
+        surfaceLift: '#231f1c',
+      },
+      light: {
+        canvasBg: '#f8f4ee',
+        inkPrimary: '#241e1a',
+        inkMuted: '#6d6359',
+        accent: '#b44c2b',
+        secondary: '#3c6b34',
+        synced: '#26703b',
+        warning: '#9a6800',
+        error: '#b52b2b',
+        borderQuiet: '#9c9186',
+        borderActive: '#b44c2b',
+        surfaceLift: '#eee8df',
+      },
+    },
+  };
+
+  function getActivePalette(variant, theme) {
+    if (theme === 'nocolor') {
+      return {
+        canvasBg: '#1a1a1a',
+        inkPrimary: '#e6e6e6',
+        inkMuted: '#e6e6e6',
+        accent: '#e6e6e6',
+        secondary: '#e6e6e6',
+        synced: '#e6e6e6',
+        warning: '#e6e6e6',
+        error: '#e6e6e6',
+        borderQuiet: '#e6e6e6',
+        borderActive: '#e6e6e6',
+        surfaceLift: '#1a1a1a',
+      };
+    }
+    return PALETTES[variant][theme === 'light' ? 'light' : 'dark'];
+  }
+
+  // =========================================================================
+  // 4. Shared In-Memory Lomus State & Synthetic Library Data
+  // =========================================================================
+  function createInitialState() {
+    const playlists = [
+      { id: 'all', name: 'All Tracks', virtual: true },
+      { id: 'pl-deep', name: 'Deep Focus', virtual: false },
+      { id: 'pl-vinyl', name: 'Late Night Vinyl', virtual: false },
+      { id: 'pl-live', name: 'Live Bootlegs', virtual: false },
+      { id: 'pl-road', name: 'Roadtrip FLAC', virtual: false },
+      { id: 'pl-synth', name: 'Synth & Ambient', virtual: false },
+    ];
+
+    const tracks = [
+      {
+        id: 'trk-01',
+        title: 'Nights in Kyoto (24-Bit Remaster)',
+        artist: 'Haruomi Hosono',
+        album: 'Pacific Rim Archive',
+        genre: 'Electronic',
+        year: '1984',
+        canonicalFilename: '01 - Haruomi Hosono - Nights in Kyoto (24-Bit Remaster).flac',
+        codec: 'FLAC',
+        rate: '24/96',
+        duration: '05:14',
+        sizeMb: 112.4,
+        rating: 5,
+        notes: 'Mastered from 1/2" analog tape; keep in Late Night Vinyl.',
+        dateAdded: '2025-11-12',
+        coverArt: '1400x1400 · image/jpeg · 412.4 KB',
+        playlists: ['pl-vinyl', 'pl-deep'],
+        streamHash: 'flac:91a4f02c',
+      },
+      {
+        id: 'trk-02',
+        title: 'Subterranean Homesick Signal',
+        artist: 'Kaitlyn Aurelia Smith',
+        album: 'EARS',
+        genre: 'Buchla Modular',
+        year: '2016',
+        canonicalFilename: '02 - Kaitlyn Aurelia Smith - Subterranean Homesick Signal.flac',
+        codec: 'FLAC',
+        rate: '24/48',
+        duration: '04:42',
+        sizeMb: 58.1,
+        rating: 4,
+        notes: 'Clean dynamic headroom.',
+        dateAdded: '2025-12-03',
+        coverArt: '1200x1200 · image/png · 884.0 KB',
+        playlists: ['pl-synth', 'pl-deep'],
+        streamHash: 'flac:44b19d80',
+      },
+      {
+        id: 'trk-03',
+        title: 'Aqueous Transmission (Live at Red Rocks 2024)',
+        artist: 'Incubus',
+        album: 'Red Rocks Bootleg Series',
+        genre: 'Alternative',
+        year: '2024',
+        canonicalFilename: '03 - Incubus - Aqueous Transmission (Live at Red Rocks 2024 Uncut Master).m4a',
+        codec: 'ALAC',
+        rate: '24/48',
+        duration: '07:49',
+        sizeMb: 94.6,
+        rating: 5,
+        notes: 'Audience taper matrix FLAC -> ALAC.',
+        dateAdded: '2026-01-19',
+        coverArt: '1000x1000 · image/jpeg · 298.2 KB',
+        playlists: ['pl-live', 'pl-road'],
+        streamHash: 'alac:09f32e11',
+      },
+      {
+        id: 'trk-04',
+        title: 'Café de Flore — Étude No. 4',
+        artist: 'Émilie Simon',
+        album: 'Végétal',
+        genre: 'Art Pop',
+        year: '2006',
+        canonicalFilename: '04 - Emilie Simon - Cafe de Flore Etude No. 4.flac',
+        codec: 'FLAC',
+        rate: '16/44',
+        duration: '03:38',
+        sizeMb: 26.8,
+        rating: 4,
+        notes: 'NFC Unicode check track.',
+        dateAdded: '2026-02-02',
+        coverArt: '1000x1000 · image/jpeg · 210.5 KB',
+        playlists: ['pl-vinyl'],
+        streamHash: 'flac:7c18a33e',
+      },
+      {
+        id: 'trk-05',
+        title: 'Midnight Drift (Tokyo Tape)',
+        artist: 'Casiopea',
+        album: 'Mint Jams',
+        genre: 'Jazz Fusion',
+        year: '1982',
+        canonicalFilename: '05 - Casiopea - Midnight Drift (Tokyo Tape).opus',
+        codec: 'OPUS',
+        rate: '192k',
+        duration: '04:09',
+        sizeMb: 5.8,
+        rating: 3,
+        notes: 'Portable Opus transcode for phone.',
+        dateAdded: '2026-02-14',
+        coverArt: '800x800 · image/jpeg · 142.0 KB',
+        playlists: ['pl-road'],
+        streamHash: 'opus:18d40bc9',
+      },
+      {
+        id: 'trk-06',
+        title: 'Midnight Drift (Tokyo Tape)',
+        artist: 'Casiopea',
+        album: 'Mint Jams',
+        genre: 'Jazz Fusion',
+        year: '1982',
+        canonicalFilename: '06 - Casiopea - Midnight Drift (Tokyo Tape).mp3',
+        codec: 'MP3',
+        rate: '320k',
+        duration: '04:10',
+        sizeMb: 9.6,
+        rating: 3,
+        notes: 'Older MP3 rip — candidate for duplicate consolidation.',
+        dateAdded: '2025-09-08',
+        coverArt: '600x600 · image/jpeg · 96.4 KB',
+        playlists: ['pl-road', 'pl-live'],
+        streamHash: 'mp3:82e1c409',
+      },
+      {
+        id: 'trk-07',
+        title: '',
+        artist: '',
+        album: '',
+        genre: '',
+        year: '',
+        canonicalFilename: '09 - Unknown Session Tape - Studio B Raw Cut (Unmastered).wav',
+        codec: 'WAV',
+        rate: '16/44',
+        duration: '04:51',
+        sizeMb: 48.9,
+        rating: 0,
+        notes: 'Needs Title/Artist tags before next sync.',
+        dateAdded: '2026-04-01',
+        coverArt: null,
+        playlists: ['pl-live'],
+        streamHash: 'wav:55bc091a',
+      },
+      {
+        id: 'trk-08',
+        title: 'Glassworks: Opening',
+        artist: 'Philip Glass',
+        album: 'Glassworks',
+        genre: 'Minimalism',
+        year: '1982',
+        canonicalFilename: '08 - Philip Glass - Glassworks Opening.flac',
+        codec: 'FLAC',
+        rate: '24/96',
+        duration: '06:24',
+        sizeMb: 124.7,
+        rating: 5,
+        notes: 'Benchmark piano dynamics.',
+        dateAdded: '2025-10-18',
+        coverArt: '1500x1500 · image/jpeg · 510.1 KB',
+        playlists: ['pl-deep', 'pl-vinyl'],
+        streamHash: 'flac:22da78f0',
+      },
+      {
+        id: 'trk-09',
+        title: 'Paper Trails',
+        artist: 'DARKSIDE',
+        album: 'Psychic',
+        genre: 'Electronic',
+        year: '2013',
+        canonicalFilename: '09 - DARKSIDE - Paper Trails.flac',
+        codec: 'FLAC',
+        rate: '16/44',
+        duration: '04:50',
+        sizeMb: 34.2,
+        rating: 4,
+        notes: 'LWW rating conflict pending review.',
+        dateAdded: '2026-01-05',
+        coverArt: '1200x1200 · image/jpeg · 322.8 KB',
+        playlists: ['pl-vinyl', 'pl-synth'],
+        streamHash: 'flac:31fe900b',
+      },
+      {
+        id: 'trk-10',
+        title: 'Krautrock Autobahn Edit',
+        artist: 'Neu!',
+        album: '',
+        genre: '',
+        year: '',
+        canonicalFilename: '10 - Neu - Krautrock Autobahn Edit.opus',
+        codec: 'OPUS',
+        rate: '160k',
+        duration: '05:55',
+        sizeMb: 7.1,
+        rating: 0,
+        notes: '',
+        dateAdded: '2026-03-11',
+        coverArt: null,
+        playlists: ['pl-road'],
+        streamHash: 'opus:609ac24e',
+      },
+      {
+        id: 'trk-11',
+        title: 'Flim (Warp Vinyl Transfer)',
+        artist: 'Aphex Twin',
+        album: 'Come to Daddy',
+        genre: 'IDM',
+        year: '1997',
+        canonicalFilename: '11 - Aphex Twin - Flim (Warp Vinyl Transfer).flac',
+        codec: 'FLAC',
+        rate: '24/96',
+        duration: '02:57',
+        sizeMb: 61.3,
+        rating: 5,
+        notes: 'Clean 45rpm needle drop.',
+        dateAdded: '2025-11-29',
+        coverArt: '1400x1400 · image/jpeg · 390.6 KB',
+        playlists: ['pl-deep', 'pl-synth'],
+        streamHash: 'flac:f018ab21',
+      },
+      {
+        id: 'trk-12',
+        title: 'Blue in Green (Take 3)',
+        artist: 'Miles Davis',
+        album: 'Kind of Blue',
+        genre: 'Modal Jazz',
+        year: '1959',
+        canonicalFilename: '12 - Miles Davis - Blue in Green (Take 3).flac',
+        codec: 'FLAC',
+        rate: '24/96',
+        duration: '05:37',
+        sizeMb: 118.4,
+        rating: 5,
+        notes: 'HDTracks 24/96 stereo transfer.',
+        dateAdded: '2025-08-22',
+        coverArt: '1600x1600 · image/jpeg · 612.0 KB',
+        playlists: ['pl-vinyl'],
+        streamHash: 'flac:b773c102',
+      },
+      {
+        id: 'trk-13',
+        title: 'Blue in Green (Take 3)',
+        artist: 'Miles Davis',
+        album: 'Kind of Blue',
+        genre: 'Modal Jazz',
+        year: '1959',
+        canonicalFilename: '13 - Miles Davis - Blue in Green (Take 3).mp3',
+        codec: 'MP3',
+        rate: '320k',
+        duration: '05:36',
+        sizeMb: 12.9,
+        rating: 4,
+        notes: 'Legacy MP3 in Roadtrip FLAC.',
+        dateAdded: '2025-07-01',
+        coverArt: '500x500 · image/jpeg · 74.2 KB',
+        playlists: ['pl-road'],
+        streamHash: 'mp3:0e442b81',
+      },
+      {
+        id: 'trk-14',
+        title: 'Solstice Echoes',
+        artist: 'Rival Consoles',
+        album: 'Now Is',
+        genre: '',
+        year: '2022',
+        canonicalFilename: '14 - Rival Consoles - Solstice Echoes.opus',
+        codec: 'OPUS',
+        rate: '192k',
+        duration: '04:31',
+        sizeMb: 6.4,
+        rating: 4,
+        notes: '',
+        dateAdded: '2026-03-27',
+        coverArt: null,
+        playlists: ['pl-synth'],
+        streamHash: 'opus:9c03e12f',
+      },
+    ];
+
+    const devices = [
+      {
+        id: 'dev-linux',
+        name: 'Linux PC',
+        platform: 'Arch Linux · x86_64',
+        isSelf: true,
+        lastSyncAt: '2m ago',
+        seq: 142,
+        pendingBlobs: 0,
+        pendingMb: 0,
+        lanState: 'LAN mDNS 192.168.1.24:8443',
+        lanOnline: true,
+        syncMode: 'Auto',
+        fingerprint: 'sha256:8f3a…c912',
+      },
+      {
+        id: 'dev-win',
+        name: 'Windows laptop',
+        platform: 'Windows 11 · ThinkPad',
+        isSelf: false,
+        lastSyncAt: '18m ago',
+        seq: 142,
+        pendingBlobs: 0,
+        pendingMb: 0,
+        lanState: 'LAN mDNS 192.168.1.41:8443',
+        lanOnline: true,
+        syncMode: 'Auto',
+        fingerprint: 'sha256:4d10…7e88',
+      },
+      {
+        id: 'dev-android',
+        name: 'Android phone',
+        platform: 'Android 15 · Pixel 8',
+        isSelf: false,
+        lastSyncAt: '2h ago',
+        seq: 139,
+        pendingBlobs: 2,
+        pendingMb: 86.4,
+        lanState: 'Offline / R2 ready',
+        lanOnline: false,
+        syncMode: 'Local-Only',
+        fingerprint: 'sha256:a27c…19b4',
+      },
+    ];
+
+    const conflicts = [
+      {
+        id: 'cfl-01',
+        trackId: 'trk-09',
+        trackLabel: 'Paper Trails — DARKSIDE',
+        field: 'Rating',
+        kind: 'LWW',
+        timestamp: '14:22:08',
+        winnerValue: '★★★★☆ (4/5)',
+        winnerDevice: 'Linux PC',
+        winnerTime: 'Today 14:22:08',
+        overwrittenValue: '★★★★★ (5/5)',
+        overwrittenDevice: 'Android phone',
+        overwrittenTime: 'Today 14:19:51',
+      },
+      {
+        id: 'cfl-02',
+        trackId: 'trk-01',
+        trackLabel: 'Nights in Kyoto (24-Bit Remaster)',
+        field: 'Cover Art',
+        kind: 'Initial',
+        timestamp: 'Yesterday',
+        winnerValue: '[1400x1400 · image/jpeg · 412.4 KB]',
+        winnerDevice: 'Linux PC',
+        winnerTime: 'Yesterday 21:05',
+        overwrittenValue: '[1000x1000 · image/png · 894.0 KB]',
+        overwrittenDevice: 'Windows laptop',
+        overwrittenTime: 'Yesterday 20:41',
+      },
+    ];
+
+    const duplicates = [
+      {
+        id: 'dup-01',
+        label: 'Midnight Drift (Tokyo Tape) — Casiopea',
+        reason: 'Normalized (Title, Artist) within ±1s',
+        trackIds: ['trk-05', 'trk-06'],
+        keepIdx: 0,
+      },
+      {
+        id: 'dup-02',
+        label: 'Blue in Green (Take 3) — Miles Davis',
+        reason: 'Normalized (Title, Artist) within ±1s',
+        trackIds: ['trk-12', 'trk-13'],
+        keepIdx: 0,
+      },
+    ];
+
+    const trash = [
+      {
+        id: 'trs-01',
+        canonicalFilename: '04 - Boards of Canada - Olson (1998 Tape).flac',
+        title: 'Olson (1998 Tape)',
+        artist: 'Boards of Canada',
+        originalPlaylists: ['Synth & Ambient'],
+        deletedAt: '4d ago',
+        daysLeft: 26,
+        sizeMb: 28.4,
+        codec: 'FLAC',
+        rate: '16/44',
+        duration: '01:31',
+      },
+      {
+        id: 'trs-02',
+        canonicalFilename: '07 - Nils Frahm - Says (Edit).opus',
+        title: 'Says (Edit)',
+        artist: 'Nils Frahm',
+        originalPlaylists: ['Deep Focus', 'Late Night Vinyl'],
+        deletedAt: '19d ago',
+        daysLeft: 11,
+        sizeMb: 11.2,
+        codec: 'OPUS',
+        rate: '192k',
+        duration: '08:18',
+      },
+    ];
+
+    const pendingFsOps = [
+      {
+        id: 'op-1',
+        kind: 'WriteTags',
+        path: 'Late Night Vinyl/01 - Haruomi Hosono - Nights in Kyoto (24-Bit Remaster).flac',
+        attempts: '2/3',
+        error: 'Audacious file lock (EBUSY)',
+      },
+      {
+        id: 'op-2',
+        kind: 'RenameFile',
+        path: 'Live Bootlegs/03 - Incubus - Aqueous Transmission (Live at Red Rocks 2024 Uncut Master).m4a',
+        attempts: '1/3',
+        error: 'Audacious file lock (EBUSY)',
+      },
+    ];
+
+    return {
+      // UI / Prototype Config
+      variant: 'A',
+      size: 'wide', // 'wide' (128x36) | 'medium' (96x30) | 'narrow' (68x26)
+      theme: 'dark', // 'dark' | 'light' | 'nocolor'
+
+      // TUI Shell State
+      view: 1, // 1 | 2 | 3 | 4
+      inputMode: 'Normal', // 'Normal' | 'Filter' | 'EditField' | 'ModalOverlay'
+      catalogSeq: 142,
+      libraryRoot: '~/Music/LomusLibrary',
+
+      // View 1: Library
+      v1Focus: 'tracks', // 'playlists' | 'tracks' | 'inspector'
+      selectedPlaylistIdx: 0,
+      selectedTrackId: 'trk-01',
+      checkedTrackIds: new Set(),
+      filterQuery: '',
+      filterDraft: '',
+      trackScroll: 0,
+      inspectorFieldIdx: 0, // 0..9 across editable fields & actions
+      editBuffer: '',
+      editTarget: null, // { kind: 'trackField' | 'playlistNew' | 'playlistRename', fieldKey, originalValue }
+      batchPlaylistAdd: new Set(),
+      batchArtist: '',
+      batchYear: '',
+      batchRating: '',
+      variantBDrawerOpen: false,
+
+      // View 2: Sync & LAN Serve
+      v2Focus: 'devices', // 'devices' | 'controls' | 'hygiene' | 'locks'
+      selectedDeviceIdx: 0,
+      selectedJumpIdx: 0,
+      lanServeActive: false,
+      lanPort: 8443,
+      serverOffline: false,
+      syncState: {
+        active: false,
+        phase: '',
+        pct: 0,
+        transferredMb: 0,
+        totalMb: 86.4,
+        lastError: null,
+      },
+      pendingFsOps,
+
+      // View 3: Hygiene
+      v3SubTab: 0, // 0: Conflicts, 1: Duplicates, 2: Missing Tags, 3: Trash
+      v3Focus: 'list', // 'list' | 'detail'
+      v3ConflictIdx: 0,
+      v3DupIdx: 0,
+      v3MissingIdx: 0,
+      v3TrashIdx: 0,
+
+      // View 4: Devices & Trash
+      v4Focus: 'devices', // 'devices' | 'trash'
+      v4DeviceIdx: 0,
+      v4TrashIdx: 0,
+      v4SubTab: 0, // 0: Devices, 1: Trash (for Narrow / Variant C)
+
+      // Modals & Notices
+      modal: null,
+      noticeToast: null, // temporary inline message (e.g. Audacious handoff, rfd picker)
+
+      // Domain Collections
+      playlists,
+      tracks,
+      devices,
+      conflicts,
+      duplicates,
+      trash,
+    };
+  }
+
+  let state = createInitialState();
+  let syncTimer = null;
+  let qrTimer = null;
+  let toastTimer = null;
+
+  // =========================================================================
+  // 5. Derived Domain Queries
+  // =========================================================================
+  function getPlaylistTracks(playlistId, query) {
+    const q = (query || '').trim().toLowerCase();
+    return state.tracks.filter((t) => {
+      if (playlistId !== 'all' && !t.playlists.includes(playlistId)) return false;
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.artist.toLowerCase().includes(q) ||
+        t.album.toLowerCase().includes(q) ||
+        t.canonicalFilename.toLowerCase().includes(q) ||
+        t.codec.toLowerCase().includes(q)
+      );
+    });
+  }
+
+  function getPlaylistCount(playlistId) {
+    if (playlistId === 'all') return state.tracks.length;
+    return state.tracks.filter((t) => t.playlists.includes(playlistId)).length;
+  }
+
+  function getMissingTieredTracks() {
+    const core = [];
+    const incomplete = [];
+    for (const t of state.tracks) {
+      const missingCore = [];
+      if (!t.title.trim()) missingCore.push('Title');
+      if (!t.artist.trim()) missingCore.push('Artist');
+      if (missingCore.length > 0) {
+        core.push({ track: t, tier: 'Missing Core Tags', missingFields: missingCore });
+        continue;
+      }
+      const missingExt = [];
+      if (!t.album.trim()) missingExt.push('Album');
+      if (!t.genre.trim()) missingExt.push('Genre');
+      if (!t.year.trim()) missingExt.push('Year');
+      if (!t.coverArt) missingExt.push('Cover Art');
+      if (missingExt.length > 0) {
+        incomplete.push({ track: t, tier: 'Incomplete Metadata', missingFields: missingExt });
+      }
+    }
+    return { core, incomplete, all: [...core, ...incomplete] };
+  }
+
+  function getHygieneCount() {
+    const { core } = getMissingTieredTracks();
+    return state.conflicts.length + state.duplicates.length + core.length;
+  }
+
+  function getActivePlaylist() {
+    return state.playlists[state.selectedPlaylistIdx] || state.playlists[0];
+  }
+
+  function getVisibleTracks() {
+    const activePl = getActivePlaylist();
+    const activeQuery = state.inputMode === 'Filter' ? state.filterDraft : state.filterQuery;
+    return getPlaylistTracks(activePl.id, activeQuery);
+  }
+
+  function getSelectedTrack() {
+    const list = getVisibleTracks();
+    const found = list.find((t) => t.id === state.selectedTrackId);
+    if (found) return found;
+    if (list.length > 0) {
+      state.selectedTrackId = list[0].id;
+      return list[0];
+    }
+    return null;
+  }
+
+  function getFleetHealth() {
+    const behindDevices = state.devices.filter((d) => d.seq < state.catalogSeq).length;
+    const issues = state.conflicts.length + state.pendingFsOps.length + behindDevices;
+    if (state.syncState.lastError) {
+      return { glyph: '✗', label: 'Sync err', kind: 'error', issues };
+    }
+    if (state.syncState.active) {
+      return { glyph: '◐', label: `Syncing ${state.syncState.phase} ${state.syncState.pct}%`, kind: 'accent', issues };
+    }
+    if (state.lanServeActive) {
+      return { glyph: '●', label: `LAN :${state.lanPort}`, kind: 'secondary', issues };
+    }
+    if (issues > 0) {
+      const locksNote = state.pendingFsOps.length > 0 ? `${state.pendingFsOps.length} locks` : `${behindDevices} behind`;
+      return { glyph: '▲', label: `${issues} issues (${locksNote})`, kind: 'warning', issues };
+    }
+    return { glyph: '●', label: 'In Sync', kind: 'synced', issues: 0 };
+  }
+
+  function getGlobalNotice() {
+    // Priority 1: latest async sync error
+    if (state.syncState.lastError) {
+      return {
+        kind: 'error',
+        text: `✗ Sync failed: ${state.syncState.lastError} · Press s to retry or 2 for details`,
+      };
+    }
+    // Priority 2: pending_fs_ops > 0
+    if (state.pendingFsOps.length > 0) {
+      return {
+        kind: 'warning',
+        text: `▲ ${state.pendingFsOps.length} file ops deferred (locked by player) · Press 2 to inspect`,
+      };
+    }
+    // Temporary non-blocking handoff / action toast
+    if (state.noticeToast) {
+      return state.noticeToast;
+    }
+    return null;
+  }
+
+  function formatRatingStars(rating, compact = false) {
+    const r = Math.max(0, Math.min(5, rating || 0));
+    if (compact) return `[${r}/5]`;
+    return '★'.repeat(r) + '☆'.repeat(5 - r) + ` (${r}/5)`;
+  }
+
+  function sanitizePlaylistName(raw) {
+    return raw.normalize('NFC').replace(/[<>:"/\\|?*]/g, '_').slice(0, 64);
+  }
+
+  function setToast(kind, text) {
+    state.noticeToast = { kind, text };
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      state.noticeToast = null;
+      render();
+    }, 4500);
+  }
+
+  // =========================================================================
+  // 6. Inspector / View Shared Sub-Renderers
+  // =========================================================================
+  function getInspectorRows(track) {
+    if (!track) return [];
+    const plRows = state.playlists
+      .filter((p) => !p.virtual)
+      .map((p) => ({
+        key: `pl:${p.id}`,
+        group: 'PLAYLIST MEMBERSHIPS',
+        label: p.name,
+        checked: track.playlists.includes(p.id),
+        kind: 'playlistToggle',
+        playlistId: p.id,
+      }));
+    const catRows = [
+      { key: 'rating', group: 'CATALOG FIELDS', label: 'Rating', value: formatRatingStars(track.rating), kind: 'rating' },
+      { key: 'notes', group: 'CATALOG FIELDS', label: 'Notes', value: track.notes || '(empty)', kind: 'text' },
+      { key: 'dateAdded', group: 'CATALOG FIELDS', label: 'Date Added', value: track.dateAdded + ' (read-only)', kind: 'readonly' },
+    ];
+    const tagRows = [
+      { key: 'title', group: 'EMBEDDED TAGS', label: 'Title', value: track.title || '(blank — Missing Core Tag)', kind: 'text', blank: !track.title },
+      { key: 'artist', group: 'EMBEDDED TAGS', label: 'Artist', value: track.artist || '(blank — Missing Core Tag)', kind: 'text', blank: !track.artist },
+      { key: 'album', group: 'EMBEDDED TAGS', label: 'Album', value: track.album || '(blank)', kind: 'text', blank: !track.album },
+      { key: 'genre', group: 'EMBEDDED TAGS', label: 'Genre', value: track.genre || '(blank)', kind: 'text', blank: !track.genre },
+      { key: 'year', group: 'EMBEDDED TAGS', label: 'Year', value: track.year || '(blank)', kind: 'text', blank: !track.year },
+      { key: 'canonicalFilename', group: 'EMBEDDED TAGS', label: 'Filename', value: track.canonicalFilename, kind: 'filename' },
+    ];
+    const artRows = [
+      { key: 'coverArt', group: 'COVER ART & HANDOFFS', label: 'Cover Art', value: track.coverArt ? `[${track.coverArt}]` : '[No Cover Art]', kind: 'actionCover' },
+      { key: 'openPlayer', group: 'COVER ART & HANDOFFS', label: '[o] Open in Audacious', value: '', kind: 'actionPlayer' },
+      { key: 'showFolder', group: 'COVER ART & HANDOFFS', label: '[f] Show in Folder', value: '', kind: 'actionFolder' },
+    ];
+    return [...plRows, ...catRows, ...tagRows, ...artRows];
+  }
+
+  function renderSingleInspectorContent(buf, x, y, w, h, track, p, isFocused) {
+    if (!track) {
+      buf.setString(x, y, 'No Track selected.', { fg: p.inkMuted, dim: true }, undefined, w);
+      return;
+    }
+    const rows = getInspectorRows(track);
+    let cy = y;
+    let lastGroup = '';
+    const cursorIdx = Math.max(0, Math.min(rows.length - 1, state.inspectorFieldIdx));
+    state.inspectorFieldIdx = cursorIdx;
+
+    // Simple scrolling if height is short
+    const lines = [];
+    rows.forEach((row, idx) => {
+      if (row.group !== lastGroup) {
+        if (lines.length > 0) lines.push({ type: 'spacer' });
+        lines.push({ type: 'header', title: row.group });
+        lastGroup = row.group;
+      }
+      lines.push({ type: 'item', row, idx });
+    });
+
+    const cursorLineIdx = lines.findIndex((l) => l.type === 'item' && l.idx === cursorIdx);
+    let startLine = 0;
+    if (cursorLineIdx >= h) {
+      startLine = cursorLineIdx - h + 2;
+    }
+
+    for (let li = startLine; li < lines.length && cy < y + h; li++) {
+      const item = lines[li];
+      if (item.type === 'spacer') {
+        buf.drawHLine(x, cy, w, '─', { fg: p.borderQuiet, dim: true });
+        cy++;
+        continue;
+      }
+      if (item.type === 'header') {
+        buf.setString(x, cy, truncateEnd(item.title, w), { fg: p.secondary, bold: true }, undefined, w);
+        cy++;
+        continue;
+      }
+      const r = item.row;
+      const selected = isFocused && item.idx === cursorIdx;
+      const editingThis = selected && state.inputMode === 'EditField' && state.editTarget && state.editTarget.fieldKey === r.key;
+      const prefix = selected ? '▸ ' : '  ';
+      const rowAction = `inspect-row:${item.idx}`;
+
+      if (r.kind === 'playlistToggle') {
+        const box = r.checked ? '[✓]' : '[ ]';
+        const lineStr = `${prefix}${box} ${r.label}`;
+        const st = selected
+          ? { fg: p.accent, reversed: true, bold: true }
+          : { fg: r.checked ? p.inkPrimary : p.inkMuted, bold: r.checked };
+        buf.fillRect(x, cy, w, 1, ' ', st, rowAction);
+        buf.setString(x, cy, lineStr, st, rowAction, w);
+      } else if (r.kind === 'actionCover' || r.kind === 'actionPlayer' || r.kind === 'actionFolder') {
+        if (r.kind === 'actionCover') {
+          const val = truncateEnd(r.value, Math.max(8, w - 13));
+          const st = selected ? { fg: p.accent, reversed: true, bold: true } : { fg: p.secondary };
+          if (selected) buf.fillRect(x, cy, w, 1, ' ', st, rowAction);
+          buf.setString(x, cy, `${prefix}Cover Art: `, selected ? st : { fg: p.inkMuted, dim: true }, rowAction, w);
+          buf.setString(x + 13, cy, val, st, rowAction, Math.max(0, w - 13));
+        } else {
+          const st = selected ? { fg: p.accent, reversed: true, bold: true } : { fg: p.secondary, bold: true };
+          if (selected) buf.fillRect(x, cy, w, 1, ' ', st, rowAction);
+          buf.setString(x, cy, `${prefix}${r.label}`, st, rowAction, w);
+        }
+      } else {
+        const labelW = 14;
+        const labelTxt = `${prefix}${padRight(r.label + ':', labelW - 2)}`;
+        const valMax = Math.max(6, w - labelW);
+        let valStr = editingThis
+          ? state.editBuffer + '█'
+          : r.kind === 'filename'
+            ? truncateMiddleFilename(r.value, valMax)
+            : truncateEnd(r.value, valMax);
+
+        const rowStyle = editingThis
+          ? { fg: p.accent, bold: true }
+          : selected
+            ? { fg: p.accent, reversed: true, bold: true }
+            : r.blank
+              ? { fg: p.warning }
+              : r.kind === 'readonly'
+                ? { fg: p.inkMuted, dim: true }
+                : { fg: p.inkPrimary };
+
+        if (selected && !editingThis) {
+          buf.fillRect(x, cy, w, 1, ' ', rowStyle, rowAction);
+        }
+        buf.setString(x, cy, labelTxt, selected && !editingThis ? rowStyle : { fg: p.inkMuted, dim: true }, rowAction, labelW);
+        buf.setString(x + labelW, cy, valStr, rowStyle, rowAction, valMax);
+      }
+      cy++;
+    }
+  }
+
+  function renderBatchEditorContent(buf, x, y, w, h, p, isFocused) {
+    const count = state.checkedTrackIds.size;
+    let cy = y;
+    buf.setString(x, cy, `Batch editing ${count} selected Tracks`, { fg: p.accent, bold: true }, undefined, w);
+    cy++;
+    buf.drawHLine(x, cy, w, '─', { fg: p.borderQuiet, dim: true });
+    cy++;
+    if (cy < y + h) {
+      buf.setString(x, cy, 'ADD / TOGGLE PLAYLIST MEMBERSHIPS', { fg: p.secondary, bold: true }, undefined, w);
+      cy++;
+    }
+    const phys = state.playlists.filter((pl) => !pl.virtual);
+    for (let i = 0; i < phys.length && cy < y + h - 5; i++) {
+      const pl = phys[i];
+      const on = state.batchPlaylistAdd.has(pl.id);
+      const action = `batch-pl:${pl.id}`;
+      buf.setString(x, cy, `  ${on ? '[✓]' : '[ ]'} ${pl.name}`, { fg: on ? p.secondary : p.inkPrimary, bold: on }, action, w);
+      cy++;
+    }
+    if (cy < y + h - 3) {
+      buf.drawHLine(x, cy, w, '─', { fg: p.borderQuiet, dim: true });
+      cy++;
+      buf.setString(x, cy, 'SHARED TAG OVERRIDES (leave blank to keep)', { fg: p.secondary, bold: true }, undefined, w);
+      cy++;
+    }
+    if (cy < y + h - 2) {
+      buf.setString(x, cy, `  Artist: ${state.batchArtist || '(unchanged)'}`, { fg: p.inkMuted }, 'batch-clear', w);
+      cy++;
+    }
+    if (cy < y + h - 1) {
+      const btn = `[ Apply to ${count} Tracks ]`;
+      buf.setString(x, cy, btn, { fg: p.accent, reversed: isFocused, bold: true }, 'batch-apply', w);
+      const clrX = x + btn.length + 2;
+      if (clrX + 12 < x + w) {
+        buf.setString(clrX, cy, '[Esc Clear]', { fg: p.inkMuted }, 'batch-clear', w - (clrX - x));
+      }
+    }
+  }
+
+  // =========================================================================
+  // 7. Shared Views (2, 3, 4) Helpers for Parameterized Layout
+  // =========================================================================
+  function getConflictItems() { return state.conflicts; }
+  function getDuplicateItems() { return state.duplicates; }
+
+  // =========================================================================
+  // 8. VARIANT A — Strict Design Contract (Archival Liner Notes)
+  // =========================================================================
+  function renderVariantA(buf, p) {
+    const W = buf.cols;
+    const H = buf.rows;
+    const isWide = W >= 120;
+    const isMed = W >= 80 && W < 120;
+    const isNarrow = W < 80;
+
+    // Row 0: Top Status Bar
+    const hygN = getHygieneCount();
+    const tabs = isNarrow
+      ? [
+          { v: 1, lbl: '1:Lib' },
+          { v: 2, lbl: '2:Sync' },
+          { v: 3, lbl: `3:Hyg(${hygN})` },
+          { v: 4, lbl: '4:Dev' },
+        ]
+      : [
+          { v: 1, lbl: '[1] Library' },
+          { v: 2, lbl: '[2] Sync' },
+          { v: 3, lbl: `[3] Hygiene(${hygN})` },
+          { v: 4, lbl: '[4] Devices' },
+        ];
+
+    let tx = 0;
+    if (!isNarrow) {
+      buf.setString(tx, 0, 'Lomus', { fg: p.accent, bold: true }, 'view:1');
+      tx += 7;
+    }
+    for (const t of tabs) {
+      const active = state.view === t.v;
+      const st = active ? { fg: p.accent, bold: true, underline: true } : { fg: p.inkMuted };
+      buf.setString(tx, 0, t.lbl, st, `view:${t.v}`);
+      tx += displayWidth(t.lbl) + (isNarrow ? 1 : 2);
+    }
+
+    const fleet = getFleetHealth();
+    const seqTxt = `seq ${state.catalogSeq}`;
+    const pillTxt = `${fleet.glyph} ${fleet.label} · ${seqTxt}`;
+    const pillColor = fleet.kind === 'error' ? p.error : fleet.kind === 'warning' ? p.warning : fleet.kind === 'secondary' ? p.secondary : fleet.kind === 'accent' ? p.accent : p.synced;
+    const rx = Math.max(tx + 1, W - displayWidth(pillTxt));
+    buf.setString(rx, 0, pillTxt, { fg: pillColor, bold: fleet.kind !== 'synced' }, 'view:2', W - rx);
+
+    // Optional Global Notice Strip above footer
+    const notice = getGlobalNotice();
+    const noticeRows = notice ? 1 : 0;
+    const wsTop = 1;
+    const wsHeight = Math.max(6, H - 2 - noticeRows);
+
+    // Render Active View Workspace
+    if (state.view === 1) {
+      renderVariantA_View1(buf, wsTop, wsHeight, W, p, isWide, isMed, isNarrow);
+    } else if (state.view === 2) {
+      renderVariantA_View2(buf, wsTop, wsHeight, W, p, isWide, isNarrow);
+    } else if (state.view === 3) {
+      renderVariantA_View3(buf, wsTop, wsHeight, W, p, isWide, isNarrow);
+    } else if (state.view === 4) {
+      renderVariantA_View4(buf, wsTop, wsHeight, W, p, isWide, isNarrow);
+    }
+
+    // Notice strip
+    if (notice) {
+      const ny = H - 2;
+      const nfg = notice.kind === 'error' ? p.error : notice.kind === 'warning' ? p.warning : p.secondary;
+      buf.fillRect(0, ny, W, 1, ' ', { fg: nfg, bold: true }, 'view:2');
+      buf.setString(0, ny, truncateEnd(notice.text, W), { fg: nfg, bold: true }, 'view:2', W);
+    }
+
+    // Bottom Row: Footer Key-Hint Bar
+    const fy = H - 1;
+    const modeLabel = state.inputMode === 'Filter'
+      ? '[FILTER]'
+      : state.inputMode === 'EditField'
+        ? '[EDIT]'
+        : state.inputMode === 'ModalOverlay'
+          ? '[MODAL]'
+          : '[NORMAL]';
+    buf.setString(0, fy, modeLabel, { fg: p.accent, reversed: true, bold: true });
+
+    const helpHint = state.inputMode === 'Normal' ? '? Help' : 'Esc Close';
+    const helpX = Math.max(modeLabel.length + 2, W - helpHint.length);
+    const hints = getContextFooterHints(state.view, state.inputMode, isNarrow);
+    buf.setString(modeLabel.length + 1, fy, truncateEnd(hints, helpX - modeLabel.length - 2), { fg: p.inkMuted, dim: true });
+    buf.setString(helpX, fy, helpHint, { fg: p.inkPrimary, bold: true }, 'open-help');
+  }
+
+  function renderVariantA_View1(buf, y, h, W, p, isWide, isMed, isNarrow) {
+    const activePl = getActivePlaylist();
+    const visibleTracks = getVisibleTracks();
+    const curTrack = getSelectedTrack();
+    const checkedN = state.checkedTrackIds.size;
+
+    if (isWide) {
+      const plW = Math.max(24, Math.floor(W * 0.22));
+      const insW = Math.max(36, Math.floor(W * 0.35));
+      const trkW = W - plW - insW;
+
+      // Pane 1: Playlists
+      const plFoc = state.v1Focus === 'playlists' && state.inputMode !== 'ModalOverlay';
+      buf.drawBox(0, y, plW, h, plFoc ? 'thick' : 'rounded', 'Playlists', { fg: plFoc ? p.accent : p.inkPrimary, bold: plFoc }, { fg: plFoc ? p.borderActive : p.borderQuiet });
+      renderPlaylistsList(buf, 1, y + 1, plW - 2, h - 2, p, plFoc);
+
+      // Pane 2: Tracks
+      const trkFoc = (state.v1Focus === 'tracks' || state.inputMode === 'Filter') && state.inputMode !== 'ModalOverlay';
+      const trkTitle = `Tracks · ${activePl.name} (${visibleTracks.length})`;
+      buf.drawBox(plW, y, trkW, h, trkFoc ? 'thick' : 'rounded', trkTitle, { fg: trkFoc ? p.accent : p.inkPrimary, bold: trkFoc }, { fg: trkFoc ? p.borderActive : p.borderQuiet });
+      renderTrackListPane(buf, plW + 1, y + 1, trkW - 2, h - 2, visibleTracks, p, trkFoc, false);
+
+      // Pane 3: Morphing Batch / Inspector
+      const insFoc = state.v1Focus === 'inspector' && state.inputMode !== 'ModalOverlay';
+      const insTitle = checkedN >= 2 ? `BATCH EDIT (${checkedN} TRACKS)` : 'Track Inspector';
+      buf.drawBox(plW + trkW, y, insW, h, insFoc ? 'thick' : 'rounded', insTitle, { fg: insFoc ? p.accent : p.inkPrimary, bold: insFoc || checkedN >= 2 }, { fg: insFoc ? p.borderActive : p.borderQuiet });
+      if (checkedN >= 2) {
+        renderBatchEditorContent(buf, plW + trkW + 1, y + 1, insW - 2, h - 2, p, insFoc);
+      } else {
+        renderSingleInspectorContent(buf, plW + trkW + 1, y + 1, insW - 2, h - 2, curTrack, p, insFoc);
+      }
+    } else if (isMed) {
+      const plW = Math.max(22, Math.floor(W * 0.27));
+      const trkW = W - plW;
+      const plFoc = state.v1Focus === 'playlists';
+      const trkFoc = state.v1Focus === 'tracks' || state.inputMode === 'Filter';
+
+      buf.drawBox(0, y, plW, h, plFoc ? 'thick' : 'rounded', 'Playlists', { fg: plFoc ? p.accent : p.inkPrimary, bold: plFoc }, { fg: plFoc ? p.borderActive : p.borderQuiet });
+      renderPlaylistsList(buf, 1, y + 1, plW - 2, h - 2, p, plFoc);
+
+      const trkTitle = `Tracks · ${activePl.name} (${visibleTracks.length}) · [e] Inspect`;
+      buf.drawBox(plW, y, trkW, h, trkFoc ? 'thick' : 'rounded', trkTitle, { fg: trkFoc ? p.accent : p.inkPrimary, bold: trkFoc }, { fg: trkFoc ? p.borderActive : p.borderQuiet });
+      renderTrackListPane(buf, plW + 1, y + 1, trkW - 2, h - 2, visibleTracks, p, trkFoc, false);
+    } else {
+      // Narrow: single pane with 1-row breadcrumb
+      const crumb = [
+        { k: 'playlists', lbl: 'Playlists' },
+        { k: 'tracks', lbl: `Tracks (${visibleTracks.length})` },
+        { k: 'inspector', lbl: checkedN >= 2 ? `Batch(${checkedN})` : 'Inspector' },
+      ];
+      let cx = 0;
+      crumb.forEach((c, idx) => {
+        const active = state.v1Focus === c.k;
+        buf.setString(cx, y, c.lbl, active ? { fg: p.accent, bold: true, underline: true } : { fg: p.inkMuted }, `v1-pane:${c.k}`);
+        cx += c.lbl.length;
+        if (idx < crumb.length - 1) {
+          buf.setString(cx, y, ' › ', { fg: p.inkMuted, dim: true });
+          cx += 3;
+        }
+      });
+      const py = y + 1;
+      const ph = h - 1;
+      if (state.v1Focus === 'playlists') {
+        buf.drawBox(0, py, W, ph, 'thick', 'Playlists', { fg: p.accent, bold: true }, { fg: p.borderActive });
+        renderPlaylistsList(buf, 1, py + 1, W - 2, ph - 2, p, true);
+      } else if (state.v1Focus === 'inspector') {
+        const title = checkedN >= 2 ? `BATCH EDIT (${checkedN})` : 'Track Inspector';
+        buf.drawBox(0, py, W, ph, 'thick', title, { fg: p.accent, bold: true }, { fg: p.borderActive });
+        if (checkedN >= 2) renderBatchEditorContent(buf, 1, py + 1, W - 2, ph - 2, p, true);
+        else renderSingleInspectorContent(buf, 1, py + 1, W - 2, ph - 2, curTrack, p, true);
+      } else {
+        buf.drawBox(0, py, W, ph, 'thick', `${activePl.name}`, { fg: p.accent, bold: true }, { fg: p.borderActive });
+        renderTrackListPane(buf, 1, py + 1, W - 2, ph - 2, visibleTracks, p, true, true);
+      }
+    }
+  }
+
+  function renderPlaylistsList(buf, x, y, w, h, p, isFocused) {
+    for (let i = 0; i < state.playlists.length && i < h; i++) {
+      const pl = state.playlists[i];
+      const active = i === state.selectedPlaylistIdx;
+      const count = getPlaylistCount(pl.id);
+      const countStr = ` (${count})`;
+      const glyph = pl.virtual ? '◆ ' : '  ';
+      const cursor = active ? '▸ ' : '  ';
+      const maxName = Math.max(4, w - 4 - countStr.length);
+      const nameStr = truncateEnd(pl.name, maxName);
+      const rowAction = `select-pl:${i}`;
+
+      if (active) {
+        const st = isFocused
+          ? { fg: p.accent, reversed: true, bold: true }
+          : { fg: p.inkPrimary, bold: true };
+        buf.fillRect(x, y + i, w, 1, ' ', st, rowAction);
+        buf.setString(x, y + i, `${cursor}${glyph}${nameStr}${countStr}`, st, rowAction, w);
+      } else {
+        buf.setString(x, y + i, `${cursor}${glyph}${nameStr}`, { fg: pl.virtual ? p.secondary : p.inkPrimary }, rowAction, w - countStr.length);
+        buf.setString(x + w - countStr.length, y + i, countStr, { fg: p.inkMuted, dim: true }, rowAction);
+      }
+    }
+    if (h > state.playlists.length + 2) {
+      const hy = y + state.playlists.length + 1;
+      buf.drawHLine(x, hy, w, '─', { fg: p.borderQuiet, dim: true });
+      if (hy + 1 < y + h) {
+        buf.setString(x, hy + 1, 'n New · r Rename · d Trash', { fg: p.inkMuted, dim: true }, undefined, w);
+      }
+    }
+  }
+
+  function renderTrackListPane(buf, x, y, w, h, tracks, p, isFocused, compact) {
+    // Line 0: inline / Filter bar
+    const isFiltering = state.inputMode === 'Filter';
+    const qText = isFiltering ? state.filterDraft : state.filterQuery;
+    const filterPrefix = isFiltering ? '/ Filter: ' : qText ? '/ Filter: ' : '/ Press / to filter Tracks…';
+    const filterVal = isFiltering ? qText + '█' : qText;
+    buf.setString(x, y, filterPrefix, { fg: isFiltering ? p.accent : p.inkMuted, bold: isFiltering }, 'start-filter', w);
+    if (filterVal) {
+      buf.setString(x + filterPrefix.length, y, filterVal, { fg: isFiltering ? p.accent : p.inkPrimary, bold: isFiltering }, 'start-filter', w - filterPrefix.length);
+    }
+    buf.drawHLine(x, y + 1, w, '─', { fg: p.borderQuiet, dim: true });
+
+    const checkedN = state.checkedTrackIds.size;
+    const batchRows = checkedN >= 1 ? 1 : 0;
+    const listTop = y + 2;
+    const listH = Math.max(1, h - 2 - batchRows);
+
+    if (tracks.length === 0) {
+      const msg = qText
+        ? `No Tracks match "${qText}" — Esc to clear`
+        : `No Tracks indexed under ${state.libraryRoot} — press s to Sync or 4 for Seed Reconcile.`;
+      buf.setString(x + 1, listTop + 1, truncateEnd(msg, w - 2), { fg: p.inkMuted, dim: true }, undefined, w - 2);
+    } else {
+      let selIdx = tracks.findIndex((t) => t.id === state.selectedTrackId);
+      if (selIdx < 0) { selIdx = 0; state.selectedTrackId = tracks[0].id; }
+      if (selIdx < state.trackScroll) state.trackScroll = selIdx;
+      if (selIdx >= state.trackScroll + listH) state.trackScroll = selIdx - listH + 1;
+      state.trackScroll = Math.max(0, state.trackScroll);
+
+      for (let r = 0; r < listH; r++) {
+        const ti = state.trackScroll + r;
+        if (ti >= tracks.length) break;
+        const t = tracks[ti];
+        const ry = listTop + r;
+        const isCursor = t.id === state.selectedTrackId;
+        const isChecked = state.checkedTrackIds.has(t.id);
+        const action = `select-trk:${t.id}`;
+
+        const box = isChecked ? '[✓]' : '[ ]';
+        const cur = isCursor ? '▸' : ' ';
+        const durStr = t.duration;
+        const fmtStr = compact ? t.codec : `${t.codec} ${t.rate}`;
+        const starStr = compact ? `[${t.rating}/5]` : `${'★'.repeat(t.rating)}${'☆'.repeat(5 - t.rating)}`;
+        const rightMeta = compact ? `${fmtStr} ${durStr}` : `${fmtStr} ${starStr} ${durStr}`;
+        const rightW = displayWidth(rightMeta) + 1;
+
+        const plPills = !compact && w >= 46
+          ? t.playlists.map((pid) => {
+              const found = state.playlists.find((pl) => pl.id === pid);
+              return found ? `[${truncateEnd(found.name, 10)}]` : '';
+            }).filter(Boolean).slice(0, 2).join(' ')
+          : '';
+        const rawPills = plPills ? Math.min(24, displayWidth(plPills) + 1) : 0;
+        const availForPills = Math.max(0, w - 5 - rightW - 16);
+        const pillsBudget = rawPills > 0 && availForPills >= 8 ? Math.min(rawPills, availForPills) : 0;
+
+        const titleAvail = Math.max(6, w - 5 - rightW - pillsBudget);
+        const primaryTxt = t.title.trim()
+          ? `${t.title}${t.artist ? ' — ' + t.artist : ''}`
+          : truncateMiddleFilename(t.canonicalFilename, titleAvail);
+        const renderedTitle = t.title.trim() ? truncateEnd(primaryTxt, titleAvail) : primaryTxt;
+
+        if (isCursor && isFocused) {
+          const st = { fg: p.accent, reversed: true, bold: true };
+          buf.fillRect(x, ry, w, 1, ' ', st, action);
+          buf.setString(x, ry, `${box}${cur} ${renderedTitle}`, st, action, 5 + titleAvail);
+          if (pillsBudget > 1) buf.setString(x + 5 + titleAvail + 1, ry, truncateEnd(plPills, pillsBudget - 1), st, action, pillsBudget - 1);
+          buf.setString(x + w - rightW + 1, ry, rightMeta, st, action, rightW - 1);
+        } else {
+          const boxSt = isChecked ? { fg: p.accent, bold: true } : { fg: p.inkMuted };
+          const titleSt = isCursor ? { fg: p.accent, bold: true } : t.title.trim() ? { fg: p.inkPrimary } : { fg: p.warning };
+          buf.setString(x, ry, box, boxSt, action);
+          buf.setString(x + 3, ry, cur + ' ', isCursor ? { fg: p.accent, bold: true } : { fg: p.inkMuted }, action);
+          buf.setString(x + 5, ry, renderedTitle, titleSt, action, titleAvail);
+          if (pillsBudget > 1) {
+            buf.setString(x + 5 + titleAvail + 1, ry, truncateEnd(plPills, pillsBudget - 1), { fg: p.secondary }, action, pillsBudget - 1);
+          }
+          buf.setString(x + w - rightW + 1, ry, rightMeta, { fg: p.inkMuted, dim: !isCursor }, action, rightW - 1);
+        }
+      }
+    }
+
+    // Workspace-local Batch Bar when >= 1 selected (never hides Global Notice Strip)
+    if (batchRows > 0) {
+      const by = y + h - 1;
+      const barTxt = `[✓] ${checkedN} selected · [b] batch edit · [d] trash · [Esc] clear`;
+      buf.fillRect(x, by, w, 1, ' ', { fg: p.accent, bold: true });
+      buf.setString(x, by, truncateEnd(barTxt, w), { fg: p.accent, bold: true }, 'open-batch', w);
+    }
+  }
+
+  function renderVariantA_View2(buf, y, h, W, p, isWide, isNarrow) {
+    const fleet = getFleetHealth();
+    // 1. Fleet Health Banner (3 rows)
+    const bannerColor = fleet.kind === 'error' ? p.error : fleet.kind === 'warning' ? p.warning : p.synced;
+    const bannerHeadline = fleet.issues === 0
+      ? `● ALL DEVICES IN SYNC · Catalog seq ${state.catalogSeq} · Last check 2m ago`
+      : `▲ ${fleet.issues} ISSUES · ${state.devices[2].name} lag +${state.catalogSeq - state.devices[2].seq} · ${state.conflicts.length} Sync Conflicts · ${state.pendingFsOps.length} pending_fs_ops`;
+    buf.drawBox(0, y, W, 3, 'rounded', 'Fleet Health', { fg: bannerColor, bold: true }, { fg: p.borderQuiet });
+    buf.setString(2, y + 1, truncateEnd(bannerHeadline, W - 4), { fg: bannerColor, bold: true });
+
+    const cy = y + 3;
+    const devH = isNarrow ? 9 : 7;
+    // 2. Per-Device Cards
+    if (isNarrow) {
+      buf.drawBox(0, cy, W, devH, state.v2Focus === 'devices' ? 'thick' : 'rounded', 'Devices (3)', { fg: p.accent, bold: state.v2Focus === 'devices' }, { fg: state.v2Focus === 'devices' ? p.borderActive : p.borderQuiet });
+      state.devices.forEach((d, idx) => {
+        const ry = cy + 1 + idx * 2;
+        if (ry + 1 >= cy + devH) return;
+        const sel = idx === state.selectedDeviceIdx;
+        const lag = state.catalogSeq - d.seq;
+        const line1 = `${sel ? '▸ ' : '  '}${d.name}${d.isSelf ? ' (this)' : ''} · ${lag === 0 ? '● In Sync' : '▲ lag +' + lag}`;
+        const line2 = `    ${d.syncMode} · ${d.pendingBlobs} blobs (${d.pendingMb} MB) · ${d.lanState}`;
+        buf.setString(1, ry, truncateEnd(line1, W - 2), { fg: sel ? p.accent : p.inkPrimary, bold: sel }, `select-dev:${idx}`);
+        buf.setString(1, ry + 1, truncateEnd(line2, W - 2), { fg: p.inkMuted, dim: true }, `select-dev:${idx}`);
+      });
+    } else {
+      const cardW = Math.floor(W / 3);
+      state.devices.forEach((d, idx) => {
+        const cx = idx * cardW;
+        const cw = idx === 2 ? W - cx : cardW;
+        const sel = state.v2Focus === 'devices' && state.selectedDeviceIdx === idx;
+        const lag = state.catalogSeq - d.seq;
+        const title = `${d.name}${d.isSelf ? ' (this device)' : ''}`;
+        buf.drawBox(cx, cy, cw, devH, sel ? 'thick' : 'rounded', title, { fg: sel ? p.accent : p.inkPrimary, bold: sel }, { fg: sel ? p.borderActive : p.borderQuiet });
+        buf.setString(cx + 2, cy + 1, truncateEnd(d.platform, cw - 4), { fg: p.inkMuted, dim: true }, `select-dev:${idx}`);
+        const syncBadge = lag === 0 ? '● In Sync (seq ' + d.seq + ')' : `▲ lag +${lag} (seq ${d.seq})`;
+        buf.setString(cx + 2, cy + 2, truncateEnd(syncBadge, cw - 4), { fg: lag === 0 ? p.synced : p.warning, bold: lag > 0 }, `select-dev:${idx}`);
+        buf.setString(cx + 2, cy + 3, truncateEnd(`Last sync: ${d.lastSyncAt} · Mode: ${d.syncMode}`, cw - 4), { fg: p.inkPrimary }, `select-dev:${idx}`);
+        buf.setString(cx + 2, cy + 4, truncateEnd(`Blobs: ${d.pendingBlobs} (${d.pendingMb.toFixed(1)} MB)`, cw - 4), { fg: d.pendingBlobs > 0 ? p.warning : p.inkMuted }, `select-dev:${idx}`);
+        buf.setString(cx + 2, cy + 5, truncateEnd(`${d.lanOnline ? '● ' : '○ '}${d.lanState}`, cw - 4), { fg: d.lanOnline ? p.secondary : p.inkMuted }, `select-dev:${idx}`);
+      });
+    }
+
+    // 3. Controls Strip: Sync Mode + Sync Now + Serve on LAN
+    const ctrlY = cy + devH;
+    const ctrlH = 5;
+    const ctrlFoc = state.v2Focus === 'controls';
+    const curDev = state.devices[state.selectedDeviceIdx];
+    buf.drawBox(0, ctrlY, W, ctrlH, ctrlFoc ? 'thick' : 'rounded', 'Sync Controls & Transfer Progress', { fg: ctrlFoc ? p.accent : p.inkPrimary, bold: ctrlFoc }, { fg: ctrlFoc ? p.borderActive : p.borderQuiet });
+
+    const modeStr = `[m] Sync Mode (${curDev.name}): `;
+    buf.setString(2, ctrlY + 1, modeStr, { fg: p.inkMuted }, 'cycle-sync-mode');
+    let mx = 2 + modeStr.length;
+    ['Auto', 'Local-Only', 'Cloud-Only'].forEach((mode) => {
+      const on = curDev.syncMode === mode;
+      const pill = on ? `[${mode}]` : ` ${mode} `;
+      buf.setString(mx, ctrlY + 1, pill, on ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkMuted }, `set-sync-mode:${mode}`);
+      mx += pill.length + 1;
+    });
+
+    // Sync Now + Serve on LAN
+    const syncBtn = state.syncState.active ? `[◐ Syncing…]` : `[s] Sync Now`;
+    const lanBtn = state.lanServeActive ? `[L] Serve on LAN: ● :${state.lanPort}` : `[L] Serve on LAN: ○ Off`;
+    buf.setString(2, ctrlY + 2, syncBtn, { fg: p.accent, bold: true, reversed: state.syncState.active }, 'trigger-sync');
+    buf.setString(2 + syncBtn.length + 2, ctrlY + 2, lanBtn, { fg: state.lanServeActive ? p.secondary : p.inkPrimary, bold: state.lanServeActive }, 'toggle-lan');
+    if (state.lanServeActive && W > 64) {
+      buf.setString(2 + syncBtn.length + 2 + lanBtn.length + 2, ctrlY + 2, `192.168.1.24:${state.lanPort} · ${curDev.fingerprint}`, { fg: p.secondary, dim: true });
+    }
+
+    // Progress bar line
+    if (state.syncState.active) {
+      const lbl = `◐ ${state.syncState.phase}: `;
+      buf.setString(2, ctrlY + 3, lbl, { fg: p.accent, bold: true });
+      const barW = Math.min(34, Math.max(12, W - lbl.length - 22));
+      buf.drawProgressBar(2 + lbl.length, ctrlY + 3, barW, state.syncState.pct, { fg: p.accent }, { fg: p.borderQuiet });
+      buf.setString(2 + lbl.length + barW + 1, ctrlY + 3, `${state.syncState.pct}% · ${state.syncState.transferredMb.toFixed(1)}/${state.syncState.totalMb.toFixed(1)} MB`, { fg: p.inkPrimary });
+    } else {
+      const modeConsequence = curDev.syncMode === 'Auto'
+        ? 'Auto: LAN P2P direct when online, transient R2 fallback when offline.'
+        : curDev.syncMode === 'Local-Only'
+          ? 'Local-Only: Catalog deltas sync immediately; audio blobs wait for LAN.'
+          : 'Cloud-Only: Audio blobs stage via transient Cloudflare R2 presigned URLs.';
+      buf.setString(2, ctrlY + 3, truncateEnd(modeConsequence, W - 4), { fg: p.inkMuted, dim: true });
+    }
+
+    // 4. Bottom: Hygiene Jump Links + pending_fs_ops Drawer
+    const botY = ctrlY + ctrlH;
+    const botH = Math.max(4, y + h - botY);
+    const { core, incomplete } = getMissingTieredTracks();
+    const jumps = [
+      { label: `Sync Conflicts (${state.conflicts.length})`, tab: 0, kind: state.conflicts.length ? 'error' : 'synced' },
+      { label: `Duplicates (${state.duplicates.length})`, tab: 1, kind: state.duplicates.length ? 'warning' : 'synced' },
+      { label: `Missing Core Tags (${core.length})`, tab: 2, kind: core.length ? 'error' : 'synced' },
+      { label: `Incomplete Metadata (${incomplete.length})`, tab: 2, kind: incomplete.length ? 'warning' : 'synced' },
+    ];
+
+    if (isWide) {
+      const leftW = Math.floor(W * 0.42);
+      const rightW = W - leftW;
+      const hygFoc = state.v2Focus === 'hygiene';
+      const lckFoc = state.v2Focus === 'locks';
+
+      buf.drawBox(0, botY, leftW, botH, hygFoc ? 'thick' : 'rounded', 'Hygiene Jump Links (Enter to open)', { fg: hygFoc ? p.accent : p.inkPrimary, bold: hygFoc }, { fg: hygFoc ? p.borderActive : p.borderQuiet });
+      jumps.forEach((j, idx) => {
+        if (idx >= botH - 2) return;
+        const sel = hygFoc && state.selectedJumpIdx === idx;
+        const st = sel ? { fg: p.accent, reversed: true, bold: true } : { fg: j.kind === 'error' ? p.error : j.kind === 'warning' ? p.warning : p.synced };
+        if (sel) buf.fillRect(1, botY + 1 + idx, leftW - 2, 1, ' ', st, `jump-hygiene:${j.tab}`);
+        buf.setString(2, botY + 1 + idx, `${sel ? '▸ ' : '  '}${j.label}`, st, `jump-hygiene:${j.tab}`, leftW - 3);
+      });
+
+      buf.drawBox(leftW, botY, rightW, botH, lckFoc ? 'thick' : 'rounded', `pending_fs_ops (${state.pendingFsOps.length})`, { fg: lckFoc ? p.accent : p.inkPrimary, bold: lckFoc }, { fg: lckFoc ? p.borderActive : p.borderQuiet });
+      renderPendingOps(buf, leftW + 2, botY + 1, rightW - 4, botH - 2, p);
+    } else {
+      buf.drawBox(0, botY, W, botH, state.v2Focus === 'locks' ? 'thick' : 'rounded', `Hygiene Jumps & pending_fs_ops (${state.pendingFsOps.length})`, { fg: p.inkPrimary, bold: true }, { fg: p.borderQuiet });
+      let ry = botY + 1;
+      const inlineJumps = jumps.map((j) => j.label).join(' · ');
+      buf.setString(2, ry, truncateEnd(inlineJumps, W - 4), { fg: p.secondary }, 'jump-hygiene:0');
+      ry++;
+      if (ry < botY + botH - 1) {
+        renderPendingOps(buf, 2, ry, W - 4, botY + botH - 1 - ry, p);
+      }
+    }
+  }
+
+  function renderPendingOps(buf, x, y, w, h, p) {
+    if (state.pendingFsOps.length === 0) {
+      buf.setString(x, y, '● Zero deferred file locks — all tag writes & renames complete.', { fg: p.synced }, undefined, w);
+      return;
+    }
+    for (let i = 0; i < state.pendingFsOps.length && i < h; i++) {
+      const op = state.pendingFsOps[i];
+      const msg = `▲ [${op.kind}] ${truncateMiddleFilename(op.path, Math.max(18, w - 36))} · try ${op.attempts} · ${op.error}`;
+      buf.setString(x, y + i, truncateEnd(msg, w), { fg: p.warning }, undefined, w);
+    }
+    if (state.pendingFsOps.length < h) {
+      buf.setString(x, y + state.pendingFsOps.length, 'Retried automatically at start of next Sync (s).', { fg: p.inkMuted, dim: true }, undefined, w);
+    }
+  }
+
+  function renderVariantA_View3(buf, y, h, W, p, isWide, isNarrow) {
+    const { core, all: missingAll } = getMissingTieredTracks();
+    const subTabs = [
+      `Conflicts (${state.conflicts.length})`,
+      `Duplicates (${state.duplicates.length})`,
+      `Missing Tags (${missingAll.length})`,
+      `Trash (${state.trash.length})`,
+    ];
+
+    // Top 1row inner sub-tab strip ([ / ] switches)
+    let sx = 1;
+    subTabs.forEach((lbl, idx) => {
+      const on = state.v3SubTab === idx;
+      const text = on ? `[${lbl}]` : ` ${lbl} `;
+      buf.setString(sx, y, text, on ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkMuted }, `v3-tab:${idx}`);
+      sx += displayWidth(text) + 1;
+    });
+    if (!isNarrow && sx + 16 < W) {
+      buf.setString(W - 18, y, '[ / ] switch tab', { fg: p.inkMuted, dim: true });
+    }
+
+    const py = y + 1;
+    const ph = h - 1;
+    if (isWide) {
+      const leftW = Math.floor(W * 0.40);
+      const rightW = W - leftW;
+      const listFoc = state.v3Focus === 'list';
+      const detFoc = state.v3Focus === 'detail';
+      buf.drawBox(0, py, leftW, ph, listFoc ? 'thick' : 'rounded', subTabs[state.v3SubTab], { fg: listFoc ? p.accent : p.inkPrimary, bold: listFoc }, { fg: listFoc ? p.borderActive : p.borderQuiet });
+      buf.drawBox(leftW, py, rightW, ph, detFoc ? 'thick' : 'rounded', 'Detail & Resolution', { fg: detFoc ? p.accent : p.inkPrimary, bold: detFoc }, { fg: detFoc ? p.borderActive : p.borderQuiet });
+      renderHygieneListPane(buf, 1, py + 1, leftW - 2, ph - 2, p, listFoc);
+      renderHygieneDetailPane(buf, leftW + 1, py + 1, rightW - 2, ph - 2, p, detFoc);
+    } else {
+      const listH = Math.max(6, Math.floor(ph * 0.45));
+      const detH = ph - listH;
+      const listFoc = state.v3Focus === 'list';
+      const detFoc = state.v3Focus === 'detail';
+      buf.drawBox(0, py, W, listH, listFoc ? 'thick' : 'rounded', subTabs[state.v3SubTab], { fg: listFoc ? p.accent : p.inkPrimary, bold: listFoc }, { fg: listFoc ? p.borderActive : p.borderQuiet });
+      buf.drawBox(0, py + listH, W, detH, detFoc ? 'thick' : 'rounded', 'Detail & Resolution', { fg: detFoc ? p.accent : p.inkPrimary, bold: detFoc }, { fg: detFoc ? p.borderActive : p.borderQuiet });
+      renderHygieneListPane(buf, 1, py + 1, W - 2, listH - 2, p, listFoc);
+      renderHygieneDetailPane(buf, 1, py + listH + 1, W - 2, detH - 2, p, detFoc);
+    }
+  }
+
+  function renderHygieneListPane(buf, x, y, w, h, p, isFocused) {
+    if (state.v3SubTab === 0) {
+      if (state.conflicts.length === 0) {
+        buf.setString(x + 1, y + 1, '● No unresolved Sync Conflicts', { fg: p.synced }, undefined, w - 2);
+        return;
+      }
+      state.conflicts.forEach((c, idx) => {
+        if (idx >= h) return;
+        const sel = idx === state.v3ConflictIdx;
+        const st = sel && isFocused ? { fg: p.accent, reversed: true, bold: true } : { fg: sel ? p.accent : p.inkPrimary, bold: sel };
+        if (sel && isFocused) buf.fillRect(x, y + idx, w, 1, ' ', st, `v3-pick:${idx}`);
+        const line = `${sel ? '▸ ' : '  '}[${c.kind}] ${c.field} · ${c.trackLabel}`;
+        buf.setString(x, y + idx, truncateEnd(line, w), st, `v3-pick:${idx}`, w);
+      });
+    } else if (state.v3SubTab === 1) {
+      if (state.duplicates.length === 0) {
+        buf.setString(x + 1, y + 1, '● No near-duplicates detected', { fg: p.synced }, undefined, w - 2);
+        return;
+      }
+      state.duplicates.forEach((d, idx) => {
+        if (idx >= h) return;
+        const sel = idx === state.v3DupIdx;
+        const st = sel && isFocused ? { fg: p.accent, reversed: true, bold: true } : { fg: sel ? p.accent : p.inkPrimary, bold: sel };
+        if (sel && isFocused) buf.fillRect(x, y + idx, w, 1, ' ', st, `v3-pick:${idx}`);
+        buf.setString(x, y + idx, truncateEnd(`${sel ? '▸ ' : '  '}${d.label} (${d.trackIds.length} Tracks)`, w), st, `v3-pick:${idx}`, w);
+      });
+    } else if (state.v3SubTab === 2) {
+      const { all } = getMissingTieredTracks();
+      if (all.length === 0) {
+        buf.setString(x + 1, y + 1, '● All Tracks have core and extended metadata', { fg: p.synced }, undefined, w - 2);
+        return;
+      }
+      all.forEach((item, idx) => {
+        if (idx >= h) return;
+        const sel = idx === state.v3MissingIdx;
+        const isCore = item.tier === 'Missing Core Tags';
+        const badge = isCore ? '[CORE]' : '[META]';
+        const title = item.track.title.trim() || truncateMiddleFilename(item.track.canonicalFilename, Math.max(12, w - 14));
+        const st = sel && isFocused
+          ? { fg: p.accent, reversed: true, bold: true }
+          : { fg: sel ? p.accent : isCore ? p.error : p.warning, bold: sel };
+        if (sel && isFocused) buf.fillRect(x, y + idx, w, 1, ' ', st, `v3-pick:${idx}`);
+        buf.setString(x, y + idx, truncateEnd(`${sel ? '▸ ' : '  '}${badge} ${title}`, w), st, `v3-pick:${idx}`, w);
+      });
+    } else {
+      renderTrashTable(buf, x, y, w, h, p, isFocused, state.v3TrashIdx, 'v3-pick');
+    }
+  }
+
+  function renderHygieneDetailPane(buf, x, y, w, h, p, isFocused) {
+    if (state.v3SubTab === 0) {
+      const c = state.conflicts[state.v3ConflictIdx];
+      if (!c) {
+        buf.setString(x + 1, y + 1, 'All Sync Conflicts resolved and synced to Catalog.', { fg: p.inkMuted, dim: true }, undefined, w - 2);
+        return;
+      }
+      let cy = y;
+      buf.setString(x + 1, cy++, truncateEnd(`Track: ${c.trackLabel}`, w - 2), { fg: p.inkPrimary, bold: true });
+      buf.setString(x + 1, cy++, truncateEnd(`Field: ${c.field} · Kind: [${c.kind}]`, w - 2), { fg: p.secondary });
+      buf.drawHLine(x, cy++, w, '─', { fg: p.borderQuiet, dim: true });
+      if (cy < y + h - 3) {
+        buf.setString(x + 1, cy++, `WINNING VALUE (Catalog active · ${c.winnerDevice} · ${c.winnerTime})`, { fg: p.synced, bold: true }, undefined, w - 2);
+        buf.setString(x + 3, cy++, truncateEnd(c.winnerValue, w - 4), { fg: p.inkPrimary });
+        cy++;
+      }
+      if (cy < y + h - 2) {
+        buf.setString(x + 1, cy++, `OVERWRITTEN VALUE (${c.overwrittenDevice} · ${c.overwrittenTime})`, { fg: p.warning, bold: true }, undefined, w - 2);
+        buf.setString(x + 3, cy++, truncateEnd(c.overwrittenValue, w - 4), { fg: p.inkPrimary });
+        cy++;
+      }
+      if (cy < y + h) {
+        buf.setString(x + 1, cy, '[a] Accept Winner', { fg: p.synced, bold: true, reversed: isFocused }, 'conflict-accept');
+        buf.setString(x + 20, cy, '[r] Revert to Overwritten Value', { fg: p.warning, bold: true }, 'conflict-revert', Math.max(0, w - 21));
+      }
+    } else if (state.v3SubTab === 1) {
+      const d = state.duplicates[state.v3DupIdx];
+      if (!d) {
+        buf.setString(x + 1, y + 1, 'No near-duplicate cluster selected.', { fg: p.inkMuted, dim: true }, undefined, w - 2);
+        return;
+      }
+      let cy = y;
+      buf.setString(x + 1, cy++, truncateEnd(d.label, w - 2), { fg: p.inkPrimary, bold: true });
+      buf.setString(x + 1, cy++, truncateEnd(`Match: ${d.reason}`, w - 2), { fg: p.inkMuted, dim: true });
+      buf.drawHLine(x, cy++, w, '─', { fg: p.borderQuiet, dim: true });
+      d.trackIds.forEach((tid, idx) => {
+        const t = state.tracks.find((tr) => tr.id === tid);
+        if (!t || cy >= y + h - 2) return;
+        const keep = idx === d.keepIdx;
+        const tag = keep ? '[KEEP] ' : '[DROP] ';
+        const line = `${tag}${t.codec} ${t.rate} · ${t.sizeMb.toFixed(1)} MB · ${t.playlists.length} Playlists · ${t.duration}`;
+        buf.setString(x + 1, cy++, truncateEnd(line, w - 2), { fg: keep ? p.synced : p.warning, bold: keep }, `dup-keep:${idx}`);
+        if (cy < y + h - 2) {
+          buf.setString(x + 8, cy++, truncateMiddleFilename(t.canonicalFilename, w - 10), { fg: p.inkMuted, dim: true }, `dup-keep:${idx}`);
+        }
+      });
+      if (cy < y + h) {
+        buf.setString(x + 1, y + h - 1, '[c] Consolidate & Keep Selected', { fg: p.accent, bold: true }, 'dup-consolidate', Math.min(34, w - 2));
+        if (w > 54) {
+          buf.setString(x + 36, y + h - 1, '[n] Not a Duplicate', { fg: p.secondary, bold: true }, 'dup-ignore', w - 37);
+        }
+      }
+    } else if (state.v3SubTab === 2) {
+      const { all } = getMissingTieredTracks();
+      const item = all[state.v3MissingIdx];
+      if (!item) {
+        buf.setString(x + 1, y + 1, 'All Tracks have complete tags.', { fg: p.synced }, undefined, w - 2);
+        return;
+      }
+      const t = item.track;
+      let cy = y;
+      buf.setString(x + 1, cy++, `Tier: ${item.tier}`, { fg: item.tier === 'Missing Core Tags' ? p.error : p.warning, bold: true }, undefined, w - 2);
+      buf.setString(x + 1, cy++, `Missing fields: ${item.missingFields.join(', ')}`, { fg: p.inkPrimary }, undefined, w - 2);
+      buf.setString(x + 1, cy++, `File: ${truncateMiddleFilename(t.canonicalFilename, w - 8)}`, { fg: p.inkMuted, dim: true }, undefined, w - 2);
+      cy++;
+      if (cy < y + h) {
+        buf.setString(x + 1, cy, '[Enter] Jump to View 1 Track Editor (opens first missing field)', { fg: p.accent, bold: true, reversed: true }, 'jump-missing-edit', w - 2);
+      }
+    } else {
+      renderTrashDetail(buf, x, y, w, h, p, state.v3TrashIdx);
+    }
+  }
+
+  function renderTrashTable(buf, x, y, w, h, p, isFocused, selIdx, actionPrefix) {
+    if (state.trash.length === 0) {
+      buf.setString(x + 1, y + 1, '○ .lomus/trash/ is empty (deleted Tracks remain recoverable for 30 days).', { fg: p.inkMuted, dim: true }, undefined, w - 2);
+      return;
+    }
+    state.trash.forEach((tr, idx) => {
+      if (idx >= h) return;
+      const sel = idx === selIdx;
+      const st = sel && isFocused ? { fg: p.accent, reversed: true, bold: true } : { fg: sel ? p.accent : p.inkPrimary, bold: sel };
+      if (sel && isFocused) buf.fillRect(x, y + idx, w, 1, ' ', st, `${actionPrefix}:${idx}`);
+      const meta = `${tr.daysLeft}d · ${tr.sizeMb.toFixed(1)} MB`;
+      const fname = truncateMiddleFilename(tr.canonicalFilename, Math.max(10, w - meta.length - 4));
+      buf.setString(x, y + idx, `${sel ? '▸ ' : '  '}${fname}`, st, `${actionPrefix}:${idx}`);
+      buf.setString(x + w - meta.length, y + idx, meta, sel && isFocused ? st : { fg: p.inkMuted, dim: true }, `${actionPrefix}:${idx}`);
+    });
+  }
+
+  function renderTrashDetail(buf, x, y, w, h, p, selIdx) {
+    const tr = state.trash[selIdx];
+    if (!tr) {
+      buf.setString(x + 1, y + 1, '○ .lomus/trash/ is empty.', { fg: p.inkMuted, dim: true }, undefined, w - 2);
+      return;
+    }
+    let cy = y;
+    buf.setString(x + 1, cy++, truncateMiddleFilename(tr.canonicalFilename, w - 2), { fg: p.inkPrimary, bold: true });
+    buf.setString(x + 1, cy++, `Original Playlists: ${tr.originalPlaylists.join(', ')}`, { fg: p.secondary }, undefined, w - 2);
+    buf.setString(x + 1, cy++, `Tombstoned: ${tr.deletedAt} · Expires in ${tr.daysLeft} days · ${tr.codec} ${tr.rate} (${tr.sizeMb.toFixed(1)} MB)`, { fg: p.inkMuted }, undefined, w - 2);
+    cy++;
+    if (cy < y + h) {
+      buf.setString(x + 1, cy, '[r] Restore to Playlist(s)', { fg: p.synced, bold: true }, 'trash-restore');
+      buf.setString(x + 28, cy, '[D] Purge Now', { fg: p.error, bold: true }, 'trash-purge');
+    }
+  }
+
+  function renderVariantA_View4(buf, y, h, W, p, isWide, isNarrow) {
+    if (isWide) {
+      const leftW = Math.floor(W * 0.48);
+      const rightW = W - leftW;
+      const devFoc = state.v4Focus === 'devices';
+      const trsFoc = state.v4Focus === 'trash';
+      buf.drawBox(0, y, leftW, h, devFoc ? 'thick' : 'rounded', 'Paired Devices & Seed Reconciliation', { fg: devFoc ? p.accent : p.inkPrimary, bold: devFoc }, { fg: devFoc ? p.borderActive : p.borderQuiet });
+      buf.drawBox(leftW, y, rightW, h, trsFoc ? 'thick' : 'rounded', `.lomus/trash/ Recovery (${state.trash.length})`, { fg: trsFoc ? p.accent : p.inkPrimary, bold: trsFoc }, { fg: trsFoc ? p.borderActive : p.borderQuiet });
+      renderDevicesAdminPane(buf, 1, y + 1, leftW - 2, h - 2, p, devFoc);
+      renderTrashAdminPane(buf, leftW + 1, y + 1, rightW - 2, h - 2, p, trsFoc);
+    } else if (isNarrow) {
+      const subTabs = [`Devices (${state.devices.length})`, `Trash (${state.trash.length})`];
+      let sx = 1;
+      subTabs.forEach((lbl, idx) => {
+        const on = state.v4SubTab === idx;
+        buf.setString(sx, y, on ? `[${lbl}]` : ` ${lbl} `, on ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkMuted }, `v4-tab:${idx}`);
+        sx += lbl.length + 3;
+      });
+      const py = y + 1;
+      const ph = h - 1;
+      buf.drawBox(0, py, W, ph, 'thick', subTabs[state.v4SubTab], { fg: p.accent, bold: true }, { fg: p.borderActive });
+      if (state.v4SubTab === 0) renderDevicesAdminPane(buf, 1, py + 1, W - 2, ph - 2, p, true);
+      else renderTrashAdminPane(buf, 1, py + 1, W - 2, ph - 2, p, true);
+    } else {
+      const topH = Math.max(9, Math.floor(h * 0.52));
+      const botH = h - topH;
+      const devFoc = state.v4Focus === 'devices';
+      const trsFoc = state.v4Focus === 'trash';
+      buf.drawBox(0, y, W, topH, devFoc ? 'thick' : 'rounded', 'Paired Devices & Seed Reconciliation', { fg: devFoc ? p.accent : p.inkPrimary, bold: devFoc }, { fg: devFoc ? p.borderActive : p.borderQuiet });
+      buf.drawBox(0, y + topH, W, botH, trsFoc ? 'thick' : 'rounded', `.lomus/trash/ Recovery (${state.trash.length})`, { fg: trsFoc ? p.accent : p.inkPrimary, bold: trsFoc }, { fg: trsFoc ? p.borderActive : p.borderQuiet });
+      renderDevicesAdminPane(buf, 1, y + 1, W - 2, topH - 2, p, devFoc);
+      renderTrashAdminPane(buf, 1, y + topH + 1, W - 2, botH - 2, p, trsFoc);
+    }
+  }
+
+  function renderDevicesAdminPane(buf, x, y, w, h, p, isFocused) {
+    let cy = y;
+    state.devices.forEach((d, idx) => {
+      if (cy >= y + h - 3) return;
+      const sel = idx === state.v4DeviceIdx;
+      const st = sel && isFocused ? { fg: p.accent, reversed: true, bold: true } : { fg: sel ? p.accent : p.inkPrimary, bold: sel };
+      if (sel && isFocused) buf.fillRect(x, cy, w, 1, ' ', st, `v4-dev:${idx}`);
+      const badge = d.isSelf ? '(this device)' : `last: ${d.lastSyncAt}`;
+      buf.setString(x, cy, truncateEnd(`${sel ? '▸ ' : '  '}${d.name} · ${d.platform} · ${badge}`, w), st, `v4-dev:${idx}`, w);
+      cy++;
+      if (cy < y + h - 2) {
+        buf.setString(x + 4, cy, truncateEnd(`TLS: ${d.fingerprint} · Mode: ${d.syncMode} · seq ${d.seq}`, w - 4), { fg: p.inkMuted, dim: true }, `v4-dev:${idx}`, w - 4);
+        cy++;
+      }
+    });
+    const actY = y + h - 2;
+    if (actY > y) {
+      buf.drawHLine(x, actY, w, '─', { fg: p.borderQuiet, dim: true });
+      buf.setString(x, actY + 1, '[p] Pair New Device', { fg: p.secondary, bold: true }, 'pair-device');
+      if (w > 38) buf.setString(x + 21, actY + 1, '[x] Revoke', { fg: p.error, bold: true }, 'revoke-device');
+      if (w > 52) buf.setString(x + 33, actY + 1, '[R] Seed Reconcile', { fg: p.accent, bold: true }, 'seed-reconcile');
+    }
+  }
+
+  function renderTrashAdminPane(buf, x, y, w, h, p, isFocused) {
+    const listH = Math.max(2, h - 5);
+    renderTrashTable(buf, x, y, w, listH, p, isFocused, state.v4TrashIdx, 'v4-trash');
+    if (h >= 6 && state.trash[state.v4TrashIdx]) {
+      const dy = y + listH;
+      buf.drawHLine(x, dy, w, '─', { fg: p.borderQuiet, dim: true });
+      renderTrashDetail(buf, x, dy + 1, w, h - listH - 1, p, state.v4TrashIdx);
+    }
+  }
+
+  // =========================================================================
+  // 9. VARIANT B — Exploratory Topology 1 (Borderless Editorial Index Rail)
+  // =========================================================================
+  function renderVariantB(buf, p) {
+    const W = buf.cols;
+    const H = buf.rows;
+    const isWide = W >= 120;
+    const isMed = W >= 80 && W < 120;
+    const isNarrow = W < 80;
+    const notice = getGlobalNotice();
+    const noticeRows = notice ? 1 : 0;
+    const hygN = getHygieneCount();
+    const fleet = getFleetHealth();
+
+    let mainX = 0;
+    let mainY = 0;
+    let mainW = W;
+    let mainH = H - 1 - noticeRows;
+
+    if (isWide) {
+      // Compact Left Vertical View Rail (18ch wide) separated by single hairline │
+      const railW = 18;
+      buf.drawVLine(railW, 0, mainH, '│', { fg: p.borderQuiet });
+      buf.setString(1, 0, 'LOMUS // TUI', { fg: p.accent, bold: true }, 'view:1');
+      buf.drawHLine(0, 1, railW, '─', { fg: p.borderQuiet, dim: true });
+
+      const railNav = [
+        { v: 1, lbl: '1 Library' },
+        { v: 2, lbl: '2 Sync & LAN' },
+        { v: 3, lbl: `3 Hygiene(${hygN})` },
+        { v: 4, lbl: '4 Devices' },
+      ];
+      railNav.forEach((item, idx) => {
+        const ry = 3 + idx * 2;
+        const on = state.view === item.v;
+        if (on) {
+          buf.fillRect(0, ry, railW, 1, ' ', { fg: p.accent, reversed: true, bold: true }, `view:${item.v}`);
+          buf.setString(1, ry, `▸ ${item.lbl}`, { fg: p.accent, reversed: true, bold: true }, `view:${item.v}`, railW - 1);
+        } else {
+          buf.setString(1, ry, `  ${item.lbl}`, { fg: p.inkPrimary }, `view:${item.v}`, railW - 1);
+        }
+      });
+
+      // Telemetry block at bottom of left rail
+      const ty = mainH - 6;
+      if (ty > 11) {
+        buf.drawHLine(0, ty, railW, '─', { fg: p.borderQuiet, dim: true });
+        const fColor = fleet.kind === 'error' ? p.error : fleet.kind === 'warning' ? p.warning : fleet.kind === 'secondary' ? p.secondary : p.synced;
+        buf.setString(1, ty + 1, `${fleet.glyph} ${truncateEnd(fleet.label, railW - 4)}`, { fg: fColor, bold: true }, 'view:2');
+        buf.setString(1, ty + 2, `Catalog seq ${state.catalogSeq}`, { fg: p.inkMuted });
+        buf.setString(1, ty + 3, state.lanServeActive ? `LAN ● :${state.lanPort}` : 'LAN ○ idle', { fg: state.lanServeActive ? p.secondary : p.inkMuted }, 'toggle-lan');
+        buf.setString(1, ty + 4, `[Ctrl+P] Palette`, { fg: p.secondary, bold: true }, 'open-palette');
+      }
+
+      mainX = railW + 1;
+      mainW = W - railW - 1;
+    } else {
+      // Compact 1-row borderless top bar for Medium / Narrow
+      const navs = isNarrow
+        ? [{ v: 1, l: '1:Lib' }, { v: 2, l: '2:Sync' }, { v: 3, l: `3:Hyg(${hygN})` }, { v: 4, l: '4:Dev' }]
+        : [{ v: 1, l: '1 Library' }, { v: 2, l: '2 Sync' }, { v: 3, l: `3 Hygiene(${hygN})` }, { v: 4, l: '4 Devices' }];
+      let tx = 1;
+      navs.forEach((n) => {
+        const on = state.view === n.v;
+        buf.setString(tx, 0, on ? `[${n.l}]` : n.l, on ? { fg: p.accent, bold: true } : { fg: p.inkMuted }, `view:${n.v}`);
+        tx += n.l.length + (on ? 3 : 2);
+      });
+      const rTxt = `${fleet.glyph} seq ${state.catalogSeq}`;
+      buf.setString(Math.max(tx + 1, W - rTxt.length - 1), 0, rTxt, { fg: fleet.kind === 'synced' ? p.synced : p.warning }, 'view:2');
+      buf.drawHLine(0, 1, W, '─', { fg: p.borderQuiet, dim: true });
+      mainY = 2;
+      mainH = H - 3 - noticeRows;
+    }
+
+    // Active View inside mainX, mainY, mainW, mainH (completely borderless!)
+    if (state.view === 1) {
+      renderVariantB_View1(buf, mainX, mainY, mainW, mainH, p, isWide, isNarrow);
+    } else if (state.view === 2) {
+      renderVariantB_View2(buf, mainX, mainY, mainW, mainH, p, isNarrow);
+    } else if (state.view === 3) {
+      renderVariantB_View3(buf, mainX, mainY, mainW, mainH, p, isNarrow);
+    } else {
+      renderVariantB_View4(buf, mainX, mainY, mainW, mainH, p, isNarrow);
+    }
+
+    if (notice) {
+      const ny = H - 2;
+      const nfg = notice.kind === 'error' ? p.error : notice.kind === 'warning' ? p.warning : p.secondary;
+      buf.setString(1, ny, truncateEnd(notice.text, W - 2), { fg: nfg, bold: true }, 'view:2', W - 2);
+    }
+
+    // Footer (borderless hairline + mode pill)
+    const fy = H - 1;
+    const modeTag = state.inputMode === 'Filter' ? 'FILTER' : state.inputMode === 'EditField' ? 'EDIT' : state.inputMode === 'ModalOverlay' ? 'MODAL' : 'NORMAL';
+    buf.setString(0, fy, ` ${modeTag} `, { fg: p.accent, reversed: true, bold: true });
+    const rightTxt = isNarrow ? 'Ctrl+P · ? Help' : 'Ctrl+P Palette · s Sync · ? Help';
+    const rx = Math.max(modeTag.length + 4, W - rightTxt.length - 1);
+    const hints = getContextFooterHints(state.view, state.inputMode, isNarrow);
+    buf.setString(modeTag.length + 3, fy, truncateEnd(hints, rx - modeTag.length - 4), { fg: p.inkMuted, dim: true });
+    buf.setString(rx, fy, rightTxt, { fg: p.secondary, bold: true }, 'open-help');
+  }
+
+  function renderVariantB_View1(buf, x, y, w, h, p, isWide, isNarrow) {
+    // Borderless Header: Playlist Filter Strip + / Search on same upper band!
+    let px = x + 1;
+    buf.setString(px, y, 'PLAYLIST:', { fg: p.inkMuted, dim: true });
+    px += 10;
+    state.playlists.forEach((pl, idx) => {
+      if (px >= x + w - 12) return;
+      const on = idx === state.selectedPlaylistIdx;
+      const lbl = pl.virtual ? `◆ All(${getPlaylistCount(pl.id)})` : `${truncateEnd(pl.name, 14)}(${getPlaylistCount(pl.id)})`;
+      buf.setString(px, y, lbl, on ? { fg: p.accent, bold: true, underline: true } : { fg: p.inkMuted }, `select-pl:${idx}`);
+      px += displayWidth(lbl) + 2;
+    });
+
+    // Row y+1: Filter & Batch Status line
+    const isFiltering = state.inputMode === 'Filter';
+    const qText = isFiltering ? state.filterDraft : state.filterQuery;
+    const fLabel = isFiltering ? `/ ${qText}█` : qText ? `/ ${qText}` : '/ Filter Tracks…';
+    buf.setString(x + 1, y + 1, truncateEnd(fLabel, Math.floor(w * 0.55)), { fg: isFiltering ? p.accent : p.inkMuted, bold: isFiltering }, 'start-filter');
+    const checkedN = state.checkedTrackIds.size;
+    if (checkedN > 0) {
+      const bText = `[✓] ${checkedN} checked · [b] batch · [d] trash`;
+      buf.setString(x + Math.max(24, w - bText.length - 1), y + 1, bText, { fg: p.accent, bold: true }, 'open-batch');
+    } else {
+      const toggleTxt = state.variantBDrawerOpen ? '[Enter/e] Close Drawer' : '[Enter/e] Open Drawer';
+      if (w > 54) buf.setString(x + w - toggleTxt.length - 1, y + 1, toggleTxt, { fg: p.secondary }, 'toggle-b-drawer');
+    }
+
+    // Hairline divider + Column headers
+    buf.drawHLine(x, y + 2, w, '─', { fg: p.borderQuiet, dim: true });
+    const showDrawer = state.variantBDrawerOpen || checkedN >= 2 || state.v1Focus === 'inspector';
+    const drawerH = showDrawer ? Math.min(12, Math.max(8, Math.floor(h * 0.38))) : 0;
+    const tableH = Math.max(4, h - 4 - drawerH);
+
+    // Wide borderless Track table (~78% of screen width on Wide!)
+    const tracks = getVisibleTracks();
+    const hdr = isNarrow
+      ? '    Track                         Fmt   Dur'
+      : '    Title & Artist                     Album                Playlists          Fmt     Rating  Dur';
+    buf.setString(x + 1, y + 3, truncateEnd(hdr, w - 2), { fg: p.inkMuted, dim: true, bold: true });
+
+    if (tracks.length === 0) {
+      state.trackScroll = 0;
+      buf.setString(x + 2, y + 5, qText ? `No Tracks match "${qText}" — Esc to clear` : 'No Tracks indexed.', { fg: p.inkMuted, dim: true });
+    } else {
+      let selIdx = tracks.findIndex((t) => t.id === state.selectedTrackId);
+      if (selIdx < 0) { selIdx = 0; state.selectedTrackId = tracks[0].id; }
+      if (selIdx < state.trackScroll) state.trackScroll = selIdx;
+      if (selIdx >= state.trackScroll + tableH) state.trackScroll = selIdx - tableH + 1;
+      state.trackScroll = Math.max(0, state.trackScroll);
+
+      for (let r = 0; r < tableH; r++) {
+        const ti = state.trackScroll + r;
+        if (ti >= tracks.length) break;
+        const t = tracks[ti];
+        const ry = y + 4 + r;
+        const isCursor = t.id === state.selectedTrackId;
+        const isChecked = state.checkedTrackIds.has(t.id);
+        const action = `select-trk:${t.id}`;
+        const st = isCursor ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkPrimary };
+        if (isCursor) buf.fillRect(x, ry, w, 1, ' ', st, action);
+
+        const prefix = `${isChecked ? '[✓]' : '[ ]'}${isCursor ? '▸' : ' '}`;
+        buf.setString(x + 1, ry, prefix, isCursor ? st : { fg: isChecked ? p.accent : p.inkMuted }, action);
+
+        if (isNarrow) {
+          const titleW = Math.max(12, w - 19);
+          const lbl = t.title.trim() ? `${t.title} — ${t.artist}` : truncateMiddleFilename(t.canonicalFilename, titleW);
+          buf.setString(x + 5, ry, truncateEnd(lbl, titleW), st, action);
+          buf.setString(x + w - 12, ry, `${padRight(t.codec, 4)} ${t.duration}`, isCursor ? st : { fg: p.inkMuted }, action);
+        } else {
+          const titleW = Math.max(18, Math.floor((w - 6) * 0.34));
+          const albW = Math.max(12, Math.floor((w - 6) * 0.18));
+          const plW = Math.max(12, Math.floor((w - 6) * 0.20));
+          const titleTxt = t.title.trim()
+            ? truncateEnd(`${t.title} — ${t.artist}`, titleW)
+            : truncateMiddleFilename(t.canonicalFilename, titleW);
+          const albTxt = truncateEnd(t.album || '—', albW);
+          const plTxt = truncateEnd(t.playlists.map((pid) => {
+            const found = state.playlists.find((pl) => pl.id === pid);
+            return found ? `[${found.name}]` : '';
+          }).join(' '), plW);
+          const rightTxt = `${padRight(t.codec + ' ' + t.rate, 10)} ${'★'.repeat(t.rating)}${'☆'.repeat(5 - t.rating)} ${t.duration}`;
+          buf.setString(x + 5, ry, padRight(titleTxt, titleW), isCursor ? st : t.title.trim() ? { fg: p.inkPrimary } : { fg: p.warning }, action);
+          buf.setString(x + 6 + titleW, ry, padRight(albTxt, albW), isCursor ? st : { fg: p.inkMuted }, action);
+          buf.setString(x + 7 + titleW + albW, ry, padRight(plTxt, plW), isCursor ? st : { fg: p.secondary }, action);
+          buf.setString(x + w - displayWidth(rightTxt) - 1, ry, rightTxt, isCursor ? st : { fg: p.inkMuted }, action);
+        }
+      }
+    }
+
+    // Bottom Drawer Inspector / Batch Editor (borderless, heavy horizontal rule ━━━)
+    if (showDrawer) {
+      const dy = y + 4 + tableH;
+      buf.drawHLine(x, dy, w, '━', { fg: p.accent, bold: true });
+      const dTitle = checkedN >= 2
+        ? ` BATCH DRAWER (${checkedN} TRACKS) `
+        : ` INSPECTOR DRAWER · ${truncateEnd(getSelectedTrack()?.title || getSelectedTrack()?.canonicalFilename || '', 40)} `;
+      buf.setString(x + 2, dy, dTitle, { fg: p.accent, bold: true }, 'toggle-b-drawer');
+      if (checkedN >= 2) {
+        renderBatchEditorContent(buf, x + 2, dy + 1, w - 4, drawerH - 1, p, true);
+      } else {
+        renderSingleInspectorContent(buf, x + 2, dy + 1, w - 4, drawerH - 1, getSelectedTrack(), p, state.v1Focus === 'inspector' || state.variantBDrawerOpen);
+      }
+    }
+  }
+
+  function renderVariantB_View2(buf, x, y, w, h, p, isNarrow) {
+    const fleet = getFleetHealth();
+    buf.setString(x + 1, y, `FLEET SYNC LEDGER · ${fleet.glyph} ${fleet.label} · Catalog seq ${state.catalogSeq}`, { fg: fleet.kind === 'synced' ? p.synced : p.warning, bold: true });
+    buf.drawHLine(x, y + 1, w, '─', { fg: p.borderQuiet, dim: true });
+
+    // Device Matrix Table (borderless)
+    const hdr = isNarrow ? '  Device          Seq   Mode        LAN' : '  Device            Platform               Seq      Blobs      Mode         LAN Reachability';
+    buf.setString(x + 1, y + 2, truncateEnd(hdr, w - 2), { fg: p.inkMuted, dim: true, bold: true });
+    state.devices.forEach((d, idx) => {
+      const ry = y + 3 + idx;
+      const sel = idx === state.selectedDeviceIdx;
+      const lag = state.catalogSeq - d.seq;
+      const st = sel ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkPrimary };
+      if (sel) buf.fillRect(x, ry, w, 1, ' ', st, `select-dev:${idx}`);
+      if (isNarrow) {
+        const line = `${sel ? '▸' : ' '} ${padRight(d.name, 14)} ${lag === 0 ? 'sync' : '+' + lag + '  '} ${padRight(d.syncMode, 11)} ${d.lanOnline ? '● LAN' : '○ R2'}`;
+        buf.setString(x + 1, ry, truncateEnd(line, w - 2), st, `select-dev:${idx}`);
+      } else {
+        const line = `${sel ? '▸' : ' '} ${padRight(d.name + (d.isSelf ? '*' : ''), 17)} ${padRight(d.platform, 22)} ${padRight(lag === 0 ? '● in sync' : '▲ lag +' + lag, 10)} ${padRight(d.pendingBlobs + ' (' + d.pendingMb.toFixed(1) + 'M)', 11)} ${padRight(d.syncMode, 12)} ${d.lanOnline ? '● ' : '○ '}${d.lanState}`;
+        buf.setString(x + 1, ry, truncateEnd(line, w - 2), st, `select-dev:${idx}`);
+      }
+    });
+
+    const cy = y + 7;
+    buf.drawHLine(x, cy, w, '─', { fg: p.borderQuiet, dim: true });
+    const curDev = state.devices[state.selectedDeviceIdx];
+    buf.setString(x + 1, cy + 1, `[s] Sync Now`, { fg: p.accent, bold: true }, 'trigger-sync');
+    buf.setString(x + 16, cy + 1, `[m] Mode: ${curDev.syncMode}`, { fg: p.secondary, bold: true }, 'cycle-sync-mode');
+    buf.setString(x + 38, cy + 1, state.lanServeActive ? `[L] LAN ● :${state.lanPort}` : `[L] Serve on LAN`, { fg: state.lanServeActive ? p.synced : p.inkPrimary, bold: state.lanServeActive }, 'toggle-lan');
+    if (state.syncState.active) {
+      buf.drawProgressBar(x + 1, cy + 2, Math.min(36, w - 18), state.syncState.pct, { fg: p.accent }, { fg: p.borderQuiet });
+      buf.setString(x + Math.min(36, w - 18) + 2, cy + 2, `${state.syncState.phase} ${state.syncState.pct}%`, { fg: p.accent });
+    }
+
+    const botY = cy + 4;
+    buf.drawHLine(x, botY, w, '─', { fg: p.borderQuiet, dim: true });
+    if (isNarrow) {
+      renderPendingOps(buf, x + 1, botY + 1, w - 2, h - (botY - y) - 1, p);
+    } else {
+      const splitX = x + Math.floor(w * 0.45);
+      buf.drawVLine(splitX, botY + 1, h - (botY - y) - 1, '│', { fg: p.borderQuiet, dim: true });
+      buf.setString(x + 1, botY + 1, 'HYGIENE JUMP LINKS', { fg: p.secondary, bold: true });
+      const { core, incomplete } = getMissingTieredTracks();
+      [
+        { lbl: `▸ Sync Conflicts (${state.conflicts.length})`, tab: 0 },
+        { lbl: `▸ Duplicates (${state.duplicates.length})`, tab: 1 },
+        { lbl: `▸ Missing Core Tags (${core.length})`, tab: 2 },
+        { lbl: `▸ Incomplete Metadata (${incomplete.length})`, tab: 2 },
+      ].forEach((j, idx) => {
+        if (botY + 2 + idx < y + h) buf.setString(x + 1, botY + 2 + idx, j.lbl, { fg: p.inkPrimary }, `jump-hygiene:${j.tab}`);
+      });
+      buf.setString(splitX + 2, botY + 1, `PENDING_FS_OPS (${state.pendingFsOps.length})`, { fg: p.warning, bold: true });
+      renderPendingOps(buf, splitX + 2, botY + 2, x + w - splitX - 3, h - (botY - y) - 2, p);
+    }
+  }
+
+  function renderVariantB_View3(buf, x, y, w, h, p, isNarrow) {
+    const { all: missingAll } = getMissingTieredTracks();
+    const tabs = [`1.Conflicts(${state.conflicts.length})`, `2.Duplicates(${state.duplicates.length})`, `3.Missing(${missingAll.length})`, `4.Trash(${state.trash.length})`];
+    let sx = x + 1;
+    tabs.forEach((lbl, idx) => {
+      const on = state.v3SubTab === idx;
+      buf.setString(sx, y, lbl, on ? { fg: p.accent, bold: true, underline: true } : { fg: p.inkMuted }, `v3-tab:${idx}`);
+      sx += lbl.length + 2;
+    });
+    buf.drawHLine(x, y + 1, w, '─', { fg: p.borderQuiet, dim: true });
+
+    // Top-bottom split separated by heavy horizontal rule ━━━
+    const topH = Math.max(5, Math.floor((h - 3) * 0.44));
+    renderHygieneListPane(buf, x + 1, y + 2, w - 2, topH, p, state.v3Focus === 'list');
+    const divY = y + 2 + topH;
+    buf.drawHLine(x, divY, w, '━', { fg: p.accent });
+    buf.setString(x + 2, divY, ' DIFF & RESOLUTION ', { fg: p.accent, bold: true });
+    renderHygieneDetailPane(buf, x + 1, divY + 1, w - 2, Math.max(3, y + h - divY - 1), p, state.v3Focus === 'detail');
+  }
+
+  function renderVariantB_View4(buf, x, y, w, h, p, isNarrow) {
+    buf.setString(x + 1, y, 'PAIRED DEVICES & SEED RECONCILIATION', { fg: p.secondary, bold: true });
+    buf.drawHLine(x, y + 1, w, '─', { fg: p.borderQuiet, dim: true });
+    const topH = Math.max(7, Math.floor((h - 3) * 0.50));
+    renderDevicesAdminPane(buf, x + 1, y + 2, w - 2, topH, p, state.v4Focus === 'devices');
+    const divY = y + 2 + topH;
+    buf.drawHLine(x, divY, w, '━', { fg: p.accent });
+    buf.setString(x + 2, divY, ` .LOMUS/TRASH/ RECOVERY (${state.trash.length}) `, { fg: p.accent, bold: true });
+    renderTrashAdminPane(buf, x + 1, divY + 1, w - 2, Math.max(3, y + h - divY - 1), p, state.v4Focus === 'trash');
+  }
+
+  // =========================================================================
+  // 10. VARIANT C — Exploratory Topology 2 (Cockpit Fleet Dock + Filter Pills)
+  // =========================================================================
+  function renderVariantC(buf, p) {
+    const W = buf.cols;
+    const H = buf.rows;
+    const isWide = W >= 120;
+    const isNarrow = W < 80;
+    const notice = getGlobalNotice();
+    const noticeRows = notice ? 1 : 0;
+    const hygN = getHygieneCount();
+
+    // Row 0: Architectural Header
+    const title = isNarrow ? 'LOMUS' : 'LOMUS // WORKBENCH';
+    buf.setString(1, 0, title, { fg: p.accent, bold: true }, 'view:1');
+    let tx = title.length + 3;
+    const tabs = isNarrow
+      ? [{ v: 1, l: '1:Lib' }, { v: 2, l: '2:Sync' }, { v: 3, l: `3:Hyg(${hygN})` }, { v: 4, l: '4:Dev' }]
+      : [{ v: 1, l: '[1] Library' }, { v: 2, l: '[2] Sync Log' }, { v: 3, l: `[3] Hygiene(${hygN})` }, { v: 4, l: '[4] Devices & Trash' }];
+    tabs.forEach((t) => {
+      const on = state.view === t.v;
+      buf.setString(tx, 0, t.l, on ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkMuted }, `view:${t.v}`);
+      tx += t.l.length + 2;
+    });
+    buf.setString(W - (isNarrow ? 7 : 10), 0, `seq ${state.catalogSeq}`, { fg: p.secondary, bold: true });
+
+    let mainW = W;
+    let mainY = 1;
+    let mainH = H - 2 - noticeRows;
+
+    if (isWide) {
+      // Persistent Right-Side Fleet & Sync Dock (28ch) across EVERY view!
+      const dockW = 28;
+      mainW = W - dockW;
+      renderVariantC_FleetDock(buf, mainW, 1, dockW, mainH, p);
+    } else {
+      // Compact 2-row Top Fleet Dock Strip on Medium / Narrow
+      renderVariantC_CompactDock(buf, 0, 1, W, p, isNarrow);
+      mainY = 3;
+      mainH = H - 4 - noticeRows;
+    }
+
+    if (state.view === 1) {
+      renderVariantC_View1(buf, 0, mainY, mainW, mainH, p, isNarrow);
+    } else if (state.view === 2) {
+      renderVariantC_View2(buf, 0, mainY, mainW, mainH, p, isNarrow);
+    } else if (state.view === 3) {
+      renderVariantC_View3(buf, 0, mainY, mainW, mainH, p, isNarrow);
+    } else {
+      renderVariantC_View4(buf, 0, mainY, mainW, mainH, p, isNarrow);
+    }
+
+    if (notice) {
+      const ny = H - 2;
+      const nfg = notice.kind === 'error' ? p.error : notice.kind === 'warning' ? p.warning : p.secondary;
+      buf.setString(1, ny, truncateEnd(notice.text, W - 2), { fg: nfg, bold: true }, 'view:2', W - 2);
+    }
+
+    const fy = H - 1;
+    const modeTag = `[${state.inputMode === 'Filter' ? 'FILTER' : state.inputMode === 'EditField' ? 'EDIT' : state.inputMode === 'ModalOverlay' ? 'MODAL' : 'NORMAL'}]`;
+    buf.setString(0, fy, modeTag, { fg: p.accent, reversed: true, bold: true });
+    const hints = getContextFooterHints(state.view, state.inputMode, isNarrow);
+    const helpTxt = '? Help';
+    buf.setString(modeTag.length + 1, fy, truncateEnd(hints, W - modeTag.length - helpTxt.length - 3), { fg: p.inkMuted });
+    buf.setString(W - helpTxt.length, fy, helpTxt, { fg: p.accent, bold: true }, 'open-help');
+  }
+
+  function renderVariantC_FleetDock(buf, x, y, w, h, p) {
+    const fleet = getFleetHealth();
+    buf.drawBox(x, y, w, h, 'plain', 'Fleet & Sync Dock', { fg: p.secondary, bold: true }, { fg: p.borderQuiet });
+    let cy = y + 1;
+    const fCol = fleet.kind === 'error' ? p.error : fleet.kind === 'warning' ? p.warning : p.synced;
+    buf.setString(x + 2, cy++, truncateEnd(`${fleet.glyph} ${fleet.label}`, w - 4), { fg: fCol, bold: true }, 'view:2');
+    buf.drawHLine(x + 1, cy++, w - 2, '─', { fg: p.borderQuiet, dim: true });
+
+    state.devices.forEach((d, idx) => {
+      if (cy >= y + h - 8) return;
+      const lag = state.catalogSeq - d.seq;
+      const st = lag === 0 ? '●' : '▲';
+      buf.setString(x + 2, cy++, truncateEnd(`${st} ${d.name}${d.isSelf ? '*' : ''}`, w - 4), { fg: lag === 0 ? p.synced : p.warning, bold: idx === state.selectedDeviceIdx }, `select-dev:${idx}`);
+      buf.setString(x + 4, cy++, truncateEnd(`${d.syncMode} · ${lag === 0 ? 'seq ' + d.seq : 'lag +' + lag}`, w - 6), { fg: p.inkMuted, dim: true }, `select-dev:${idx}`);
+      buf.setString(x + 4, cy++, truncateEnd(`${d.lanOnline ? '● LAN' : '○ R2'} · ${d.pendingBlobs} blobs`, w - 6), { fg: d.lanOnline ? p.secondary : p.inkMuted, dim: !d.lanOnline }, `select-dev:${idx}`);
+      cy++;
+    });
+
+    const actY = y + h - 6;
+    if (actY > cy - 1) {
+      buf.drawHLine(x + 1, actY, w - 2, '─', { fg: p.borderQuiet, dim: true });
+      buf.setString(x + 2, actY + 1, state.syncState.active ? `◐ ${state.syncState.phase} ${state.syncState.pct}%` : '[s] Sync Now', { fg: p.accent, bold: true }, 'trigger-sync', w - 4);
+      if (state.syncState.active) {
+        buf.drawProgressBar(x + 2, actY + 2, w - 4, state.syncState.pct, { fg: p.accent }, { fg: p.borderQuiet });
+      } else {
+        buf.setString(x + 2, actY + 2, state.lanServeActive ? `[L] LAN ● :${state.lanPort}` : '[L] Serve on LAN', { fg: state.lanServeActive ? p.secondary : p.inkPrimary }, 'toggle-lan', w - 4);
+      }
+      buf.setString(x + 2, actY + 3, `pending_fs_ops: ${state.pendingFsOps.length}`, { fg: state.pendingFsOps.length ? p.warning : p.synced }, 'view:2', w - 4);
+      buf.setString(x + 2, actY + 4, `Hygiene: ${getHygieneCount()} open`, { fg: getHygieneCount() ? p.error : p.synced }, 'view:3', w - 4);
+    }
+  }
+
+  function renderVariantC_CompactDock(buf, x, y, w, p, isNarrow) {
+    const fleet = getFleetHealth();
+    const devs = state.devices.map((d) => {
+      const lag = state.catalogSeq - d.seq;
+      return `${lag === 0 ? '●' : '▲'}${d.name.split(' ')[0]}${lag > 0 ? '+' + lag : ''}`;
+    }).join('  ');
+    buf.setString(x + 1, y, truncateEnd(`DOCK: ${fleet.glyph} ${fleet.label} | ${devs}`, w - 2), { fg: p.secondary, bold: true }, 'view:2');
+    const ctrl = `[s] Sync  ${state.lanServeActive ? '[L] LAN ●' : '[L] LAN ○'}  locks:${state.pendingFsOps.length}`;
+    buf.setString(x + 1, y + 1, truncateEnd(ctrl, w - 2), { fg: p.accent }, 'trigger-sync');
+    buf.drawHLine(x, y + 2, w, '═', { fg: p.borderQuiet, dim: true });
+  }
+
+  function renderVariantC_View1(buf, x, y, w, h, p, isNarrow) {
+    // Horizontal Playlist Filter Pills across the top!
+    const pillRowH = 3;
+    buf.drawBox(x, y, w, pillRowH, 'plain', 'Playlists (Horizontal Filter)', { fg: p.secondary, bold: true }, { fg: p.borderQuiet });
+    let px = x + 2;
+    state.playlists.forEach((pl, idx) => {
+      if (px >= x + w - 10) return;
+      const on = idx === state.selectedPlaylistIdx;
+      const lbl = pl.virtual ? `[◆ All ${getPlaylistCount(pl.id)}]` : `[${truncateEnd(pl.name, 12)} ${getPlaylistCount(pl.id)}]`;
+      buf.setString(px, y + 1, lbl, on ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkMuted }, `select-pl:${idx}`);
+      px += displayWidth(lbl) + 1;
+    });
+
+    // Full-Width Track Table + Split Bottom Inspector / Handoff Deck
+    const deckH = Math.min(11, Math.max(8, Math.floor((h - pillRowH) * 0.42)));
+    const trkH = Math.max(6, h - pillRowH - deckH);
+    const trkFoc = state.v1Focus === 'tracks' || state.inputMode === 'Filter';
+    const visibleTracks = getVisibleTracks();
+    const activePl = getActivePlaylist();
+    buf.drawBox(x, y + pillRowH, w, trkH, trkFoc ? 'thick' : 'plain', `Tracks · ${activePl.name} (${visibleTracks.length})`, { fg: trkFoc ? p.accent : p.inkPrimary, bold: trkFoc }, { fg: trkFoc ? p.borderActive : p.borderQuiet });
+    renderTrackListPane(buf, x + 1, y + pillRowH + 1, w - 2, trkH - 2, visibleTracks, p, trkFoc, isNarrow);
+
+    const deckY = y + pillRowH + trkH;
+    const checkedN = state.checkedTrackIds.size;
+    const insFoc = state.v1Focus === 'inspector';
+    if (checkedN >= 2) {
+      buf.drawBox(x, deckY, w, deckH, insFoc ? 'thick' : 'plain', `BATCH DECK (${checkedN} TRACKS)`, { fg: p.accent, bold: true }, { fg: insFoc ? p.borderActive : p.borderQuiet });
+      renderBatchEditorContent(buf, x + 1, deckY + 1, w - 2, deckH - 2, p, insFoc);
+    } else if (isNarrow) {
+      buf.drawBox(x, deckY, w, deckH, insFoc ? 'thick' : 'plain', 'Track Inspector', { fg: insFoc ? p.accent : p.inkPrimary, bold: insFoc }, { fg: insFoc ? p.borderActive : p.borderQuiet });
+      renderSingleInspectorContent(buf, x + 1, deckY + 1, w - 2, deckH - 2, getSelectedTrack(), p, insFoc);
+    } else {
+      // Split Bottom Deck: Left = Tags & Catalog | Right = Playlists, Cover Art & Handoffs
+      const leftW = Math.floor(w * 0.56);
+      const rightW = w - leftW;
+      const t = getSelectedTrack();
+      buf.drawBox(x, deckY, leftW, deckH, insFoc ? 'thick' : 'plain', 'Metadata & Catalog Fields', { fg: insFoc ? p.accent : p.inkPrimary, bold: insFoc }, { fg: insFoc ? p.borderActive : p.borderQuiet });
+      renderSingleInspectorContent(buf, x + 1, deckY + 1, leftW - 2, deckH - 2, t, p, insFoc);
+
+      buf.drawBox(x + leftW, deckY, rightW, deckH, 'plain', 'Playlists · Cover Art · Handoffs', { fg: p.secondary, bold: true }, { fg: p.borderQuiet });
+      if (t) {
+        let ry = deckY + 1;
+        buf.setString(x + leftW + 2, ry++, truncateEnd(`Art: ${t.coverArt ? '[' + t.coverArt + ']' : '[No Cover Art]'}`, rightW - 4), { fg: p.secondary });
+        buf.setString(x + leftW + 2, ry++, truncateMiddleFilename(t.canonicalFilename, rightW - 4), { fg: p.inkMuted, dim: true });
+        ry++;
+        const pls = state.playlists.filter((pl) => !pl.virtual);
+        for (let i = 0; i < pls.length && ry < deckY + deckH - 2; i++) {
+          const pl = pls[i];
+          const on = t.playlists.includes(pl.id);
+          buf.setString(x + leftW + 2, ry++, `${on ? '[✓]' : '[ ]'} ${pl.name}`, { fg: on ? p.secondary : p.inkMuted, bold: on }, `toggle-pl:${pl.id}`);
+        }
+        buf.setString(x + leftW + 2, deckY + deckH - 2, '[o] Audacious  [f] Folder', { fg: p.accent, bold: true }, 'handoff-player');
+      }
+    }
+  }
+
+  function renderVariantC_View2(buf, x, y, w, h, p, isNarrow) {
+    const topH = 8;
+    const curDev = state.devices[state.selectedDeviceIdx];
+    buf.drawBox(x, y, w, topH, 'thick', 'Sync Policy & Transfer Log', { fg: p.accent, bold: true }, { fg: p.borderActive });
+    buf.setString(x + 2, y + 1, `Selected Device: ${curDev.name} (${curDev.platform}) · Mode: ${curDev.syncMode}`, { fg: p.inkPrimary, bold: true }, 'cycle-sync-mode');
+    buf.setString(x + 2, y + 2, `[m] Cycle Mode   [s] Sync Now (5-phase)   [L] Toggle Serve on LAN`, { fg: p.secondary }, 'trigger-sync');
+    if (state.syncState.active) {
+      buf.drawProgressBar(x + 2, y + 4, Math.min(40, w - 22), state.syncState.pct, { fg: p.accent }, { fg: p.borderQuiet });
+      buf.setString(x + Math.min(40, w - 22) + 4, y + 4, `${state.syncState.phase} · ${state.syncState.pct}%`, { fg: p.accent, bold: true });
+    } else {
+      buf.setString(x + 2, y + 4, `Last LAN Check: ${curDev.lastSyncAt} · Endpoint: ${curDev.lanState}`, { fg: p.inkMuted });
+    }
+    buf.setString(x + 2, y + 5, `HTTP Range Resume: Ready · Transient R2 Staging: Ack-gated delete`, { fg: p.inkMuted, dim: true });
+
+    const botH = Math.max(5, h - topH);
+    buf.drawBox(x, y + topH, w, botH, 'plain', `Deferred Lock Queue (pending_fs_ops: ${state.pendingFsOps.length})`, { fg: p.warning, bold: true }, { fg: p.borderQuiet });
+    renderPendingOps(buf, x + 2, y + topH + 1, w - 4, botH - 2, p);
+  }
+
+  function renderVariantC_View3(buf, x, y, w, h, p, isNarrow) {
+    renderVariantA_View3(buf, y, h, w, p, !isNarrow && w >= 92, isNarrow);
+  }
+
+  function renderVariantC_View4(buf, x, y, w, h, p, isNarrow) {
+    const subTabs = [`[Devices & Seed (${state.devices.length})]`, `[.lomus/trash/ (${state.trash.length})]`];
+    let sx = x + 1;
+    subTabs.forEach((lbl, idx) => {
+      const on = state.v4SubTab === idx;
+      buf.setString(sx, y, lbl, on ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkMuted }, `v4-tab:${idx}`);
+      sx += lbl.length + 2;
+    });
+    buf.drawBox(x, y + 1, w, h - 1, 'thick', state.v4SubTab === 0 ? 'Paired Devices & Seed Reconciliation' : '.lomus/trash/ 30-Day Recovery', { fg: p.accent, bold: true }, { fg: p.borderActive });
+    if (state.v4SubTab === 0) renderDevicesAdminPane(buf, x + 1, y + 2, w - 2, h - 3, p, true);
+    else renderTrashAdminPane(buf, x + 1, y + 2, w - 2, h - 3, p, true);
+  }
+
+  // =========================================================================
+  // 11. Shared Modals (Help ?, Confirmations, QR Pairing, Medium Inspector, Palette)
+  // =========================================================================
+  function getContextFooterHints(view, inputMode, isNarrow) {
+    if (inputMode === 'Filter') return 'Type to filter · Enter keep · Esc clear (q/j/s type text!)';
+    if (inputMode === 'EditField') return 'Type to edit · Enter save · Esc discard (q/j/s type text!)';
+    if (inputMode === 'ModalOverlay') return 'j/k scroll · Tab/←/→ button · Enter confirm · Esc close';
+    if (view === 1) return isNarrow ? 'Tab pane · Space sel · / filter · s sync' : 'Tab pane · Space multi-select · / filter · e edit · o Audacious · s sync';
+    if (view === 2) return isNarrow ? 'm mode · s sync · L LAN · Enter jump' : '←/→ device · m Sync Mode · s Sync Now · L Serve on LAN · Enter jump Hygiene';
+    if (view === 3) return '[ / ] sub-tab · Tab list/detail · a/r conflict · c/n dup · Enter jump';
+    return 'p Pair QR · x Revoke · R Seed Reconcile · r Restore · D Purge';
+  }
+
+  function renderActiveModal(buf, p) {
+    const m = state.modal;
+    if (!m) return;
+    const W = buf.cols;
+    const H = buf.rows;
+    const bType = state.variant === 'C' ? 'double' : 'thick';
+
+    if (m.type === 'help') {
+      const mw = Math.min(84, W - 4);
+      const mh = Math.min(28, H - 4);
+      const mx = Math.floor((W - mw) / 2);
+      const my = Math.floor((H - mh) / 2);
+      const viewNames = { 1: 'View 1: Library', 2: 'View 2: Sync & LAN Serve', 3: 'View 3: Hygiene', 4: 'View 4: Devices & Trash' };
+      buf.drawBox(mx, my, mw, mh, bType, `Lomus Keybindings — ${viewNames[state.view]}`, { fg: p.accent, bold: true }, { fg: p.borderActive }, p.canvasBg);
+
+      const sections = getHelpSections(state.view);
+      const isNarrowModal = mw < 64;
+      const lines = [];
+      for (const sec of sections) {
+        lines.push({ kind: 'sec', text: sec.title });
+        if (isNarrowModal) {
+          for (const pair of sec.keys) {
+            lines.push({ kind: 'row', k: pair[0], d: pair[1] });
+          }
+        } else {
+          for (let i = 0; i < sec.keys.length; i += 2) {
+            lines.push({ kind: 'pair', a: sec.keys[i], b: sec.keys[i + 1] || null });
+          }
+        }
+        lines.push({ kind: 'blank' });
+      }
+
+      const innerH = mh - 3;
+      const maxScroll = Math.max(0, lines.length - innerH);
+      m.scroll = Math.max(0, Math.min(maxScroll, m.scroll || 0));
+
+      for (let i = 0; i < innerH; i++) {
+        const l = lines[m.scroll + i];
+        if (!l) break;
+        const ry = my + 1 + i;
+        if (l.kind === 'sec') {
+          buf.setString(mx + 2, ry, l.text, { fg: p.secondary, bold: true }, undefined, mw - 4);
+        } else if (l.kind === 'row') {
+          buf.setString(mx + 3, ry, padRight(l.k, 12), { fg: p.accent, bold: true });
+          buf.setString(mx + 16, ry, truncateEnd(l.d, mw - 18), { fg: p.inkPrimary });
+        } else if (l.kind === 'pair') {
+          const half = Math.floor((mw - 6) / 2);
+          buf.setString(mx + 3, ry, padRight(l.a[0], 11), { fg: p.accent, bold: true });
+          buf.setString(mx + 15, ry, truncateEnd(l.a[1], half - 13), { fg: p.inkPrimary });
+          if (l.b) {
+            buf.setString(mx + 3 + half, ry, padRight(l.b[0], 11), { fg: p.accent, bold: true });
+            buf.setString(mx + 15 + half, ry, truncateEnd(l.b[1], half - 13), { fg: p.inkPrimary });
+          }
+        }
+      }
+      if (m.scroll > 0) buf.setString(mx + mw - 4, my + 1, '▲', { fg: p.accent, bold: true });
+      if (m.scroll < maxScroll) buf.setString(mx + mw - 4, my + mh - 3, '▼', { fg: p.accent, bold: true });
+      buf.drawHLine(mx + 1, my + mh - 2, mw - 2, '─', { fg: p.borderQuiet, dim: true });
+      buf.setString(mx + 2, my + mh - 2, ' j/k scroll · Esc / ? / q close ', { fg: p.inkMuted }, 'close-modal');
+      return;
+    }
+
+    if (m.type === 'qrPair') {
+      const mw = Math.min(72, W - 4);
+      const mh = Math.min(20, H - 4);
+      const mx = Math.floor((W - mw) / 2);
+      const my = Math.floor((H - mh) / 2);
+      buf.drawBox(mx, my, mw, mh, bType, 'Pair New Device (Single-Use QR)', { fg: p.accent, bold: true }, { fg: p.borderActive }, p.canvasBg);
+      const matrix = makePairQRMatrix(m.token);
+      if (mw >= 54 && mh >= 15) {
+        // Quiet zone + half-block UTF-8 QR matrix
+        buf.drawQR(mx + 3, my + 2, matrix, { fg: p.inkPrimary });
+        const infoX = mx + 27;
+        const infoW = mw - 29;
+        buf.setString(infoX, my + 2, 'Scan from Lomus Android or', { fg: p.inkPrimary, bold: true }, undefined, infoW);
+        buf.setString(infoX, my + 3, 'paste into `lomus pair`:', { fg: p.inkMuted }, undefined, infoW);
+        buf.setString(infoX, my + 5, 'Server URL:', { fg: p.secondary, bold: true });
+        buf.setString(infoX, my + 6, truncateEnd('https://lomus.koyeb.app', infoW), { fg: p.inkPrimary });
+        buf.setString(infoX, my + 8, 'One-Time Token:', { fg: p.secondary, bold: true });
+        buf.setString(infoX, my + 9, m.token, { fg: p.accent, bold: true });
+        buf.setString(infoX, my + 11, `Expires in: ${m.secondsLeft}s`, { fg: m.secondsLeft < 30 ? p.warning : p.synced, bold: true });
+      } else {
+        buf.setString(mx + 2, my + 2, 'Server: https://lomus.koyeb.app', { fg: p.inkPrimary }, undefined, mw - 4);
+        buf.setString(mx + 2, my + 4, `Token:  ${m.token}`, { fg: p.accent, bold: true }, undefined, mw - 4);
+        buf.setString(mx + 2, my + 6, `Expires in ${m.secondsLeft}s`, { fg: p.warning }, undefined, mw - 4);
+      }
+      buf.setString(mx + 2, my + mh - 2, '[Esc] Close · [Enter] Simulate Android Paired', { fg: p.inkMuted }, 'confirm-modal-ok', mw - 4);
+      return;
+    }
+
+    if (m.type === 'inspector' || m.type === 'batch') {
+      const mw = Math.min(76, W - 4);
+      const mh = Math.min(24, H - 4);
+      const mx = Math.floor((W - mw) / 2);
+      const my = Math.floor((H - mh) / 2);
+      const title = m.type === 'batch' ? `BATCH EDIT (${state.checkedTrackIds.size} TRACKS)` : 'Track Inspector';
+      buf.drawBox(mx, my, mw, mh, bType, title, { fg: p.accent, bold: true }, { fg: p.borderActive }, p.canvasBg);
+      if (m.type === 'batch') renderBatchEditorContent(buf, mx + 2, my + 1, mw - 4, mh - 3, p, true);
+      else renderSingleInspectorContent(buf, mx + 2, my + 1, mw - 4, mh - 3, getSelectedTrack(), p, true);
+      buf.setString(mx + 2, my + mh - 2, 'j/k move · Enter edit/toggle · Esc close', { fg: p.inkMuted, dim: true }, 'close-modal', mw - 4);
+      return;
+    }
+
+    if (m.type === 'playlistNew' || m.type === 'playlistRename') {
+      const mw = Math.min(64, W - 4);
+      const mh = 9;
+      const mx = Math.floor((W - mw) / 2);
+      const my = Math.floor((H - mh) / 2);
+      const title = m.type === 'playlistNew' ? 'Create Physical Playlist' : `Rename Playlist: ${m.originalName}`;
+      buf.drawBox(mx, my, mw, mh, bType, title, { fg: p.accent, bold: true }, { fg: p.borderActive }, p.canvasBg);
+      buf.setString(mx + 2, my + 2, 'Name: ' + state.editBuffer + '█', { fg: p.accent, bold: true }, undefined, mw - 4);
+      const preview = sanitizePlaylistName(state.editBuffer || '');
+      const byteLen = new TextEncoder().encode(preview).length;
+      buf.setString(mx + 2, my + 4, `NFC 64B preview (${byteLen}/64 B): ${preview || '(blank)'}`, { fg: p.secondary }, undefined, mw - 4);
+      buf.setString(mx + 2, my + 6, 'Enter confirm · Esc cancel', { fg: p.inkMuted, dim: true });
+      return;
+    }
+
+    if (m.type === 'commandPalette') {
+      const mw = Math.min(62, W - 4);
+      const mh = Math.min(16, H - 4);
+      const mx = Math.floor((W - mw) / 2);
+      const my = Math.floor((H - mh) / 2);
+      buf.drawBox(mx, my, mw, mh, bType, 'Command Palette (Ctrl+P)', { fg: p.accent, bold: true }, { fg: p.borderActive }, p.canvasBg);
+      buf.setString(mx + 2, my + 1, `> ${m.query}█`, { fg: p.accent, bold: true }, undefined, mw - 4);
+      buf.drawHLine(mx + 1, my + 2, mw - 2, '─', { fg: p.borderQuiet, dim: true });
+      const items = getPaletteCommands(m.query);
+      m.idx = Math.max(0, Math.min(items.length - 1, m.idx || 0));
+      items.slice(0, mh - 5).forEach((cmd, idx) => {
+        const sel = idx === m.idx;
+        const st = sel ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkPrimary };
+        if (sel) buf.fillRect(mx + 2, my + 3 + idx, mw - 4, 1, ' ', st, `palette-run:${idx}`);
+        buf.setString(mx + 2, my + 3 + idx, truncateEnd(`${sel ? '▸ ' : '  '}${cmd.label}`, mw - 4), st, `palette-run:${idx}`);
+      });
+      buf.setString(mx + 2, my + mh - 2, '↑/↓ select · Enter run · Esc close', { fg: p.inkMuted, dim: true });
+      return;
+    }
+
+    // Confirmation modals (default focus = [Cancel]!)
+    const mw = Math.min(72, W - 4);
+    const mh = m.lines.length + 6;
+    const mx = Math.floor((W - mw) / 2);
+    const my = Math.floor((H - mh) / 2);
+    const borderCol = m.danger ? p.error : p.borderActive;
+    buf.drawBox(mx, my, mw, mh, bType, m.title, { fg: m.danger ? p.error : p.accent, bold: true }, { fg: borderCol }, p.canvasBg);
+    m.lines.forEach((line, idx) => {
+      buf.setString(mx + 2, my + 2 + idx, truncateEnd(line, mw - 4), { fg: idx === 0 ? p.inkPrimary : p.inkMuted });
+    });
+    const by = my + mh - 2;
+    const cancelSel = m.focusBtn !== 'confirm';
+    const cancelLabel = ' [ Cancel ] ';
+    const okLabel = ` [ ${m.confirmLabel} ] `;
+    buf.setString(mx + 2, by, cancelLabel, cancelSel ? { fg: p.accent, reversed: true, bold: true } : { fg: p.inkMuted }, 'confirm-modal-cancel');
+    buf.setString(mx + 2 + cancelLabel.length + 3, by, okLabel, !cancelSel ? { fg: m.danger ? p.error : p.accent, reversed: true, bold: true } : { fg: m.danger ? p.error : p.secondary, bold: true }, 'confirm-modal-ok');
+  }
+
+  function getHelpSections(view) {
+    const viewSpecific = {
+      1: {
+        title: 'VIEW 1 — LIBRARY ACTIONS',
+        keys: [
+          ['Space', 'Toggle Track multi-select'],
+          ['Enter / e', 'Inspect or edit Track'],
+          ['/', 'Filter Tracks (modal text)'],
+          ['b', 'Open Batch Editor'],
+          ['d', 'Move Track(s) to .lomus/trash/'],
+          ['o / f', 'Open in Audacious / Folder'],
+          ['n / r', 'New / Rename Playlist'],
+          ['1-5 / 0', 'Set or clear Rating in Editor'],
+        ],
+      },
+      2: {
+        title: 'VIEW 2 — SYNC & LAN SERVE',
+        keys: [
+          ['s', 'Sync Now (5-phase)'],
+          ['m', 'Cycle Sync Mode (Auto/Local/Cloud)'],
+          ['L', 'Toggle Serve on LAN HTTPS'],
+          ['← / →', 'Select Device card'],
+          ['Enter', 'Jump to selected Hygiene tab'],
+          ['Tab', 'Cycle region focus'],
+        ],
+      },
+      3: {
+        title: 'VIEW 3 — HYGIENE HUB',
+        keys: [
+          ['[ / ]', 'Switch Hygiene sub-tabs'],
+          ['a / r', 'Accept / Revert Sync Conflict'],
+          ['c / n', 'Consolidate / Not a Duplicate'],
+          ['Enter', 'Jump Missing Tag to View 1'],
+          ['r / D', 'Restore / Purge Trash Tombstone'],
+          ['Tab', 'Toggle Queue <-> Detail'],
+        ],
+      },
+      4: {
+        title: 'VIEW 4 — DEVICES & TRASH',
+        keys: [
+          ['p', 'Pair New Device (QR modal)'],
+          ['x', 'Revoke selected Device'],
+          ['R', 'USB/SSD Seed Reconciliation'],
+          ['r', 'Restore Tombstone from Trash'],
+          ['D', 'Purge Tombstone permanently'],
+          ['Tab', 'Switch Devices <-> Trash'],
+        ],
+      },
+    };
+    return [
+      viewSpecific[view] || viewSpecific[1],
+      {
+        title: 'GLOBAL NAVIGATION & SYNC',
+        keys: [
+          ['1 - 4', 'Switch Views 1..4'],
+          ['s', 'Sync Now in-place'],
+          ['Tab', 'Cycle panes in view'],
+          ['[ / ]', 'Switch sub-tabs (Views 3/4)'],
+          ['Ctrl+P', 'Command Palette'],
+          ['?', 'Toggle this Help overlay'],
+          ['q / Ctrl+C', 'Quit cleanly'],
+          ['Alt+←/→', 'Switch Prototype Variant'],
+        ],
+      },
+      {
+        title: 'LIST, FILTER & MULTI-SELECT',
+        keys: [
+          ['j / k / ↑↓', 'Move cursor row'],
+          ['g / G', 'First / Last row'],
+          ['Ctrl+D/U', 'Half-page down / up'],
+          ['/', 'Enter Filter mode'],
+          ['Space', 'Check / Uncheck Track'],
+          ['Esc', 'Clear filter / Close modal'],
+        ],
+      },
+      {
+        title: 'MODAL INPUT ISOLATION GUARANTEE',
+        keys: [
+          ['FILTER / EDIT', 'All printable keys (q, j, /, s, 1-4, ?) edit text only — global shortcuts NEVER fire until Enter or Esc.'],
+        ],
+      },
+    ];
+  }
+
+  function getPaletteCommands(query) {
+    const all = [
+      { label: 'View 1: Library Browser', run: () => { state.view = 1; } },
+      { label: 'View 2: Sync & LAN Serve Dashboard', run: () => { state.view = 2; } },
+      { label: 'View 3: Hygiene — Sync Conflicts', run: () => { state.view = 3; state.v3SubTab = 0; } },
+      { label: 'View 3: Hygiene — Duplicates', run: () => { state.view = 3; state.v3SubTab = 1; } },
+      { label: 'View 3: Hygiene — Missing Tags', run: () => { state.view = 3; state.v3SubTab = 2; } },
+      { label: 'View 4: Devices & .lomus/trash/', run: () => { state.view = 4; } },
+      { label: 'Action: Sync Now (5-phase)', run: () => startSyncSimulation() },
+      { label: 'Action: Toggle Serve on LAN', run: () => toggleLanServe() },
+      { label: 'Action: Pair New Device (QR)', run: () => openQrModal() },
+      { label: 'Action: Seed Reconciliation Summary', run: () => openSeedReconcileModal() },
+      { label: 'Action: Toggle Bottom Inspector Drawer', run: () => { state.view = 1; state.variantBDrawerOpen = !state.variantBDrawerOpen; } },
+    ];
+    const q = (query || '').trim().toLowerCase();
+    if (!q) return all;
+    return all.filter((c) => c.label.toLowerCase().includes(q));
+  }
+
+  // =========================================================================
+  // 12. Actions, Async Sync Simulation & Modal Triggers
+  // =========================================================================
+  function startSyncSimulation() {
+    if (state.syncState.active) return;
+    const phases = [
+      { phase: 'Drain pending_fs_ops', pct: 20, mb: 0 },
+      { phase: 'Pull Catalog deltas', pct: 40, mb: 0.4 },
+      { phase: 'Local Scan', pct: 60, mb: 0.4 },
+      { phase: 'Push outbox mutations', pct: 80, mb: 1.2 },
+      { phase: 'Transfer & Ack blobs', pct: 100, mb: 86.4 },
+    ];
+    let step = 0;
+    state.syncState = { active: true, phase: phases[0].phase, pct: 10, transferredMb: 0, totalMb: 86.4, lastError: null };
+    render();
+
+    if (syncTimer) clearInterval(syncTimer);
+    syncTimer = setInterval(() => {
+      if (step >= phases.length) {
+        clearInterval(syncTimer);
+        syncTimer = null;
+        state.syncState.active = false;
+        state.pendingFsOps = [];
+        state.catalogSeq += 1;
+        state.devices.forEach((d) => {
+          d.seq = state.catalogSeq;
+          d.lastSyncAt = 'just now';
+          d.pendingBlobs = 0;
+          d.pendingMb = 0;
+        });
+        setToast('secondary', `● Sync complete · Catalog seq ${state.catalogSeq} · pending_fs_ops drained`);
+        render();
+        return;
+      }
+      const p = phases[step++];
+      state.syncState.phase = p.phase;
+      state.syncState.pct = p.pct;
+      state.syncState.transferredMb = p.mb;
+      if (step === 1) state.pendingFsOps = [];
+      render();
+    }, 550);
+  }
+
+  function toggleLanServe() {
+    state.lanServeActive = !state.lanServeActive;
+    setToast('secondary', state.lanServeActive
+      ? `● Serving on LAN https://192.168.1.24:${state.lanPort} (mDNS active)`
+      : '○ LAN HTTPS server stopped');
+    render();
+  }
+
+  function openQrModal() {
+    const token = 'LOMUS-' + Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    state.inputMode = 'ModalOverlay';
+    state.modal = { type: 'qrPair', token, secondsLeft: 180 };
+    if (qrTimer) clearInterval(qrTimer);
+    qrTimer = setInterval(() => {
+      if (!state.modal || state.modal.type !== 'qrPair') {
+        clearInterval(qrTimer);
+        return;
+      }
+      state.modal.secondsLeft = Math.max(0, state.modal.secondsLeft - 1);
+      render();
+    }, 1000);
+    render();
+  }
+
+  function openSeedReconcileModal() {
+    state.inputMode = 'ModalOverlay';
+    state.modal = {
+      type: 'confirm',
+      title: 'USB/SSD Seed Reconciliation — Pre-Mutation Summary',
+      danger: true,
+      focusBtn: 'cancel', // Always default to [Cancel] when tombstones > 0
+      confirmLabel: 'Apply Reconciliation',
+      lines: [
+        `Scanned ${state.libraryRoot} against Catalog seq ${state.catalogSeq}:`,
+        '  • Matched Tracks (zero download): 12',
+        '  • Playlist Membership / Canonical Filename / tag alignments: 3',
+        '  • Tombstoned files moved to .lomus/trash/ (30-day safe): 1',
+        '  • Unknown files left untouched: 2',
+      ],
+      onConfirm: () => {
+        setToast('secondary', '● Seed Reconciliation applied (12 matched, 1 moved to .lomus/trash/)');
+      },
+    };
+    render();
+  }
+
+  function openTombstoneConfirm(trackIds) {
+    const targets = state.tracks.filter((t) => trackIds.includes(t.id));
+    if (targets.length === 0) return;
+    const label = targets.length === 1
+      ? (targets[0].title || targets[0].canonicalFilename)
+      : `${targets.length} selected Tracks`;
+    state.inputMode = 'ModalOverlay';
+    state.modal = {
+      type: 'confirm',
+      title: 'Move to .lomus/trash/ (Tombstone)?',
+      danger: true,
+      focusBtn: 'cancel',
+      confirmLabel: 'Move to Trash',
+      lines: [
+        `Target: ${label}`,
+        'Moves audio file(s) to 30-day recoverable .lomus/trash/ and',
+        'records Catalog Tombstone(s) so offline Devices do not re-upload.',
+      ],
+      onConfirm: () => {
+        targets.forEach((t) => {
+          state.trash.unshift({
+            id: 'trs-' + Date.now() + '-' + t.id,
+            canonicalFilename: t.canonicalFilename,
+            title: t.title,
+            artist: t.artist,
+            originalPlaylists: t.playlists.map((pid) => state.playlists.find((p) => p.id === pid)?.name || pid),
+            deletedAt: 'just now',
+            daysLeft: 30,
+            sizeMb: t.sizeMb,
+            codec: t.codec,
+            rate: t.rate,
+            duration: t.duration,
+            _restorableTrack: t,
+          });
+        });
+        state.tracks = state.tracks.filter((t) => !trackIds.includes(t.id));
+        trackIds.forEach((id) => state.checkedTrackIds.delete(id));
+        setToast('warning', `▲ Moved ${targets.length} Track(s) to .lomus/trash/ (30-day safe)`);
+      },
+    };
+    render();
+  }
+
+  function closeModal() {
+    if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
+    state.modal = null;
+    state.inputMode = 'Normal';
+    state.editTarget = null;
+  }
+
+  // =========================================================================
+  // 13. Keyboard Event Router (Strict Modal Input Isolation!)
+  // =========================================================================
+  function handleKeyDown(e) {
+    // Allow Alt+Left / Alt+Right for variant switching outside TUI
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      cycleVariant(e.key === 'ArrowRight' ? 1 : -1);
+      return;
+    }
+
+    // Ctrl+P Command Palette
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      state.inputMode = 'ModalOverlay';
+      state.modal = { type: 'commandPalette', query: '', idx: 0 };
+      render();
+      return;
+    }
+
+    // Ctrl+C clean quit notice
+    if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      setToast('warning', 'Ctrl+C received — in real `lomus tui`, terminal raw mode restores cleanly.');
+      render();
+      return;
+    }
+
+    // -----------------------------------------------------------------------
+    // 1. FILTER MODE: All printable keys belong strictly to filterDraft!
+    // -----------------------------------------------------------------------
+    if (state.inputMode === 'Filter') {
+      e.preventDefault();
+      if (e.key === 'Escape') {
+        state.filterDraft = '';
+        state.filterQuery = '';
+        state.inputMode = 'Normal';
+      } else if (e.key === 'Enter') {
+        state.filterQuery = state.filterDraft;
+        state.inputMode = 'Normal';
+      } else if (e.key === 'Backspace') {
+        const gs = toGraphemes(state.filterDraft);
+        gs.pop();
+        state.filterDraft = gs.join('');
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+        state.filterDraft += e.key;
+        state.trackScroll = 0;
+      }
+      render();
+      return;
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. EDIT FIELD MODE: Printable keys (q, j, /, s, 1-4, ?) NEVER fire globals!
+    // -----------------------------------------------------------------------
+    if (state.inputMode === 'EditField') {
+      e.preventDefault();
+      if (e.key === 'Escape') {
+        state.editBuffer = '';
+        state.editTarget = null;
+        if (state.modal && (state.modal.type === 'playlistNew' || state.modal.type === 'playlistRename')) {
+          closeModal();
+        } else {
+          state.inputMode = state.modal ? 'ModalOverlay' : 'Normal';
+        }
+      } else if (e.key === 'Enter') {
+        commitEditField();
+      } else if (e.key === 'Backspace') {
+        const gs = toGraphemes(state.editBuffer);
+        gs.pop();
+        state.editBuffer = gs.join('');
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+        state.editBuffer += e.key;
+      }
+      render();
+      return;
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. MODAL OVERLAY MODE
+    // -----------------------------------------------------------------------
+    if (state.inputMode === 'ModalOverlay' && state.modal) {
+      e.preventDefault();
+      handleModalKey(e);
+      render();
+      return;
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. NORMAL MODE
+    // -----------------------------------------------------------------------
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', ' ', '/'].includes(e.key)) {
+      e.preventDefault();
+    }
+
+    if (e.key === '?') {
+      state.inputMode = 'ModalOverlay';
+      state.modal = { type: 'help', scroll: 0 };
+      render();
+      return;
+    }
+    if (e.key === 'q') {
+      setToast('secondary', 'Quit (`q`) — prototype stays live; real `lomus tui` exits cleanly.');
+      render();
+      return;
+    }
+    if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+      state.view = Number(e.key);
+      render();
+      return;
+    }
+    if (e.key === 's') {
+      startSyncSimulation();
+      return;
+    }
+    if (e.key === 'L') {
+      toggleLanServe();
+      return;
+    }
+
+    // View-specific Normal keys
+    if (state.view === 1) handleView1Key(e);
+    else if (state.view === 2) handleView2Key(e);
+    else if (state.view === 3) handleView3Key(e);
+    else if (state.view === 4) handleView4Key(e);
+    render();
+  }
+
+  function handleModalKey(e) {
+    const m = state.modal;
+    if (m.type === 'help') {
+      if (e.key === 'Escape' || e.key === '?' || e.key === 'q') closeModal();
+      else if (e.key === 'j' || e.key === 'ArrowDown') m.scroll += 1;
+      else if (e.key === 'k' || e.key === 'ArrowUp') m.scroll = Math.max(0, m.scroll - 1);
+      else if (e.key === 'PageDown') m.scroll += 6;
+      else if (e.key === 'PageUp') m.scroll = Math.max(0, m.scroll - 6);
+      return;
+    }
+    if (m.type === 'commandPalette') {
+      if (e.key === 'Escape') { closeModal(); return; }
+      const cmds = getPaletteCommands(m.query);
+      if (e.key === 'ArrowDown') m.idx = Math.min(cmds.length - 1, m.idx + 1);
+      else if (e.key === 'ArrowUp') m.idx = Math.max(0, m.idx - 1);
+      else if (e.key === 'Enter' && cmds[m.idx]) {
+        const fn = cmds[m.idx].run;
+        closeModal();
+        fn();
+      } else if (e.key === 'Backspace') {
+        m.query = m.query.slice(0, -1);
+        m.idx = 0;
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+        m.query += e.key;
+        m.idx = 0;
+      }
+      return;
+    }
+    if (m.type === 'qrPair') {
+      if (e.key === 'Escape') closeModal();
+      else if (e.key === 'Enter') {
+        closeModal();
+        setToast('secondary', '● Pairing token verified — Android phone linked cleanly.');
+      }
+      return;
+    }
+    if (m.type === 'inspector' || m.type === 'batch') {
+      if (e.key === 'Escape') { closeModal(); return; }
+      if (m.type === 'inspector') {
+        handleInspectorKey(e);
+      } else if (e.key === 'Enter') {
+        applyBatchChanges();
+        closeModal();
+      }
+      return;
+    }
+    if (m.type === 'confirm') {
+      if (e.key === 'Escape') { closeModal(); return; }
+      if (e.key === 'Tab' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'h' || e.key === 'l') {
+        m.focusBtn = m.focusBtn === 'cancel' ? 'confirm' : 'cancel';
+      } else if (e.key === 'Enter') {
+        const doOk = m.focusBtn === 'confirm';
+        const cb = m.onConfirm;
+        closeModal();
+        if (doOk && cb) cb();
+      }
+    }
+  }
+
+  function commitEditField() {
+    const et = state.editTarget;
+    if (!et) { state.inputMode = 'Normal'; return; }
+    if (et.kind === 'playlistNew') {
+      const name = sanitizePlaylistName(state.editBuffer.trim());
+      if (name) {
+        const id = 'pl-' + Date.now();
+        state.playlists.push({ id, name, virtual: false });
+        state.playlists.sort((a, b) => (a.virtual ? -1 : b.virtual ? 1 : a.name.localeCompare(b.name)));
+        setToast('secondary', `● Created Playlist "${name}" under ${state.libraryRoot}`);
+      }
+      closeModal();
+      return;
+    }
+    if (et.kind === 'playlistRename') {
+      const name = sanitizePlaylistName(state.editBuffer.trim());
+      const pl = state.playlists[state.selectedPlaylistIdx];
+      if (name && pl && !pl.virtual) {
+        pl.name = name;
+        setToast('secondary', `● Renamed Playlist to "${name}"`);
+      }
+      closeModal();
+      return;
+    }
+    if (et.kind === 'trackField') {
+      const t = getSelectedTrack();
+      if (t) {
+        t[et.fieldKey] = state.editBuffer.trim();
+        setToast('secondary', `● Queued tag update (${et.fieldKey}) for "${t.title || t.canonicalFilename}"`);
+      }
+      state.editBuffer = '';
+      state.editTarget = null;
+      state.inputMode = state.modal ? 'ModalOverlay' : 'Normal';
+    }
+  }
+
+  function handleView1Key(e) {
+    if (e.key === 'Tab') {
+      const order = (state.size === 'medium' && state.variant === 'A')
+        ? ['playlists', 'tracks']
+        : ['playlists', 'tracks', 'inspector'];
+      const cur = order.indexOf(state.v1Focus);
+      state.v1Focus = order[(cur + (e.shiftKey ? order.length - 1 : 1)) % order.length];
+      return;
+    }
+    if (e.key === '/') {
+      state.inputMode = 'Filter';
+      state.filterDraft = state.filterQuery;
+      return;
+    }
+    if (e.key === 'Escape' && state.checkedTrackIds.size > 0) {
+      state.checkedTrackIds.clear();
+      return;
+    }
+    if (e.key === 'o') {
+      const t = getSelectedTrack();
+      if (t) setToast('secondary', `▶ Handed "${t.title || t.canonicalFilename}" to Audacious (player stays independent).`);
+      return;
+    }
+    if (e.key === 'f') {
+      const t = getSelectedTrack();
+      if (t) setToast('secondary', `Opened folder containing ${t.canonicalFilename}.`);
+      return;
+    }
+
+    if (state.v1Focus === 'playlists') {
+      if (e.key === 'j' || e.key === 'ArrowDown') state.selectedPlaylistIdx = Math.min(state.playlists.length - 1, state.selectedPlaylistIdx + 1);
+      else if (e.key === 'k' || e.key === 'ArrowUp') state.selectedPlaylistIdx = Math.max(0, state.selectedPlaylistIdx - 1);
+      else if (e.key === 'Enter' || e.key === 'l' || e.key === 'ArrowRight') state.v1Focus = 'tracks';
+      else if (e.key === 'n') {
+        state.inputMode = 'EditField';
+        state.editBuffer = '';
+        state.editTarget = { kind: 'playlistNew' };
+        state.modal = { type: 'playlistNew' };
+      } else if (e.key === 'r') {
+        const pl = getActivePlaylist();
+        if (!pl.virtual) {
+          state.inputMode = 'EditField';
+          state.editBuffer = pl.name;
+          state.editTarget = { kind: 'playlistRename' };
+          state.modal = { type: 'playlistRename', originalName: pl.name };
+        }
+      }
+      return;
+    }
+
+    if (state.v1Focus === 'inspector') {
+      handleInspectorKey(e);
+      return;
+    }
+
+    // Tracks pane focused
+    const tracks = getVisibleTracks();
+    const curIdx = tracks.findIndex((t) => t.id === state.selectedTrackId);
+    if (e.key === 'j' || e.key === 'ArrowDown') {
+      if (tracks.length > 0) state.selectedTrackId = tracks[Math.min(tracks.length - 1, curIdx + 1)].id;
+    } else if (e.key === 'k' || e.key === 'ArrowUp') {
+      if (tracks.length > 0) state.selectedTrackId = tracks[Math.max(0, curIdx - 1)].id;
+    } else if (e.key === 'g') {
+      if (tracks.length > 0) state.selectedTrackId = tracks[0].id;
+    } else if (e.key === 'G') {
+      if (tracks.length > 0) state.selectedTrackId = tracks[tracks.length - 1].id;
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      if (tracks.length > 0) state.selectedTrackId = tracks[Math.min(tracks.length - 1, curIdx + 6)].id;
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'u') {
+      e.preventDefault();
+      if (tracks.length > 0) state.selectedTrackId = tracks[Math.max(0, curIdx - 6)].id;
+    } else if (e.key === ' ') {
+      const t = getSelectedTrack();
+      if (t) {
+        if (state.checkedTrackIds.has(t.id)) state.checkedTrackIds.delete(t.id);
+        else state.checkedTrackIds.add(t.id);
+      }
+    } else if (e.key === 'Enter' || e.key === 'e') {
+      if (state.variant === 'B') {
+        state.variantBDrawerOpen = true;
+        state.v1Focus = 'inspector';
+      } else if (state.variant === 'A' && state.size === 'medium') {
+        state.inputMode = 'ModalOverlay';
+        state.modal = { type: state.checkedTrackIds.size >= 2 ? 'batch' : 'inspector' };
+      } else {
+        state.v1Focus = 'inspector';
+      }
+    } else if (e.key === 'b') {
+      if (state.variant === 'A' && state.size === 'medium') {
+        state.inputMode = 'ModalOverlay';
+        state.modal = { type: 'batch' };
+      } else {
+        state.v1Focus = 'inspector';
+        state.variantBDrawerOpen = true;
+      }
+    } else if (e.key === 'd') {
+      const ids = state.checkedTrackIds.size > 0 ? Array.from(state.checkedTrackIds) : (state.selectedTrackId ? [state.selectedTrackId] : []);
+      openTombstoneConfirm(ids);
+    } else if (e.key === 'h' || e.key === 'ArrowLeft') {
+      state.v1Focus = 'playlists';
+    } else if (e.key === 'l' || e.key === 'ArrowRight') {
+      state.v1Focus = 'inspector';
+    }
+  }
+
+  function handleInspectorKey(e) {
+    const t = getSelectedTrack();
+    if (!t) return;
+    if (state.checkedTrackIds.size >= 2) {
+      if (e.key === 'Enter') applyBatchChanges();
+      return;
+    }
+    const rows = getInspectorRows(t);
+    if (e.key === 'j' || e.key === 'ArrowDown') {
+      state.inspectorFieldIdx = Math.min(rows.length - 1, state.inspectorFieldIdx + 1);
+    } else if (e.key === 'k' || e.key === 'ArrowUp') {
+      state.inspectorFieldIdx = Math.max(0, state.inspectorFieldIdx - 1);
+    } else if (e.key === 'h' || e.key === 'ArrowLeft') {
+      const r = rows[state.inspectorFieldIdx];
+      if (r && r.kind === 'rating') t.rating = Math.max(0, (t.rating || 0) - 1);
+      else state.v1Focus = 'tracks';
+    } else if (e.key === 'l' || e.key === 'ArrowRight') {
+      const r = rows[state.inspectorFieldIdx];
+      if (r && r.kind === 'rating') t.rating = Math.min(5, (t.rating || 0) + 1);
+    } else if (/^[0-5]$/.test(e.key)) {
+      const r = rows[state.inspectorFieldIdx];
+      if (r && r.kind === 'rating') t.rating = Number(e.key);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const r = rows[state.inspectorFieldIdx];
+      if (!r) return;
+      if (r.kind === 'playlistToggle') {
+        if (t.playlists.includes(r.playlistId)) t.playlists = t.playlists.filter((id) => id !== r.playlistId);
+        else t.playlists.push(r.playlistId);
+      } else if (r.kind === 'text' || r.kind === 'filename') {
+        state.inputMode = 'EditField';
+        state.editBuffer = t[r.key] || '';
+        state.editTarget = { kind: 'trackField', fieldKey: r.key };
+      } else if (r.kind === 'actionPlayer') {
+        setToast('secondary', `▶ Handed "${t.title || t.canonicalFilename}" to Audacious.`);
+      } else if (r.kind === 'actionFolder') {
+        setToast('secondary', `Opened folder containing ${t.canonicalFilename}.`);
+      } else if (r.kind === 'actionCover') {
+        setToast('secondary', 'rfd picker (xdg-portal): Select PNG/JPEG/WebP off render thread (simulated).');
+      }
+    }
+  }
+
+  function applyBatchChanges() {
+    const ids = Array.from(state.checkedTrackIds);
+    state.tracks.forEach((t) => {
+      if (!ids.includes(t.id)) return;
+      state.batchPlaylistAdd.forEach((pid) => {
+        if (!t.playlists.includes(pid)) t.playlists.push(pid);
+      });
+    });
+    setToast('secondary', `● Applied batch Playlist Membership updates to ${ids.length} Tracks`);
+    state.checkedTrackIds.clear();
+    state.batchPlaylistAdd.clear();
+  }
+
+  function handleView2Key(e) {
+    if (e.key === 'Tab') {
+      const order = ['devices', 'controls', 'hygiene', 'locks'];
+      const cur = order.indexOf(state.v2Focus);
+      state.v2Focus = order[(cur + 1) % order.length];
+    } else if (e.key === 'ArrowLeft' || e.key === 'h') {
+      state.selectedDeviceIdx = (state.selectedDeviceIdx + state.devices.length - 1) % state.devices.length;
+    } else if (e.key === 'ArrowRight' || e.key === 'l') {
+      state.selectedDeviceIdx = (state.selectedDeviceIdx + 1) % state.devices.length;
+    } else if (e.key === 'j' || e.key === 'ArrowDown') {
+      if (state.v2Focus === 'hygiene') state.selectedJumpIdx = Math.min(3, state.selectedJumpIdx + 1);
+      else state.selectedDeviceIdx = (state.selectedDeviceIdx + 1) % state.devices.length;
+    } else if (e.key === 'k' || e.key === 'ArrowUp') {
+      if (state.v2Focus === 'hygiene') state.selectedJumpIdx = Math.max(0, state.selectedJumpIdx - 1);
+      else state.selectedDeviceIdx = (state.selectedDeviceIdx + state.devices.length - 1) % state.devices.length;
+    } else if (e.key === 'm') {
+      const d = state.devices[state.selectedDeviceIdx];
+      const modes = ['Auto', 'Local-Only', 'Cloud-Only'];
+      d.syncMode = modes[(modes.indexOf(d.syncMode) + 1) % modes.length];
+      setToast('secondary', `Persisted Sync Mode for ${d.name}: ${d.syncMode}`);
+    } else if (e.key === 'Enter' && state.v2Focus === 'hygiene') {
+      const tabMap = [0, 1, 2, 2];
+      state.view = 3;
+      state.v3SubTab = tabMap[state.selectedJumpIdx] || 0;
+    }
+  }
+
+  function handleView3Key(e) {
+    if (e.key === '[') { state.v3SubTab = (state.v3SubTab + 3) % 4; return; }
+    if (e.key === ']') { state.v3SubTab = (state.v3SubTab + 1) % 4; return; }
+    if (e.key === 'Tab') { state.v3Focus = state.v3Focus === 'list' ? 'detail' : 'list'; return; }
+
+    if (state.v3SubTab === 0) {
+      if (e.key === 'j' || e.key === 'ArrowDown') state.v3ConflictIdx = Math.min(Math.max(0, state.conflicts.length - 1), state.v3ConflictIdx + 1);
+      else if (e.key === 'k' || e.key === 'ArrowUp') state.v3ConflictIdx = Math.max(0, state.v3ConflictIdx - 1);
+      else if (e.key === 'a' || e.key === 'r') resolveCurrentConflict(e.key === 'r');
+    } else if (state.v3SubTab === 1) {
+      if (e.key === 'j' || e.key === 'ArrowDown') state.v3DupIdx = Math.min(Math.max(0, state.duplicates.length - 1), state.v3DupIdx + 1);
+      else if (e.key === 'k' || e.key === 'ArrowUp') state.v3DupIdx = Math.max(0, state.v3DupIdx - 1);
+      else if (e.key === 'c') consolidateCurrentDuplicate();
+      else if (e.key === 'n') ignoreCurrentDuplicate();
+    } else if (state.v3SubTab === 2) {
+      const { all } = getMissingTieredTracks();
+      if (e.key === 'j' || e.key === 'ArrowDown') state.v3MissingIdx = Math.min(Math.max(0, all.length - 1), state.v3MissingIdx + 1);
+      else if (e.key === 'k' || e.key === 'ArrowUp') state.v3MissingIdx = Math.max(0, state.v3MissingIdx - 1);
+      else if (e.key === 'Enter' && all[state.v3MissingIdx]) jumpMissingToView1(all[state.v3MissingIdx]);
+    } else if (state.v3SubTab === 3) {
+      if (e.key === 'j' || e.key === 'ArrowDown') state.v3TrashIdx = Math.min(Math.max(0, state.trash.length - 1), state.v3TrashIdx + 1);
+      else if (e.key === 'k' || e.key === 'ArrowUp') state.v3TrashIdx = Math.max(0, state.v3TrashIdx - 1);
+      else if (e.key === 'r') restoreTrashItem(state.v3TrashIdx);
+      else if (e.key === 'D') purgeTrashItemConfirm(state.v3TrashIdx);
+    }
+  }
+
+  function handleView4Key(e) {
+    if (e.key === '[' || e.key === ']') {
+      state.v4SubTab = state.v4SubTab === 0 ? 1 : 0;
+      state.v4Focus = state.v4SubTab === 0 ? 'devices' : 'trash';
+      return;
+    }
+    if (e.key === 'Tab') {
+      state.v4Focus = state.v4Focus === 'devices' ? 'trash' : 'devices';
+      return;
+    }
+    if (e.key === 'p') { openQrModal(); return; }
+    if (e.key === 'R') { openSeedReconcileModal(); return; }
+    if (e.key === 'x') { revokeDeviceConfirm(); return; }
+
+    if (state.v4Focus === 'devices') {
+      if (e.key === 'j' || e.key === 'ArrowDown') state.v4DeviceIdx = Math.min(state.devices.length - 1, state.v4DeviceIdx + 1);
+      else if (e.key === 'k' || e.key === 'ArrowUp') state.v4DeviceIdx = Math.max(0, state.v4DeviceIdx - 1);
+    } else {
+      if (e.key === 'j' || e.key === 'ArrowDown') state.v4TrashIdx = Math.min(Math.max(0, state.trash.length - 1), state.v4TrashIdx + 1);
+      else if (e.key === 'k' || e.key === 'ArrowUp') state.v4TrashIdx = Math.max(0, state.v4TrashIdx - 1);
+      else if (e.key === 'r') restoreTrashItem(state.v4TrashIdx);
+      else if (e.key === 'D') purgeTrashItemConfirm(state.v4TrashIdx);
+    }
+  }
+
+  function resolveCurrentConflict(revert) {
+    const c = state.conflicts[state.v3ConflictIdx];
+    if (!c) return;
+    if (revert && c.field === 'Rating') {
+      const t = state.tracks.find((tr) => tr.id === c.trackId);
+      if (t) t.rating = 5;
+    }
+    state.conflicts.splice(state.v3ConflictIdx, 1);
+    state.v3ConflictIdx = Math.max(0, Math.min(state.conflicts.length - 1, state.v3ConflictIdx));
+    setToast('secondary', `● Conflict resolved (${revert ? 'Reverted to Overwritten' : 'Accepted Winner'})`);
+  }
+
+  function consolidateCurrentDuplicate() {
+    const d = state.duplicates[state.v3DupIdx];
+    if (!d) return;
+    const keepId = d.trackIds[d.keepIdx];
+    const dropIds = d.trackIds.filter((id) => id !== keepId);
+    const keepTrack = state.tracks.find((t) => t.id === keepId);
+    state.inputMode = 'ModalOverlay';
+    state.modal = {
+      type: 'confirm',
+      title: 'Consolidate & Keep Selected Duplicate?',
+      danger: true,
+      focusBtn: 'cancel',
+      confirmLabel: 'Consolidate',
+      lines: [
+        `Keep: ${keepTrack ? keepTrack.codec + ' ' + keepTrack.rate + ' · ' + keepTrack.canonicalFilename : keepId}`,
+        `Drop ${dropIds.length} Track(s) to .lomus/trash/ (30-day safe) and`,
+        'merge all Playlist Memberships onto the kept Track.',
+      ],
+      onConfirm: () => {
+        dropIds.forEach((did) => {
+          const dt = state.tracks.find((tr) => tr.id === did);
+          if (dt && keepTrack) {
+            dt.playlists.forEach((pid) => {
+              if (!keepTrack.playlists.includes(pid)) keepTrack.playlists.push(pid);
+            });
+            state.trash.unshift({
+              id: 'trs-' + Date.now() + '-' + dt.id,
+              canonicalFilename: dt.canonicalFilename,
+              title: dt.title,
+              artist: dt.artist,
+              originalPlaylists: dt.playlists.map((pid) => state.playlists.find((p) => p.id === pid)?.name || pid),
+              deletedAt: 'just now',
+              daysLeft: 30,
+              sizeMb: dt.sizeMb,
+              codec: dt.codec,
+              rate: dt.rate,
+              duration: dt.duration,
+              _restorableTrack: dt,
+            });
+          }
+        });
+        state.tracks = state.tracks.filter((tr) => !dropIds.includes(tr.id));
+        state.duplicates.splice(state.v3DupIdx, 1);
+        state.v3DupIdx = Math.max(0, Math.min(state.duplicates.length - 1, state.v3DupIdx));
+        setToast('secondary', '● Duplicate consolidated and Playlist Memberships merged');
+      },
+    };
+  }
+
+  function ignoreCurrentDuplicate() {
+    const d = state.duplicates[state.v3DupIdx];
+    if (!d) return;
+    state.duplicates.splice(state.v3DupIdx, 1);
+    state.v3DupIdx = Math.max(0, Math.min(state.duplicates.length - 1, state.v3DupIdx));
+    setToast('secondary', '● Saved synced `duplicate_ignores` entry across Devices');
+  }
+
+  function jumpMissingToView1(item) {
+    state.selectedPlaylistIdx = 0; // All Tracks
+    state.selectedTrackId = item.track.id;
+    state.view = 1;
+    state.v1Focus = 'inspector';
+    state.variantBDrawerOpen = true;
+    const rows = getInspectorRows(item.track);
+    const firstMissing = item.missingFields[0];
+    const idx = rows.findIndex((r) => r.label.toLowerCase() === firstMissing.toLowerCase());
+    state.inspectorFieldIdx = idx >= 0 ? idx : 0;
+    if (state.variant === 'A' && state.size === 'medium') {
+      state.inputMode = 'ModalOverlay';
+      state.modal = { type: 'inspector' };
+    }
+    setToast('secondary', `Jumped to "${item.track.title || item.track.canonicalFilename}" (${firstMissing} missing)`);
+  }
+
+  function restoreTrashItem(idx) {
+    const tr = state.trash[idx];
+    if (!tr) return;
+    if (tr._restorableTrack) {
+      state.tracks.push(tr._restorableTrack);
+    } else {
+      state.tracks.push({
+        id: 'trk-restored-' + Date.now(),
+        title: tr.title,
+        artist: tr.artist,
+        album: 'Restored Archive',
+        genre: 'Electronic',
+        year: '1998',
+        canonicalFilename: tr.canonicalFilename,
+        codec: tr.codec,
+        rate: tr.rate,
+        duration: tr.duration,
+        sizeMb: tr.sizeMb,
+        rating: 4,
+        notes: 'Restored from .lomus/trash/',
+        dateAdded: '2026-12-09',
+        coverArt: null,
+        playlists: ['pl-synth'],
+        streamHash: 'restored:01',
+      });
+    }
+    state.trash.splice(idx, 1);
+    setToast('secondary', `● Restored "${tr.canonicalFilename}" to ${tr.originalPlaylists.join(', ')}`);
+  }
+
+  function purgeTrashItemConfirm(idx) {
+    const tr = state.trash[idx];
+    if (!tr) return;
+    state.inputMode = 'ModalOverlay';
+    state.modal = {
+      type: 'confirm',
+      title: 'Purge Tombstone Permanently?',
+      danger: true,
+      focusBtn: 'cancel',
+      confirmLabel: 'Purge Now',
+      lines: [
+        `File: ${tr.canonicalFilename} (${tr.sizeMb.toFixed(1)} MB)`,
+        'Deletes local .lomus/trash/ payload permanently. Cannot be undone.',
+      ],
+      onConfirm: () => {
+        state.trash.splice(idx, 1);
+        setToast('warning', `Purged "${tr.canonicalFilename}" from .lomus/trash/`);
+      },
+    };
+  }
+
+  function revokeDeviceConfirm() {
+    const d = state.devices[state.v4DeviceIdx];
+    if (!d || d.isSelf) {
+      setToast('warning', 'Cannot revoke (this device) from inside its own session.');
+      return;
+    }
+    state.inputMode = 'ModalOverlay';
+    state.modal = {
+      type: 'confirm',
+      title: `Revoke Device: ${d.name}?`,
+      danger: true,
+      focusBtn: 'cancel',
+      confirmLabel: 'Revoke Device',
+      lines: [
+        `Target: ${d.name} (${d.platform}) · ${d.fingerprint}`,
+        'Invalidates Device credentials and cleans up device_sync_state',
+        'and pending blob_deliveries so R2 & Tombstone GC never stall.',
+      ],
+      onConfirm: () => {
+        state.devices.splice(state.v4DeviceIdx, 1);
+        state.v4DeviceIdx = Math.max(0, state.devices.length - 1);
+        setToast('warning', `Revoked Device "${d.name}" and cleaned up blob_deliveries.`);
+      },
+    };
+  }
+
+  // =========================================================================
+  // 14. Mouse Click Action Dispatcher (for quick browser exploration)
+  // =========================================================================
+  function handleViewportClick(e) {
+    const target = e.target.closest('[data-action]');
+    const viewport = document.getElementById('tuiViewport');
+    viewport.focus({ preventScroll: true });
+    if (!target) return;
+    const action = target.dataset.action;
+    const [cmd, arg] = action.split(':');
+
+    if (cmd === 'view') { closeModal(); state.view = Number(arg); }
+    else if (cmd === 'open-help') { state.inputMode = 'ModalOverlay'; state.modal = { type: 'help', scroll: 0 }; }
+    else if (cmd === 'open-palette') { state.inputMode = 'ModalOverlay'; state.modal = { type: 'commandPalette', query: '', idx: 0 }; }
+    else if (cmd === 'close-modal') { closeModal(); }
+    else if (cmd === 'select-pl') { state.selectedPlaylistIdx = Number(arg); state.trackScroll = 0; state.v1Focus = 'tracks'; }
+    else if (cmd === 'select-trk') {
+      if (state.selectedTrackId === arg && state.variant === 'B') {
+        state.variantBDrawerOpen = true;
+      }
+      state.selectedTrackId = arg;
+      state.v1Focus = 'tracks';
+    }
+    else if (cmd === 'start-filter') { state.inputMode = 'Filter'; state.filterDraft = state.filterQuery; }
+    else if (cmd === 'v1-pane') { state.v1Focus = arg; }
+    else if (cmd === 'toggle-b-drawer') { state.variantBDrawerOpen = !state.variantBDrawerOpen; }
+    else if (cmd === 'open-batch') {
+      if (state.variant === 'A' && state.size === 'medium') {
+        state.inputMode = 'ModalOverlay';
+        state.modal = { type: 'batch' };
+      } else {
+        state.v1Focus = 'inspector';
+        state.variantBDrawerOpen = true;
+      }
+    }
+    else if (cmd === 'inspect-row') {
+      state.v1Focus = 'inspector';
+      state.inspectorFieldIdx = Number(arg);
+      const t = getSelectedTrack();
+      const rows = getInspectorRows(t);
+      const r = rows[state.inspectorFieldIdx];
+      if (r && r.kind === 'playlistToggle') {
+        if (t.playlists.includes(r.playlistId)) t.playlists = t.playlists.filter((id) => id !== r.playlistId);
+        else t.playlists.push(r.playlistId);
+      } else if (r && (r.kind === 'text' || r.kind === 'filename')) {
+        state.inputMode = 'EditField';
+        state.editBuffer = t[r.key] || '';
+        state.editTarget = { kind: 'trackField', fieldKey: r.key };
+      }
+    }
+    else if (cmd === 'toggle-pl') {
+      const t = getSelectedTrack();
+      if (t) {
+        if (t.playlists.includes(arg)) t.playlists = t.playlists.filter((id) => id !== arg);
+        else t.playlists.push(arg);
+      }
+    }
+    else if (cmd === 'batch-pl') {
+      if (state.batchPlaylistAdd.has(arg)) state.batchPlaylistAdd.delete(arg);
+      else state.batchPlaylistAdd.add(arg);
+    }
+    else if (cmd === 'batch-apply') { applyBatchChanges(); closeModal(); }
+    else if (cmd === 'batch-clear') { state.checkedTrackIds.clear(); state.batchPlaylistAdd.clear(); }
+    else if (cmd === 'handoff-player') {
+      const t = getSelectedTrack();
+      if (t) setToast('secondary', `▶ Handed "${t.title || t.canonicalFilename}" to Audacious.`);
+    }
+    else if (cmd === 'select-dev') { state.selectedDeviceIdx = Number(arg); }
+    else if (cmd === 'cycle-sync-mode') {
+      const d = state.devices[state.selectedDeviceIdx];
+      const modes = ['Auto', 'Local-Only', 'Cloud-Only'];
+      d.syncMode = modes[(modes.indexOf(d.syncMode) + 1) % modes.length];
+    }
+    else if (cmd === 'set-sync-mode') { state.devices[state.selectedDeviceIdx].syncMode = arg; }
+    else if (cmd === 'trigger-sync') { startSyncSimulation(); return; }
+    else if (cmd === 'toggle-lan') { toggleLanServe(); return; }
+    else if (cmd === 'jump-hygiene') { state.view = 3; state.v3SubTab = Number(arg); }
+    else if (cmd === 'v3-tab') { state.v3SubTab = Number(arg); }
+    else if (cmd === 'v3-pick') {
+      const idx = Number(arg);
+      if (state.v3SubTab === 0) state.v3ConflictIdx = idx;
+      else if (state.v3SubTab === 1) state.v3DupIdx = idx;
+      else if (state.v3SubTab === 2) state.v3MissingIdx = idx;
+      else state.v3TrashIdx = idx;
+    }
+    else if (cmd === 'conflict-accept') { resolveCurrentConflict(false); }
+    else if (cmd === 'conflict-revert') { resolveCurrentConflict(true); }
+    else if (cmd === 'dup-keep') {
+      const d = state.duplicates[state.v3DupIdx];
+      if (d) d.keepIdx = Number(arg);
+    }
+    else if (cmd === 'dup-consolidate') { consolidateCurrentDuplicate(); }
+    else if (cmd === 'dup-ignore') { ignoreCurrentDuplicate(); }
+    else if (cmd === 'jump-missing-edit') {
+      const { all } = getMissingTieredTracks();
+      if (all[state.v3MissingIdx]) jumpMissingToView1(all[state.v3MissingIdx]);
+    }
+    else if (cmd === 'v4-tab') { state.v4SubTab = Number(arg); }
+    else if (cmd === 'v4-dev') { state.v4DeviceIdx = Number(arg); state.v4Focus = 'devices'; }
+    else if (cmd === 'v4-trash') { state.v4TrashIdx = Number(arg); state.v4Focus = 'trash'; }
+    else if (cmd === 'pair-device') { openQrModal(); return; }
+    else if (cmd === 'revoke-device') { revokeDeviceConfirm(); }
+    else if (cmd === 'seed-reconcile') { openSeedReconcileModal(); return; }
+    else if (cmd === 'trash-restore') { restoreTrashItem(state.view === 3 ? state.v3TrashIdx : state.v4TrashIdx); }
+    else if (cmd === 'trash-purge') { purgeTrashItemConfirm(state.view === 3 ? state.v3TrashIdx : state.v4TrashIdx); }
+    else if (cmd === 'confirm-modal-cancel') { closeModal(); }
+    else if (cmd === 'confirm-modal-ok') {
+      const cb = state.modal && state.modal.onConfirm;
+      closeModal();
+      if (cb) cb();
+    }
+    else if (cmd === 'palette-run') {
+      const cmds = getPaletteCommands(state.modal?.query || '');
+      const fn = cmds[Number(arg)]?.run;
+      closeModal();
+      if (fn) fn();
+    }
+
+    render();
+  }
+
+  // =========================================================================
+  // 15. Prototype Switcher, URL Sync & Main Render Loop
+  // =========================================================================
+  const SIZE_PRESETS = {
+    wide: { cols: 128, rows: 36 },
+    medium: { cols: 96, rows: 30 },
+    narrow: { cols: 68, rows: 26 },
+  };
+
+  function readQueryParams() {
+    const sp = new URLSearchParams(window.location.search);
+    const v = sp.get('variant');
+    const s = sp.get('size');
+    const t = sp.get('theme');
+    if (v && ['A', 'B', 'C'].includes(v.toUpperCase())) state.variant = v.toUpperCase();
+    if (s && SIZE_PRESETS[s.toLowerCase()]) state.size = s.toLowerCase();
+    if (t && ['dark', 'light', 'nocolor'].includes(t.toLowerCase())) state.theme = t.toLowerCase();
+  }
+
+  function syncUrlParams() {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('variant', state.variant);
+      url.searchParams.set('size', state.size);
+      url.searchParams.set('theme', state.theme);
+      window.history.replaceState(null, '', url.toString());
+    } catch (_) {
+      // Safe fallback for restricted file:// contexts
+    }
+  }
+
+  function cycleVariant(delta) {
+    const order = ['A', 'B', 'C'];
+    const idx = order.indexOf(state.variant);
+    state.variant = order[(idx + delta + order.length) % order.length];
+    syncUrlParams();
+    render();
+  }
+
+  function updateSwitcherChrome() {
+    document.body.classList.toggle('theme-light', state.theme === 'light');
+    document.body.classList.toggle('theme-nocolor', state.theme === 'nocolor');
+
+    document.querySelectorAll('[data-variant]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.variant === state.variant);
+    });
+    document.querySelectorAll('[data-size]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.size === state.size);
+    });
+    document.querySelectorAll('[data-theme]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.theme === state.theme);
+    });
+
+    const preset = SIZE_PRESETS[state.size];
+    const caption = document.getElementById('protoCaption');
+    caption.textContent =
+      `Variant ${state.variant} (${PALETTES[state.variant].name}) · ${preset.cols}×${preset.rows} · ${state.theme === 'nocolor' ? 'NO_COLOR=1' : state.theme}  |  Keys: 1-4 views · Tab pane · [/] sub-tabs · Space select · / filter · s sync · ? help · Alt+←/→ variant`;
+  }
+
+  function render() {
+    updateSwitcherChrome();
+    const preset = SIZE_PRESETS[state.size];
+    const palette = getActivePalette(state.variant, state.theme);
+    const isNoColor = state.theme === 'nocolor';
+
+    const vp = document.getElementById('tuiViewport');
+    vp.style.width = `${preset.cols}ch`;
+    vp.style.height = `calc(${preset.rows} * 1.35em)`;
+    vp.style.backgroundColor = palette.canvasBg;
+    vp.style.color = palette.inkPrimary;
+    vp.classList.toggle('size-narrow', state.size === 'narrow');
+
+    // Sync root CSS terminal variables so bezel matches canvas
+    document.documentElement.style.setProperty('--term-bg', palette.canvasBg);
+    document.documentElement.style.setProperty('--term-fg', palette.inkPrimary);
+
+    const buf = new TerminalBuffer(preset.cols, preset.rows);
+    if (state.variant === 'A') renderVariantA(buf, palette);
+    else if (state.variant === 'B') renderVariantB(buf, palette);
+    else renderVariantC(buf, palette);
+
+    if (state.modal) {
+      renderActiveModal(buf, palette);
+    }
+
+    buf.renderToDOM(vp, palette, isNoColor);
+  }
+
+  // =========================================================================
+  // 16. Bootstrap & Listeners
+  // =========================================================================
+  readQueryParams();
+  syncUrlParams();
+
+  document.getElementById('btnPrevVariant').addEventListener('click', () => cycleVariant(-1));
+  document.getElementById('btnNextVariant').addEventListener('click', () => cycleVariant(1));
+
+  document.querySelectorAll('[data-variant]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.variant = btn.dataset.variant;
+      syncUrlParams();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-size]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.size = btn.dataset.size;
+      syncUrlParams();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.theme = btn.dataset.theme;
+      syncUrlParams();
+      render();
+    });
+  });
+
+  document.getElementById('tuiViewport').addEventListener('click', handleViewportClick);
+  window.addEventListener('keydown', handleKeyDown);
+
+  render();
+  document.getElementById('tuiViewport').focus();
+})();
+</script>
+</body>
+</html>
