@@ -1,4 +1,4 @@
-use crate::domain::{CatalogEntityType, MutationOp};
+use crate::domain::{BlobDeliveryState, BlobKind, CatalogEntityType, MutationOp};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -87,4 +87,74 @@ pub struct ApiErrorBody {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collision: Option<CollisionErrorDetails>,
+}
+
+/// Single blob delivery receipt in `POST /blobs/ack`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlobAckItem {
+    pub blob_kind: BlobKind,
+    pub blob_id: String,
+    pub state: BlobDeliveryState,
+}
+
+/// Request body for `POST /blobs/ack`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlobsAckRequest {
+    pub acks: Vec<BlobAckItem>,
+}
+
+/// Response body for `POST /blobs/ack`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlobsAckResponse {
+    pub updated: usize,
+}
+
+/// A pending blob along with active peer **Devices** that currently hold a delivered copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingBlobSource {
+    pub blob_kind: BlobKind,
+    pub blob_id: String,
+    pub holder_device_ids: Vec<Uuid>,
+}
+
+/// Response body for `GET /blobs/pending`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingBlobsResponse {
+    pub pending: Vec<PendingBlobSource>,
+}
+
+/// Active **Device** summary returned by `GET /devices`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    pub device_id: Uuid,
+    pub name: String,
+    pub platform: String,
+    pub tls_fingerprint: Option<String>,
+    pub p2p_addr: Option<String>,
+}
+
+/// Response body for `GET /devices`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DevicesListResponse {
+    pub devices: Vec<DeviceInfo>,
+}
+
+/// Request body for `POST /devices/endpoint` updating TLS fingerprint and/or P2P address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateDeviceEndpointRequest {
+    #[serde(default)]
+    pub tls_fingerprint: Option<String>,
+    #[serde(default)]
+    pub p2p_addr: Option<String>,
+    #[serde(default)]
+    pub clear_p2p_addr: bool,
+}
+
+/// Response body for LAN P2P `GET /p2p/v1/health`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct P2pHealthResponse {
+    pub status: String,
+    pub device_id: Uuid,
+    pub protocol_version: u32,
+    pub tls_fingerprint: String,
 }

@@ -1,15 +1,16 @@
 use crate::audio::CoverArtData;
 use crate::domain::{
-    CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PendingFsOp, PendingFsOpKind,
-    PendingFsOpPayload, Playlist, PlaylistMembership, SyncOutboxItem, Track, TrackTag,
+    BlobKind, CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PeerDeviceRecord,
+    PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist,
+    PlaylistMembership, SyncOutboxItem, Track, TrackTag,
 };
 use crate::error::CoreError;
-use crate::protocol::CatalogDeltaEntry;
+use crate::protocol::{CatalogDeltaEntry, DeviceInfo};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 const MIGRATIONS: &[(u32, &str)] = &[
@@ -21,11 +22,16 @@ const MIGRATIONS: &[(u32, &str)] = &[
         2,
         include_str!("../migrations/sqlite/0002_tags_cover_art_and_fs_ops.sql"),
     ),
+    (
+        3,
+        include_str!("../migrations/sqlite/0003_p2p_and_pending_downloads.sql"),
+    ),
 ];
 
 /// Local SQLite index and offline **Catalog** mirror owned by `lomus-core`.
+#[derive(Clone)]
 pub struct LocalStore {
-    conn: Mutex<Connection>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl LocalStore {
@@ -47,7 +53,7 @@ impl LocalStore {
 
         run_migrations(&conn)?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
@@ -573,6 +579,313 @@ impl LocalStore {
             for &id in outbox_ids {
                 stmt.execute(params![id, error_message])?;
             }
+            Ok(())
+        })
+    }
+
+    pub fn upsert_pending_download(&self, download: &PendingDownload) -> Result<(), CoreError> {
+        self.with_tx(|conn| {
+            conn.execute(
+                "INSERT INTO pending_downloads (
+                    blob_kind, blob_id, expected_hash, codec, total_bytes,
+                    downloaded_bytes, part_path, last_error, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(blob_kind, blob_id) DO UPDATE SET
+                    expected_hash = excluded.expected_hash,
+                    codec = excluded.codec,
+                    total_bytes = COALESCE(excluded.total_bytes, pending_downloads.total_bytes),
+                    downloaded_bytes = excluded.downloaded_bytes,
+                    part_path = excluded.part_path,
+                    last_error = excluded.last_error,
+                    updated_at = excluded.updated_at",
+                params![
+                    download.blob_kind.as_str(),
+                    download.blob_id,
+                    download.expected_hash,
+                    download.codec,
+                    download.total_bytes,
+                    download.downloaded_bytes,
+                    download.part_path,
+                    download.last_error,
+                    download.updated_at.to_rfc3339(),
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_pending_downloads(&self) -> Result<Vec<PendingDownload>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT blob_kind, blob_id, expected_hash, codec, total_bytes,
+                    downloaded_bytes, part_path, last_error, updated_at
+             FROM pending_downloads
+             ORDER BY updated_at ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<i64>>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, Option<String>>(7)?,
+                row.get::<_, String>(8)?,
+            ))
+        })?;
+
+        let mut downloads = Vec::new();
+        for row in rows {
+            let (
+                blob_kind,
+                blob_id,
+                expected_hash,
+                codec,
+                total_bytes,
+                downloaded_bytes,
+                part_path,
+                last_error,
+                updated_at,
+            ) = row?;
+            downloads.push(PendingDownload {
+                blob_kind: BlobKind::parse(&blob_kind).ok_or_else(|| {
+                    CoreError::Sqlite(rusqlite::Error::FromSqlConversionFailure(
+                        0,
+                        rusqlite::types::Type::Text,
+                        format!("unknown blob_kind: {blob_kind}").into(),
+                    ))
+                })?,
+                blob_id,
+                expected_hash,
+                codec,
+                total_bytes,
+                downloaded_bytes,
+                part_path,
+                last_error,
+                updated_at: parse_dt(&updated_at)?,
+            });
+        }
+        Ok(downloads)
+    }
+
+    pub fn remove_pending_download(
+        &self,
+        blob_kind: BlobKind,
+        blob_id: &str,
+    ) -> Result<(), CoreError> {
+        self.with_tx(|conn| {
+            conn.execute(
+                "DELETE FROM pending_downloads WHERE blob_kind = ?1 AND blob_id = ?2",
+                params![blob_kind.as_str(), blob_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn replace_peer_devices(&self, peers: &[DeviceInfo]) -> Result<(), CoreError> {
+        let now = Utc::now().to_rfc3339();
+        self.with_tx(|conn| {
+            conn.execute("DELETE FROM peer_devices", [])?;
+            let mut stmt = conn.prepare(
+                "INSERT INTO peer_devices (device_id, name, platform, tls_fingerprint, p2p_addr, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for peer in peers {
+                stmt.execute(params![
+                    peer.device_id.to_string(),
+                    peer.name,
+                    peer.platform,
+                    peer.tls_fingerprint,
+                    peer.p2p_addr,
+                    now,
+                ])?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn list_peer_devices(&self) -> Result<Vec<PeerDeviceRecord>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT device_id, name, platform, tls_fingerprint, p2p_addr, updated_at
+             FROM peer_devices
+             ORDER BY name ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, String>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (device_id, name, platform, tls_fingerprint, p2p_addr, updated_at) = row?;
+            out.push(PeerDeviceRecord {
+                device_id: Uuid::parse_str(&device_id)?,
+                name,
+                platform,
+                tls_fingerprint,
+                p2p_addr,
+                updated_at: parse_dt(&updated_at)?,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn resolve_local_track_path(
+        &self,
+        library_root: &Path,
+        track_id_or_hash: &str,
+    ) -> Result<Option<(PathBuf, String)>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT lf.relative_path, lf.codec
+             FROM local_files lf
+             LEFT JOIN tracks t
+               ON t.track_id = lf.track_id
+               OR (t.codec = lf.codec AND t.stream_hash = lf.stream_hash)
+             WHERE lf.track_id = ?1
+                OR lf.stream_hash = ?1
+                OR t.track_id = ?1
+                OR t.stream_hash = ?1
+             ORDER BY lf.relative_path ASC",
+        )?;
+        let rows = stmt.query_map(params![track_id_or_hash], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (rel_path, codec) = row?;
+            let full = library_root.join(&rel_path);
+            if full.is_file() {
+                return Ok(Some((full, codec)));
+            }
+        }
+        drop(stmt);
+
+        // Fallback for locally scanned Tracks still queued in `sync_outbox`.
+        let outbox_payload: Option<String> = conn
+            .query_row(
+                "SELECT payload_json FROM sync_outbox
+                 WHERE entity_type = 'track' AND entity_id = ?1
+                 ORDER BY outbox_id DESC LIMIT 1",
+                params![track_id_or_hash],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(json_str) = outbox_payload
+            && let Ok(track) = serde_json::from_str::<Track>(&json_str)
+        {
+            let mut stmt = conn.prepare(
+                "SELECT relative_path, codec FROM local_files
+                 WHERE codec = ?1 AND stream_hash = ?2
+                 ORDER BY relative_path ASC",
+            )?;
+            let rows = stmt.query_map(params![track.codec, track.stream_hash], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (rel_path, codec) = row?;
+                let full = library_root.join(&rel_path);
+                if full.is_file() {
+                    return Ok(Some((full, codec)));
+                }
+            }
+        }
+
+        Ok(None)
+    }
+
+    pub fn resolve_local_cover_art_path(
+        &self,
+        library_root: &Path,
+        art_hash: &str,
+    ) -> Result<Option<(PathBuf, String)>, CoreError> {
+        let row: Option<(String, Option<String>)> = {
+            let conn = self.conn.lock().expect("sqlite mutex poisoned");
+            conn.query_row(
+                "SELECT mime_type, local_cached_path FROM cover_art_blobs WHERE art_hash = ?1",
+                params![art_hash],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+        };
+        let Some((mime_type, cached)) = row else {
+            let fallback = library_root.join(".lomus").join("art").join(art_hash);
+            if fallback.is_file() {
+                return Ok(Some((fallback, "application/octet-stream".to_string())));
+            }
+            return Ok(None);
+        };
+        if let Some(path) = cached.map(PathBuf::from)
+            && path.is_file()
+        {
+            return Ok(Some((path, mime_type)));
+        }
+        let fallback = library_root.join(".lomus").join("art").join(art_hash);
+        if fallback.is_file() {
+            return Ok(Some((fallback, mime_type)));
+        }
+        Ok(None)
+    }
+
+    pub fn record_cover_art_cached_path(
+        &self,
+        art_hash: &str,
+        mime_type: &str,
+        byte_size: i64,
+        cached_path: &Path,
+    ) -> Result<(), CoreError> {
+        let path_str = cached_path.to_string_lossy().to_string();
+        self.with_tx(|conn| {
+            conn.execute(
+                "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(art_hash) DO UPDATE SET
+                    mime_type = excluded.mime_type,
+                    byte_size = excluded.byte_size,
+                    local_cached_path = excluded.local_cached_path",
+                params![art_hash, mime_type, byte_size, path_str],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn record_local_file_entry(&self, entry: &LocalFileRecord) -> Result<(), CoreError> {
+        self.with_tx(|conn| {
+            conn.execute(
+                "INSERT INTO local_files (
+                    relative_path, playlist_name, filename, file_size, mtime_ns,
+                    codec, stream_hash, track_id, last_tags_digest, last_seen_scan_id
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 ON CONFLICT(relative_path) DO UPDATE SET
+                    playlist_name = excluded.playlist_name,
+                    filename = excluded.filename,
+                    file_size = excluded.file_size,
+                    mtime_ns = excluded.mtime_ns,
+                    codec = excluded.codec,
+                    stream_hash = excluded.stream_hash,
+                    track_id = excluded.track_id,
+                    last_tags_digest = excluded.last_tags_digest,
+                    last_seen_scan_id = excluded.last_seen_scan_id",
+                params![
+                    entry.relative_path,
+                    entry.playlist_name,
+                    entry.filename,
+                    entry.file_size,
+                    entry.mtime_ns,
+                    entry.codec,
+                    entry.stream_hash,
+                    entry.track_id.map(|id| id.to_string()),
+                    entry.last_tags_digest,
+                    entry.last_seen_scan_id,
+                ],
+            )?;
             Ok(())
         })
     }

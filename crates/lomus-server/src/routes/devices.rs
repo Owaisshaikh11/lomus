@@ -1,9 +1,14 @@
 use crate::AppState;
-use crate::auth::{generate_bearer_token, hash_token, verify_bootstrap_secret};
+use crate::auth::{
+    AuthenticatedDevice, generate_bearer_token, hash_token, verify_bootstrap_secret,
+};
 use crate::error::ServerError;
 use axum::Json;
 use axum::extract::State;
-use lomus_core::{InitDeviceRequest, InitDeviceResponse};
+use lomus_core::{
+    DeviceInfo, DevicesListResponse, InitDeviceRequest, InitDeviceResponse,
+    UpdateDeviceEndpointRequest,
+};
 use uuid::Uuid;
 
 /// `POST /devices/init` — verifies `LOMUS_BOOTSTRAP_SECRET` and registers a **Device**.
@@ -52,6 +57,27 @@ pub async fn init_device(
     .execute(&mut *tx)
     .await?;
 
+    sqlx::query!(
+        "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state)
+         SELECT 'track', track_id::text, $1, 'pending'
+         FROM tracks
+         WHERE deleted_at IS NULL
+         ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
+        device_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query!(
+        "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state)
+         SELECT 'cover_art', art_hash, $1, 'pending'
+         FROM cover_art_blobs
+         ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
+        device_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+
     let catalog_seq =
         sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) AS \"seq!\" FROM catalog_changelog")
             .fetch_one(&mut *tx)
@@ -63,5 +89,103 @@ pub async fn init_device(
         device_id,
         bearer_token,
         catalog_seq,
+    }))
+}
+
+/// `GET /devices` — lists active **Devices** and their registered TLS fingerprints / P2P endpoints.
+pub async fn list_devices(
+    State(state): State<AppState>,
+    _device: AuthenticatedDevice,
+) -> Result<Json<DevicesListResponse>, ServerError> {
+    let rows = sqlx::query!(
+        "SELECT d.device_id, d.name, d.platform, d.tls_fingerprint, s.p2p_addr
+         FROM devices d
+         LEFT JOIN device_sync_state s ON s.device_id = d.device_id
+         WHERE d.revoked_at IS NULL
+         ORDER BY d.created_at ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let devices = rows
+        .into_iter()
+        .map(|row| DeviceInfo {
+            device_id: row.device_id,
+            name: row.name,
+            platform: row.platform,
+            tls_fingerprint: row.tls_fingerprint,
+            p2p_addr: row.p2p_addr,
+        })
+        .collect();
+
+    Ok(Json(DevicesListResponse { devices }))
+}
+
+/// `POST /devices/endpoint` — updates the calling **Device**'s `tls_fingerprint` and/or `p2p_addr`.
+pub async fn update_endpoint(
+    State(state): State<AppState>,
+    device: AuthenticatedDevice,
+    Json(req): Json<UpdateDeviceEndpointRequest>,
+) -> Result<Json<DeviceInfo>, ServerError> {
+    let mut tx = state.pool.begin().await?;
+
+    if let Some(fp) = req.tls_fingerprint {
+        let trimmed = fp.trim();
+        if trimmed.is_empty() {
+            return Err(ServerError::bad_request(
+                "invalid_tls_fingerprint",
+                "tls_fingerprint must not be empty",
+            ));
+        }
+        sqlx::query!(
+            "UPDATE devices SET tls_fingerprint = $2 WHERE device_id = $1",
+            device.device_id,
+            trimmed,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    if req.clear_p2p_addr {
+        sqlx::query!(
+            "UPDATE device_sync_state
+             SET p2p_addr = NULL,
+                 last_sync_at = now()
+             WHERE device_id = $1",
+            device.device_id,
+        )
+        .execute(&mut *tx)
+        .await?;
+    } else if let Some(p2p_addr) = req.p2p_addr {
+        sqlx::query!(
+            "UPDATE device_sync_state
+             SET p2p_addr = $2,
+                 last_sync_at = now()
+             WHERE device_id = $1",
+            device.device_id,
+            p2p_addr,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    let row = sqlx::query!(
+        "SELECT d.device_id, d.name, d.platform, d.tls_fingerprint, s.p2p_addr
+         FROM devices d
+         LEFT JOIN device_sync_state s ON s.device_id = d.device_id
+         WHERE d.device_id = $1",
+        device.device_id,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(Json(DeviceInfo {
+        device_id: row.device_id,
+        name: row.name,
+        platform: row.platform,
+        tls_fingerprint: row.tls_fingerprint,
+        p2p_addr: row.p2p_addr,
     }))
 }

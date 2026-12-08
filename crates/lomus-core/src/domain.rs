@@ -110,6 +110,84 @@ pub enum CatalogEntityType {
     CoverArt,
 }
 
+/// Blob kind transferred over LAN P2P and tracked in `blob_deliveries` / `pending_downloads`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlobKind {
+    Track,
+    CoverArt,
+}
+
+impl BlobKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Track => "track",
+            Self::CoverArt => "cover_art",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "track" => Some(Self::Track),
+            "cover_art" => Some(Self::CoverArt),
+            _ => None,
+        }
+    }
+}
+
+/// Per-**Device** delivery state tracked in Postgres `blob_deliveries`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlobDeliveryState {
+    Pending,
+    Delivered,
+    NotNeeded,
+}
+
+impl BlobDeliveryState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Delivered => "delivered",
+            Self::NotNeeded => "not_needed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "pending" => Some(Self::Pending),
+            "delivered" => Some(Self::Delivered),
+            "not_needed" => Some(Self::NotNeeded),
+            _ => None,
+        }
+    }
+}
+
+/// Resumable `.part` download tracked in local SQLite `pending_downloads`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingDownload {
+    pub blob_kind: BlobKind,
+    pub blob_id: String,
+    pub expected_hash: String,
+    pub codec: Option<String>,
+    pub total_bytes: Option<i64>,
+    pub downloaded_bytes: i64,
+    pub part_path: String,
+    pub last_error: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Cached peer **Device** record stored in local SQLite `peer_devices`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerDeviceRecord {
+    pub device_id: Uuid,
+    pub name: String,
+    pub platform: String,
+    pub tls_fingerprint: Option<String>,
+    pub p2p_addr: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
 impl CatalogEntityType {
     pub fn as_str(self) -> &'static str {
         match self {

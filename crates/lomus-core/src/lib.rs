@@ -3,6 +3,8 @@ pub mod credentials;
 pub mod domain;
 pub mod error;
 pub mod fs_ops;
+pub mod p2p;
+pub mod phase5;
 pub mod protocol;
 pub mod sanitize;
 pub mod scanner;
@@ -11,22 +13,33 @@ pub mod sync;
 
 pub use audio::{
     AudioInspection, CoverArtData, EMBEDDED_TAG_FIELDS, EmbeddedTags, SUPPORTED_AUDIO_EXTENSIONS,
-    inspect_audio_file, is_supported_audio_file, write_tags_to_temp_and_verify,
-    write_tags_to_temp_and_verify_with_fs,
+    inspect_audio_file, inspect_audio_file_with_ext, is_supported_audio_file,
+    write_tags_to_temp_and_verify, write_tags_to_temp_and_verify_with_fs,
 };
 
-pub use credentials::{CredentialStore, MemoryCredentialStore};
+pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{
-    ALL_TRACK_TAG_FIELDS, CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp,
-    PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary,
-    SyncOutboxItem, Track, TrackTag, validate_track_tag_field,
+    ALL_TRACK_TAG_FIELDS, BlobDeliveryState, BlobKind, CatalogEntityType, CoverArtBlob,
+    LocalFileRecord, MutationOp, PeerDeviceRecord, PendingDownload, PendingFsOp, PendingFsOpKind,
+    PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary, SyncOutboxItem, Track, TrackTag,
+    validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};
+pub use p2p::{
+    DiscoveredPeer, DiscoveryRegistration, LOMUS_MDNS_SERVICE_TYPE, MdnsPeerDiscovery,
+    MemoryPeerDiscovery, P2P_PROTOCOL_VERSION, P2pServerConfig, P2pServerHandle, PeerAnnouncement,
+    PeerDiscovery, PeerSource, ServeOptions, ServeSession, build_pinned_https_client,
+    build_rustls_server_config, cert_sha256_fingerprint, detect_lan_ipv4, detect_tailscale_ip,
+    ensure_tls_identity, generate_tls_identity, is_tailscale_ip, parse_http_range,
+    peer_https_base_url, start_p2p_server, start_serve_session,
+};
 pub use protocol::{
-    ApiErrorBody, AppliedMutation, CatalogDeltaEntry, CatalogDeltasResponse,
-    CatalogMutationsRequest, CatalogMutationsResponse, CollisionErrorDetails, InitDeviceRequest,
-    InitDeviceResponse, MutationItem,
+    ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,
+    CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest, CatalogMutationsResponse,
+    CollisionErrorDetails, DeviceInfo, DevicesListResponse, InitDeviceRequest, InitDeviceResponse,
+    MutationItem, P2pHealthResponse, PendingBlobSource, PendingBlobsResponse,
+    UpdateDeviceEndpointRequest,
 };
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,
@@ -35,5 +48,6 @@ pub use sanitize::{
 pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
-    InitOptions, SyncSummary, init_device, sync_device, sync_device_with_fs, update_track_tags,
+    InitOptions, SyncOptions, SyncSummary, init_device, sync_device, sync_device_with_fs,
+    sync_device_with_options, update_track_tags,
 };

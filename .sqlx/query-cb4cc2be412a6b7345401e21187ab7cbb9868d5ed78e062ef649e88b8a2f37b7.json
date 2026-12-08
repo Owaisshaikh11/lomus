@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state)\n         SELECT 'cover_art', art_hash, $1, 'pending'\n         FROM cover_art_blobs\n         ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb4cc2be412a6b7345401e21187ab7cbb9868d5ed78e062ef649e88b8a2f37b7"
+}

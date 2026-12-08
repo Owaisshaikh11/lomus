@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_sync_state\n             SET p2p_addr = $2,\n                 last_sync_at = now()\n             WHERE device_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fab61dfed5b69b10e339bfd27fb5d57c7de2824c63dec70ccdee6d6297904864"
+}

@@ -156,19 +156,25 @@ pub fn is_supported_audio_file(path: &Path) -> bool {
 
 /// Inspects an audio file, returning its `(codec, stream_hash)`, audio properties, and tags.
 pub fn inspect_audio_file(path: &Path) -> Result<AudioInspection, CoreError> {
-    let is_flac_ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"));
+    inspect_audio_file_with_ext(path, None)
+}
+
+/// Inspects an audio file using an optional extension hint (e.g. for `.part` staging files).
+pub fn inspect_audio_file_with_ext(
+    path: &Path,
+    ext_hint: Option<&str>,
+) -> Result<AudioInspection, CoreError> {
+    let effective_ext = ext_hint.or_else(|| path.extension().and_then(|e| e.to_str()));
+    let is_flac_ext = effective_ext.is_some_and(|ext| ext.eq_ignore_ascii_case("flac"));
 
     let (codec, stream_hash, duration_ms, sample_rate_hz, channels, bit_depth) =
         if is_flac_ext || starts_with_flac_magic(path) {
-            inspect_flac_stream(path)?
+            inspect_flac_stream(path, effective_ext)?
         } else {
-            inspect_non_flac_stream(path)?
+            inspect_non_flac_stream(path, effective_ext)?
         };
 
-    let tags = read_embedded_tags(path, &codec)?;
+    let tags = read_embedded_tags(path, &codec, effective_ext)?;
     let tags_digest = tags.digest();
 
     Ok(AudioInspection {
@@ -266,7 +272,10 @@ type StreamIdentityTuple = (
     Option<i16>,
 );
 
-fn inspect_flac_stream(path: &Path) -> Result<StreamIdentityTuple, CoreError> {
+fn inspect_flac_stream(
+    path: &Path,
+    ext_hint: Option<&str>,
+) -> Result<StreamIdentityTuple, CoreError> {
     let tag = metaflac::Tag::read_from_path(path).map_err(|err| CoreError::AudioParse {
         path: path.to_path_buf(),
         message: err.to_string(),
@@ -292,7 +301,7 @@ fn inspect_flac_stream(path: &Path) -> Result<StreamIdentityTuple, CoreError> {
     let stream_hash = if stream_info.md5.iter().any(|&b| b != 0) {
         hex::encode(&stream_info.md5)
     } else {
-        decode_flac_pcm_sha256(path)?
+        decode_flac_pcm_sha256(path, ext_hint)?
     };
 
     Ok((
@@ -305,8 +314,8 @@ fn inspect_flac_stream(path: &Path) -> Result<StreamIdentityTuple, CoreError> {
     ))
 }
 
-fn decode_flac_pcm_sha256(path: &Path) -> Result<String, CoreError> {
-    let (mut format, track_id, params) = open_symphonia_audio_track(path)?;
+fn decode_flac_pcm_sha256(path: &Path, ext_hint: Option<&str>) -> Result<String, CoreError> {
+    let (mut format, track_id, params) = open_symphonia_audio_track(path, ext_hint)?;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&params, &AudioDecoderOptions::default())
         .map_err(|err| CoreError::AudioParse {
@@ -365,8 +374,11 @@ fn decode_flac_pcm_sha256(path: &Path) -> Result<String, CoreError> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-fn inspect_non_flac_stream(path: &Path) -> Result<StreamIdentityTuple, CoreError> {
-    let (mut format, track_id, params) = open_symphonia_audio_track(path)?;
+fn inspect_non_flac_stream(
+    path: &Path,
+    ext_hint: Option<&str>,
+) -> Result<StreamIdentityTuple, CoreError> {
+    let (mut format, track_id, params) = open_symphonia_audio_track(path, ext_hint)?;
     let is_wave_container = format.format_info().format == FORMAT_ID_WAVE;
     let codec = map_symphonia_codec(&params, is_wave_container, path)?;
 
@@ -437,6 +449,7 @@ fn inspect_non_flac_stream(path: &Path) -> Result<StreamIdentityTuple, CoreError
 
 fn open_symphonia_audio_track(
     path: &Path,
+    ext_hint: Option<&str>,
 ) -> Result<
     (
         Box<dyn symphonia::core::formats::FormatReader>,
@@ -449,7 +462,7 @@ fn open_symphonia_audio_track(
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+    if let Some(ext) = ext_hint.or_else(|| path.extension().and_then(|e| e.to_str())) {
         hint.with_extension(ext);
     }
 
@@ -509,25 +522,36 @@ fn map_symphonia_codec(
     Ok(codec.to_string())
 }
 
-fn open_lofty_tagged_file(path: &Path) -> Result<lofty::file::TaggedFile, CoreError> {
-    let probe = Probe::open(path)
-        .map_err(|err| CoreError::AudioParse {
-            path: path.to_path_buf(),
-            message: format!("failed to open file for tag probe: {err}"),
-        })?
-        .guess_file_type()
-        .map_err(|err| CoreError::AudioParse {
-            path: path.to_path_buf(),
-            message: format!("failed to detect audio file type: {err}"),
-        })?;
+fn open_lofty_tagged_file(
+    path: &Path,
+    ext_hint: Option<&str>,
+) -> Result<lofty::file::TaggedFile, CoreError> {
+    let probe = Probe::open(path).map_err(|err| CoreError::AudioParse {
+        path: path.to_path_buf(),
+        message: format!("failed to open file for tag probe: {err}"),
+    })?;
+    let probe = if let Some(ft) = ext_hint.and_then(lofty::file::FileType::from_ext) {
+        probe.set_file_type(ft)
+    } else {
+        probe
+            .guess_file_type()
+            .map_err(|err| CoreError::AudioParse {
+                path: path.to_path_buf(),
+                message: format!("failed to detect audio file type: {err}"),
+            })?
+    };
     probe.read().map_err(|err| CoreError::AudioParse {
         path: path.to_path_buf(),
         message: format!("failed to read tags: {err}"),
     })
 }
 
-fn read_embedded_tags(path: &Path, codec: &str) -> Result<EmbeddedTags, CoreError> {
-    let tagged_file = match open_lofty_tagged_file(path) {
+fn read_embedded_tags(
+    path: &Path,
+    codec: &str,
+    ext_hint: Option<&str>,
+) -> Result<EmbeddedTags, CoreError> {
+    let tagged_file = match open_lofty_tagged_file(path, ext_hint) {
         Ok(tf) => tf,
         Err(_) if codec == "flac" => return Ok(EmbeddedTags::default()),
         Err(err) => return Err(err),
@@ -592,7 +616,7 @@ fn select_primary_picture(pictures: &[Picture]) -> Option<&Picture> {
 }
 
 fn write_tags_in_file(path: &Path, tags: &EmbeddedTags) -> Result<(), CoreError> {
-    let mut tagged_file = open_lofty_tagged_file(path)?;
+    let mut tagged_file = open_lofty_tagged_file(path, None)?;
 
     let primary_type = tagged_file.primary_tag_type();
     if tagged_file.tag(primary_type).is_none() {

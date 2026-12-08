@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE tracks\n             SET canonical_filename = $2,\n                 filename_edited_at = $3,\n                 filename_edited_by = $4,\n                 blob_state = $5,\n                 version = version + 1,\n                 deleted_at = NULL,\n                 deleted_by = NULL\n             WHERE track_id = $1 AND version = $6\n             RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,\n                       channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,\n                       blob_state, date_added, version, deleted_at, deleted_by",
+  "query": "UPDATE tracks\n             SET canonical_filename = $2,\n                 filename_edited_at = $3,\n                 filename_edited_by = $4,\n                 blob_state = CASE WHEN tracks.blob_state = 'delivered' THEN 'delivered' ELSE $5 END,\n                 version = version + 1,\n                 deleted_at = NULL,\n                 deleted_by = NULL\n             WHERE track_id = $1 AND version = $6\n             RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,\n                       channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,\n                       blob_state, date_added, version, deleted_at, deleted_by",
   "describe": {
     "columns": [
       {
@@ -209,5 +209,5 @@
       true
     ]
   },
-  "hash": "440db5e8a79d95a2f22795b76c9ff7e7a36ecaca5d163fa29ed6bc2691ad8180"
+  "hash": "dd295bc0bfd033e5b3ee446b4adb4c941a023fafe125d7d677803f0763cdb247"
 }

@@ -25,6 +25,7 @@ uuid.workspace = true
 lofty.workspace = true
 reqwest.workspace = true
 tempfile.workspace = true
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

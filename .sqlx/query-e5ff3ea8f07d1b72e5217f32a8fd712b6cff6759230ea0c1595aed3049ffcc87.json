@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state)\n         SELECT 'track', track_id::text, $1, 'pending'\n         FROM tracks\n         WHERE deleted_at IS NULL\n         ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e5ff3ea8f07d1b72e5217f32a8fd712b6cff6759230ea0c1595aed3049ffcc87"
+}
