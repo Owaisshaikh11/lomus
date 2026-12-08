@@ -5,10 +5,10 @@ use crate::domain::{
     Track,
 };
 use crate::error::CoreError;
-use crate::fs_ops::retry_on_sharing_violation;
+use crate::fs_ops::{FsOps, retry_on_sharing_violation};
 use crate::p2p::{
-    DiscoveredPeer, PeerDiscovery, PeerSource, build_pinned_https_client, ensure_tls_identity,
-    peer_https_base_url,
+    DeviceDiscovery, DiscoveredDevice, DiscoverySource, build_pinned_https_client,
+    ensure_tls_identity, peer_https_base_url,
 };
 use crate::protocol::{
     BlobAckItem, BlobsAckRequest, BlobsAckResponse, DeviceInfo, DevicesListResponse,
@@ -19,6 +19,7 @@ use crate::sync::{SyncDiskContext, materialize_track_tags_on_disk, parse_http_er
 use chrono::Utc;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, RANGE};
+use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -29,45 +30,64 @@ use std::time::{Duration, UNIX_EPOCH};
 use uuid::Uuid;
 
 #[derive(Debug, Default)]
-pub(crate) struct Phase5Stats {
+pub(crate) struct BlobTransferStats {
     pub downloaded_tracks: usize,
     pub downloaded_cover_arts: usize,
     pub resumed_downloads: usize,
     pub acked_blobs: usize,
 }
 
-struct PeerCandidate {
+struct DeviceEndpoint {
     device_id: Uuid,
     addr: SocketAddr,
     tls_fingerprint: String,
-    source: PeerSource,
+    source: DiscoverySource,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_phase5_blob_transfers(
+struct BlobDownloadSpec<'a> {
+    kind: BlobKind,
+    id: &'a str,
+    expected_hash: &'a str,
+    codec: Option<&'a str>,
+    part_path: &'a Path,
+}
+
+pub(crate) struct BlobTransferContext<'a> {
+    pub client: &'a reqwest::Client,
+    pub credentials: &'a dyn CredentialStore,
+    pub device_id: Uuid,
+    pub server_url: &'a str,
+    pub token: &'a str,
+    pub discovery: &'a dyn DeviceDiscovery,
+    pub discovery_timeout: Duration,
+}
+
+pub(crate) async fn transfer_missing_blobs(
     ctx: &mut SyncDiskContext<'_>,
-    client: &reqwest::Client,
-    credentials: &dyn CredentialStore,
-    device_id: Uuid,
-    server_url: &str,
-    token: &str,
-    discovery: &dyn PeerDiscovery,
-    discovery_timeout: Duration,
-) -> Result<Phase5Stats, CoreError> {
-    let mut stats = Phase5Stats::default();
+    net: &BlobTransferContext<'_>,
+) -> Result<BlobTransferStats, CoreError> {
+    let mut stats = BlobTransferStats::default();
+    let client = net.client;
+    let credentials = net.credentials;
+    let device_id = net.device_id;
+    let server_url = net.server_url;
+    let token = net.token;
+    let discovery = net.discovery;
+    let discovery_timeout = net.discovery_timeout;
 
     ensure_registered_tls_identity(client, credentials, device_id, server_url, token).await?;
 
-    let devices_resp = fetch_devices(client, server_url, token).await?;
-    ctx.store.replace_peer_devices(&devices_resp.devices)?;
-    let peers_by_id: HashMap<Uuid, DeviceInfo> = devices_resp
+    let devices_resp: DevicesListResponse =
+        get_json(client, &format!("{server_url}/devices"), token).await?;
+    let remote_devices: HashMap<Uuid, DeviceInfo> = devices_resp
         .devices
         .into_iter()
         .filter(|d| d.device_id != device_id)
         .map(|d| (d.device_id, d))
         .collect();
 
-    let pending_resp = fetch_pending_blobs(client, server_url, token).await?;
+    let pending_resp: PendingBlobsResponse =
+        get_json(client, &format!("{server_url}/blobs/pending"), token).await?;
     let mut pending_holders: HashMap<(BlobKind, String), Vec<Uuid>> = HashMap::new();
     for entry in pending_resp.pending {
         pending_holders.insert((entry.blob_kind, entry.blob_id), entry.holder_device_ids);
@@ -85,7 +105,6 @@ pub(crate) async fn run_phase5_blob_transfers(
         }
     };
 
-    // Satisfy extra Playlist placements for Tracks already present locally.
     let active_playlists: HashMap<Uuid, Playlist> = ctx
         .store
         .list_playlists()?
@@ -120,6 +139,7 @@ pub(crate) async fn run_phase5_blob_transfers(
         names.dedup();
     }
 
+    let mut needed_track_ids: HashSet<String> = HashSet::new();
     let mut tracks_needing_download: Vec<(Track, Vec<String>)> = Vec::new();
     for track in active_tracks {
         let Some(target_playlists) = memberships_by_track.get(&track.track_id) else {
@@ -128,10 +148,12 @@ pub(crate) async fn run_phase5_blob_transfers(
         if target_playlists.is_empty() {
             continue;
         }
+        let id_str = track.track_id.to_string();
+        needed_track_ids.insert(id_str.clone());
 
         if let Some((existing_path, _)) = ctx
             .store
-            .resolve_local_track_path(ctx.library_root, &track.track_id.to_string())?
+            .resolve_local_track_path(ctx.library_root, &id_str)?
         {
             place_existing_track_into_missing_playlists(
                 ctx,
@@ -139,7 +161,6 @@ pub(crate) async fn run_phase5_blob_transfers(
                 &existing_path,
                 target_playlists,
             )?;
-            let id_str = track.track_id.to_string();
             if pending_holders.contains_key(&(BlobKind::Track, id_str.clone())) {
                 push_ack(BlobKind::Track, id_str, BlobDeliveryState::Delivered);
             }
@@ -148,23 +169,21 @@ pub(crate) async fn run_phase5_blob_transfers(
         }
     }
 
-    // Collect Cover Art hashes referenced by live Tracks that are not yet cached locally.
-    let mut missing_cover_arts: BTreeMap<String, (String, Vec<Uuid>)> = BTreeMap::new();
     let cover_art_meta: HashMap<String, String> = ctx
         .store
         .list_cover_art_blobs()?
         .into_iter()
         .map(|(art, _)| (art.art_hash, art.mime_type))
         .collect();
-    let mut tracks_by_art: HashMap<String, Vec<Uuid>> = HashMap::new();
+    let mut missing_cover_arts: BTreeMap<String, (String, Vec<Uuid>)> = BTreeMap::new();
+    let mut referenced_art_hashes: HashSet<String> = HashSet::new();
+
     for tag in ctx.store.list_all_track_tags()? {
         if tag.field_name == "cover_art_hash"
             && let Some(art_hash) = tag.field_value
+            && needed_track_ids.contains(&tag.track_id.to_string())
         {
-            tracks_by_art
-                .entry(art_hash.clone())
-                .or_default()
-                .push(tag.track_id);
+            referenced_art_hashes.insert(art_hash.clone());
             if ctx
                 .store
                 .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
@@ -185,40 +204,56 @@ pub(crate) async fn run_phase5_blob_transfers(
             }
         }
     }
+
+    // Acknowledge unreferenced or tombstoned pending blobs as `not_needed`.
     for (kind, blob_id) in pending_holders.keys() {
-        if *kind == BlobKind::CoverArt
-            && ctx
-                .store
-                .resolve_local_cover_art_path(ctx.library_root, blob_id)?
-                .is_none()
-        {
-            let mime = cover_art_meta
-                .get(blob_id)
-                .cloned()
-                .unwrap_or_else(|| "application/octet-stream".to_string());
-            missing_cover_arts
-                .entry(blob_id.clone())
-                .or_insert_with(|| (mime, Vec::new()));
+        match kind {
+            BlobKind::Track if !needed_track_ids.contains(blob_id) => {
+                push_ack(
+                    BlobKind::Track,
+                    blob_id.clone(),
+                    BlobDeliveryState::NotNeeded,
+                );
+            }
+            BlobKind::CoverArt if !referenced_art_hashes.contains(blob_id) => {
+                if ctx
+                    .store
+                    .resolve_local_cover_art_path(ctx.library_root, blob_id)?
+                    .is_some()
+                {
+                    push_ack(
+                        BlobKind::CoverArt,
+                        blob_id.clone(),
+                        BlobDeliveryState::Delivered,
+                    );
+                } else {
+                    push_ack(
+                        BlobKind::CoverArt,
+                        blob_id.clone(),
+                        BlobDeliveryState::NotNeeded,
+                    );
+                }
+            }
+            _ => {}
         }
     }
 
     let needs_network = !missing_cover_arts.is_empty() || !tracks_needing_download.is_empty();
-    let discovered_peers = if needs_network {
+    let discovered_devices = if needs_network {
         discovery.discover(device_id, discovery_timeout)?
     } else {
         Vec::new()
     };
 
-    // Download missing Cover Art blobs first so placed Tracks can embed them immediately.
     for (art_hash, (mime_type, referencing_tracks)) in missing_cover_arts {
         let holder_ids = pending_holders
             .get(&(BlobKind::CoverArt, art_hash.clone()))
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let candidates = build_peer_candidates(holder_ids, &peers_by_id, &discovered_peers);
+        let candidates = build_device_endpoints(holder_ids, &remote_devices, &discovered_devices);
         if candidates.is_empty() {
             ctx.warnings.push(format!(
-                "No reachable peer with registered TLS fingerprint for Cover Art {art_hash}"
+                "No reachable Device with registered TLS fingerprint for Cover Art {art_hash}"
             ));
             continue;
         }
@@ -228,16 +263,21 @@ pub(crate) async fn run_phase5_blob_transfers(
             .join(".lomus")
             .join("tmp")
             .join(format!("{art_hash}.part"));
-        let resumed = download_with_candidates(
-            ctx,
-            BlobKind::CoverArt,
-            &art_hash,
-            &art_hash,
-            None,
-            &part_path,
-            &candidates,
-        )
-        .await?;
+        let spec = BlobDownloadSpec {
+            kind: BlobKind::CoverArt,
+            id: &art_hash,
+            expected_hash: &art_hash,
+            codec: None,
+            part_path: &part_path,
+        };
+
+        let resumed = match download_with_candidates(ctx, &spec, &candidates).await {
+            Ok(r) => r,
+            Err(err) => {
+                flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
+                return Err(err);
+            }
+        };
         if resumed {
             stats.resumed_downloads += 1;
         }
@@ -247,8 +287,9 @@ pub(crate) async fn run_phase5_blob_transfers(
             let _ = fs::remove_file(&part_path);
             ctx.store
                 .remove_pending_download(BlobKind::CoverArt, &art_hash)?;
+            flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
             return Err(CoreError::BlobHashMismatch {
-                blob_kind: "cover_art".to_string(),
+                blob_kind: BlobKind::CoverArt,
                 blob_id: art_hash.clone(),
                 expected: art_hash,
                 actual: actual_hash,
@@ -276,18 +317,16 @@ pub(crate) async fn run_phase5_blob_transfers(
         }
     }
 
-    // Download missing Audio Tracks into <Library Root>/.lomus/tmp/<hash>.part, verify stream hash,
-    // and atomically place into all target Playlist directories.
     for (track, target_playlists) in tracks_needing_download {
         let track_id_str = track.track_id.to_string();
         let holder_ids = pending_holders
             .get(&(BlobKind::Track, track_id_str.clone()))
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let candidates = build_peer_candidates(holder_ids, &peers_by_id, &discovered_peers);
+        let candidates = build_device_endpoints(holder_ids, &remote_devices, &discovered_devices);
         if candidates.is_empty() {
             ctx.warnings.push(format!(
-                "No reachable peer with registered TLS fingerprint for Track {} ({})",
+                "No reachable Device with registered TLS fingerprint for Track {} ({})",
                 track.canonical_filename, track.track_id
             ));
             continue;
@@ -298,16 +337,21 @@ pub(crate) async fn run_phase5_blob_transfers(
             .join(".lomus")
             .join("tmp")
             .join(format!("{}.part", track.stream_hash));
-        let resumed = download_with_candidates(
-            ctx,
-            BlobKind::Track,
-            &track_id_str,
-            &track.stream_hash,
-            Some(&track.codec),
-            &part_path,
-            &candidates,
-        )
-        .await?;
+        let spec = BlobDownloadSpec {
+            kind: BlobKind::Track,
+            id: &track_id_str,
+            expected_hash: &track.stream_hash,
+            codec: Some(&track.codec),
+            part_path: &part_path,
+        };
+
+        let resumed = match download_with_candidates(ctx, &spec, &candidates).await {
+            Ok(r) => r,
+            Err(err) => {
+                flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
+                return Err(err);
+            }
+        };
         if resumed {
             stats.resumed_downloads += 1;
         }
@@ -321,8 +365,9 @@ pub(crate) async fn run_phase5_blob_transfers(
             let _ = fs::remove_file(&part_path);
             ctx.store
                 .remove_pending_download(BlobKind::Track, &track_id_str)?;
+            flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
             return Err(CoreError::BlobHashMismatch {
-                blob_kind: "track".to_string(),
+                blob_kind: BlobKind::Track,
                 blob_id: track_id_str,
                 expected: format!("{}:{}", track.codec, track.stream_hash),
                 actual: format!("{}:{}", inspected.codec, inspected.stream_hash),
@@ -352,6 +397,42 @@ pub(crate) async fn run_phase5_blob_transfers(
     Ok(stats)
 }
 
+async fn flush_pending_acks(
+    client: &reqwest::Client,
+    server_url: &str,
+    token: &str,
+    acks: &mut Vec<BlobAckItem>,
+    stats: &mut BlobTransferStats,
+) {
+    if acks.is_empty() {
+        return;
+    }
+    let batch = std::mem::take(acks);
+    if let Ok(resp) = post_blobs_ack(client, server_url, token, batch).await {
+        stats.acked_blobs += resp.updated;
+    }
+}
+
+async fn parse_json_response<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, CoreError> {
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(parse_http_error(
+            status,
+            resp.text().await.unwrap_or_default(),
+        ));
+    }
+    resp.json().await.map_err(CoreError::from)
+}
+
+async fn get_json<T: DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+) -> Result<T, CoreError> {
+    let resp = client.get(url).bearer_auth(token).send().await?;
+    parse_json_response(resp).await
+}
+
 async fn ensure_registered_tls_identity(
     client: &reqwest::Client,
     credentials: &dyn CredentialStore,
@@ -373,54 +454,8 @@ async fn ensure_registered_tls_identity(
         })
         .send()
         .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
+    let _: DeviceInfo = parse_json_response(resp).await?;
     Ok(())
-}
-
-async fn fetch_devices(
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
-) -> Result<DevicesListResponse, CoreError> {
-    let resp = client
-        .get(format!("{server_url}/devices"))
-        .bearer_auth(token)
-        .send()
-        .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    resp.json().await.map_err(CoreError::from)
-}
-
-async fn fetch_pending_blobs(
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
-) -> Result<PendingBlobsResponse, CoreError> {
-    let resp = client
-        .get(format!("{server_url}/blobs/pending"))
-        .bearer_auth(token)
-        .send()
-        .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    resp.json().await.map_err(CoreError::from)
 }
 
 async fn post_blobs_ack(
@@ -435,32 +470,23 @@ async fn post_blobs_ack(
         .json(&BlobsAckRequest { acks })
         .send()
         .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    resp.json().await.map_err(CoreError::from)
+    parse_json_response(resp).await
 }
 
-fn build_peer_candidates(
+fn build_device_endpoints(
     holder_ids: &[Uuid],
-    peers_by_id: &HashMap<Uuid, DeviceInfo>,
-    discovered: &[DiscoveredPeer],
-) -> Vec<PeerCandidate> {
+    remote_devices: &HashMap<Uuid, DeviceInfo>,
+    discovered: &[DiscoveredDevice],
+) -> Vec<DeviceEndpoint> {
     let mut out = Vec::new();
     let mut seen: HashSet<(Uuid, SocketAddr)> = HashSet::new();
-
     let matches_holder = |id: &Uuid| holder_ids.is_empty() || holder_ids.contains(id);
 
-    // 1. Prefer discovered LAN peers (mDNS or trait-provided).
-    for peer in discovered {
-        if !matches_holder(&peer.device_id) {
+    for device in discovered {
+        if !matches_holder(&device.device_id) {
             continue;
         }
-        let Some(info) = peers_by_id.get(&peer.device_id) else {
+        let Some(info) = remote_devices.get(&device.device_id) else {
             continue;
         };
         let Some(expected_fp) = info
@@ -470,19 +496,18 @@ fn build_peer_candidates(
         else {
             continue;
         };
-        if seen.insert((peer.device_id, peer.addr)) {
-            out.push(PeerCandidate {
-                device_id: peer.device_id,
-                addr: peer.addr,
+        if seen.insert((device.device_id, device.addr)) {
+            out.push(DeviceEndpoint {
+                device_id: device.device_id,
+                addr: device.addr,
                 tls_fingerprint: expected_fp.clone(),
-                source: peer.source,
+                source: device.source,
             });
         }
     }
 
-    // 2. Fallback to Tailscale / Catalog-registered `p2p_addr` endpoints.
-    for (peer_id, info) in peers_by_id {
-        if !matches_holder(peer_id) {
+    for (device_id, info) in remote_devices {
+        if !matches_holder(device_id) {
             continue;
         }
         let Some(expected_fp) = info
@@ -498,12 +523,12 @@ fn build_peer_candidates(
         let Ok(addr) = addr_str.parse::<SocketAddr>() else {
             continue;
         };
-        if seen.insert((*peer_id, addr)) {
-            out.push(PeerCandidate {
-                device_id: *peer_id,
+        if seen.insert((*device_id, addr)) {
+            out.push(DeviceEndpoint {
+                device_id: *device_id,
                 addr,
                 tls_fingerprint: expected_fp.clone(),
-                source: PeerSource::Tailscale,
+                source: DiscoverySource::Tailscale,
             });
         }
     }
@@ -513,34 +538,20 @@ fn build_peer_candidates(
 
 async fn download_with_candidates(
     ctx: &mut SyncDiskContext<'_>,
-    blob_kind: BlobKind,
-    blob_id: &str,
-    expected_hash: &str,
-    codec: Option<&str>,
-    part_path: &Path,
-    candidates: &[PeerCandidate],
+    spec: &BlobDownloadSpec<'_>,
+    candidates: &[DeviceEndpoint],
 ) -> Result<bool, CoreError> {
-    if let Some(parent) = part_path.parent() {
+    if let Some(parent) = spec.part_path.parent() {
         fs::create_dir_all(parent)?;
     }
 
     let mut last_err: Option<CoreError> = None;
     for candidate in candidates {
-        match download_from_peer_resumable(
-            ctx,
-            blob_kind,
-            blob_id,
-            expected_hash,
-            codec,
-            part_path,
-            candidate,
-        )
-        .await
-        {
+        match download_from_device_resumable(ctx, spec, candidate).await {
             Ok(resumed) => return Ok(resumed),
             Err(err) => {
                 ctx.warnings.push(format!(
-                    "P2P download attempt from peer {} ({:?} {}) failed: {err}",
+                    "P2P download attempt from Device {} ({:?} {}) failed: {err}",
                     candidate.device_id, candidate.source, candidate.addr
                 ));
                 last_err = Some(err);
@@ -550,137 +561,140 @@ async fn download_with_candidates(
 
     Err(last_err.unwrap_or_else(|| {
         CoreError::P2p(format!(
-            "no peer succeeded for {} {blob_id}",
-            blob_kind.as_str()
+            "no Device succeeded for {} {}",
+            spec.kind.as_str(),
+            spec.id
         ))
     }))
 }
 
-async fn download_from_peer_resumable(
+async fn download_from_device_resumable(
     ctx: &SyncDiskContext<'_>,
-    blob_kind: BlobKind,
-    blob_id: &str,
-    expected_hash: &str,
-    codec: Option<&str>,
-    part_path: &Path,
-    candidate: &PeerCandidate,
+    spec: &BlobDownloadSpec<'_>,
+    endpoint: &DeviceEndpoint,
 ) -> Result<bool, CoreError> {
-    let existing_bytes = fs::metadata(part_path).map(|m| m.len()).unwrap_or(0);
-    let resumed = existing_bytes > 0;
-    let part_path_str = part_path.to_string_lossy().to_string();
-
-    ctx.store.upsert_pending_download(&PendingDownload {
-        blob_kind,
-        blob_id: blob_id.to_string(),
-        expected_hash: expected_hash.to_string(),
-        codec: codec.map(str::to_string),
-        total_bytes: None,
-        downloaded_bytes: existing_bytes as i64,
-        part_path: part_path_str.clone(),
-        last_error: None,
-        updated_at: Utc::now(),
-    })?;
-
-    let client = build_pinned_https_client(&candidate.tls_fingerprint)?;
+    let client = build_pinned_https_client(&endpoint.tls_fingerprint)?;
     let url = format!(
         "{}/p2p/v1/blobs/{}/{}",
-        peer_https_base_url(candidate.addr),
-        blob_kind.as_str(),
-        blob_id
+        peer_https_base_url(endpoint.addr),
+        spec.kind.as_str(),
+        spec.id
     );
 
-    let mut req = client.get(&url);
-    if existing_bytes > 0 {
-        req = req.header(RANGE, format!("bytes={existing_bytes}-"));
-    }
+    let mut attempt_from_zero = false;
+    loop {
+        let existing_bytes = if attempt_from_zero {
+            0
+        } else {
+            fs::metadata(spec.part_path).map(|m| m.len()).unwrap_or(0)
+        };
+        let resumed = existing_bytes > 0;
+        persist_pending_download(ctx, spec, None, existing_bytes, None)?;
 
-    let mut resp = match req.send().await {
-        Ok(r) => r,
-        Err(err) => {
-            let core_err = CoreError::from(err);
-            let _ = record_pending_download_err(
-                ctx,
-                blob_kind,
-                blob_id,
-                expected_hash,
-                codec,
-                None,
-                existing_bytes,
-                &part_path_str,
-                &core_err.to_string(),
+        let mut req = client.get(&url);
+        if existing_bytes > 0 {
+            req = req.header(RANGE, format!("bytes={existing_bytes}-"));
+        }
+
+        let resp = match req.send().await {
+            Ok(r) => r,
+            Err(err) => {
+                let core_err = CoreError::from(err);
+                let _ = persist_pending_download(
+                    ctx,
+                    spec,
+                    None,
+                    existing_bytes,
+                    Some(&core_err.to_string()),
+                );
+                return Err(core_err);
+            }
+        };
+
+        let status = resp.status();
+        if status == StatusCode::RANGE_NOT_SATISFIABLE {
+            if let Some((_, _, total)) = parse_content_range(resp.headers())
+                && total == existing_bytes
+                && total > 0
+            {
+                return Ok(resumed);
+            }
+            if !attempt_from_zero {
+                let _ = fs::remove_file(spec.part_path);
+                attempt_from_zero = true;
+                continue;
+            }
+        }
+
+        if !status.is_success() {
+            let msg = format!(
+                "remote Device {} returned HTTP {} for {}",
+                endpoint.device_id,
+                status.as_u16(),
+                url
             );
-            return Err(core_err);
+            let _ = persist_pending_download(ctx, spec, None, existing_bytes, Some(&msg));
+            return Err(CoreError::P2p(msg));
         }
-    };
 
+        return stream_response_to_part(ctx, spec, resp, existing_bytes).await;
+    }
+}
+
+async fn stream_response_to_part(
+    ctx: &SyncDiskContext<'_>,
+    spec: &BlobDownloadSpec<'_>,
+    mut resp: reqwest::Response,
+    existing_bytes: u64,
+) -> Result<bool, CoreError> {
     let status = resp.status();
-    if status == StatusCode::RANGE_NOT_SATISFIABLE {
-        if let Some(total) = parse_content_range_total(resp.headers())
-            && total == existing_bytes
-            && total > 0
-        {
-            return Ok(resumed);
-        }
-        // Reset corrupt oversized .part and retry from 0.
-        let _ = fs::remove_file(part_path);
-        return Box::pin(download_from_peer_resumable_from_zero(
-            ctx,
-            blob_kind,
-            blob_id,
-            expected_hash,
-            codec,
-            part_path,
-            &client,
-            &url,
-        ))
-        .await
-        .map(|()| false);
-    }
-
-    if !status.is_success() {
-        let msg = format!(
-            "peer {} returned HTTP {} for {}",
-            candidate.device_id,
-            status.as_u16(),
-            url
-        );
-        let _ = record_pending_download_err(
-            ctx,
-            blob_kind,
-            blob_id,
-            expected_hash,
-            codec,
-            None,
-            existing_bytes,
-            &part_path_str,
-            &msg,
-        );
-        return Err(CoreError::P2p(msg));
-    }
-
     let expected_chunk_len = resp
         .headers()
         .get(CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse::<u64>().ok());
 
-    let (mut file, mut written_total, total_bytes) = if status == StatusCode::PARTIAL_CONTENT {
-        let total = parse_content_range_total(resp.headers()).map(|n| n as i64);
+    let (mut file, mut written_total, total_bytes, resumed) = if status
+        == StatusCode::PARTIAL_CONTENT
+    {
+        let Some((start, _end, total)) = parse_content_range(resp.headers()) else {
+            let err = CoreError::P2p(format!(
+                "missing or invalid Content-Range in 206 response for {}",
+                spec.id
+            ));
+            let _ =
+                persist_pending_download(ctx, spec, None, existing_bytes, Some(&err.to_string()));
+            return Err(err);
+        };
+        if start != existing_bytes {
+            let err = CoreError::P2p(format!(
+                "Content-Range start {start} did not match requested offset {existing_bytes} for {}",
+                spec.id
+            ));
+            let _ = persist_pending_download(
+                ctx,
+                spec,
+                Some(total as i64),
+                existing_bytes,
+                Some(&err.to_string()),
+            );
+            return Err(err);
+        }
         let mut f = OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(false)
-            .open(part_path)?;
+            .open(spec.part_path)?;
         f.seek(SeekFrom::Start(existing_bytes))?;
-        (f, existing_bytes, total)
+        (f, existing_bytes, Some(total as i64), existing_bytes > 0)
     } else {
         let total = expected_chunk_len.map(|n| n as i64);
         let f = OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(true)
-            .open(part_path)?;
-        (f, 0u64, total)
+            .open(spec.part_path)?;
+        (f, 0u64, total, false)
     };
 
     let mut received_this_attempt = 0u64;
@@ -690,33 +704,19 @@ async fn download_from_peer_resumable(
                 file.write_all(&chunk)?;
                 written_total += chunk.len() as u64;
                 received_this_attempt += chunk.len() as u64;
-                ctx.store.upsert_pending_download(&PendingDownload {
-                    blob_kind,
-                    blob_id: blob_id.to_string(),
-                    expected_hash: expected_hash.to_string(),
-                    codec: codec.map(str::to_string),
-                    total_bytes,
-                    downloaded_bytes: written_total as i64,
-                    part_path: part_path_str.clone(),
-                    last_error: None,
-                    updated_at: Utc::now(),
-                })?;
+                persist_pending_download(ctx, spec, total_bytes, written_total, None)?;
             }
             Ok(None) => break,
             Err(err) => {
                 let _ = file.flush();
                 let _ = file.sync_all();
                 let core_err = CoreError::from(err);
-                let _ = record_pending_download_err(
+                let _ = persist_pending_download(
                     ctx,
-                    blob_kind,
-                    blob_id,
-                    expected_hash,
-                    codec,
+                    spec,
                     total_bytes,
                     written_total,
-                    &part_path_str,
-                    &core_err.to_string(),
+                    Some(&core_err.to_string()),
                 );
                 return Err(core_err);
             }
@@ -728,102 +728,55 @@ async fn download_from_peer_resumable(
         && received_this_attempt < expected_len
     {
         let err = CoreError::P2p(format!(
-            "truncated download for {blob_id}: got {received_this_attempt} of {expected_len} bytes"
+            "truncated download for {}: got {received_this_attempt} of {expected_len} bytes",
+            spec.id
         ));
-        let _ = record_pending_download_err(
+        let _ = persist_pending_download(
             ctx,
-            blob_kind,
-            blob_id,
-            expected_hash,
-            codec,
+            spec,
             total_bytes,
             written_total,
-            &part_path_str,
-            &err.to_string(),
+            Some(&err.to_string()),
         );
         return Err(err);
     }
 
-    Ok(resumed && status == StatusCode::PARTIAL_CONTENT)
+    Ok(resumed)
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn download_from_peer_resumable_from_zero(
+fn persist_pending_download(
     ctx: &SyncDiskContext<'_>,
-    blob_kind: BlobKind,
-    blob_id: &str,
-    expected_hash: &str,
-    codec: Option<&str>,
-    part_path: &Path,
-    client: &reqwest::Client,
-    url: &str,
-) -> Result<(), CoreError> {
-    let mut resp = client.get(url).send().await?;
-    if !resp.status().is_success() {
-        return Err(CoreError::P2p(format!(
-            "peer returned HTTP {} for {url}",
-            resp.status().as_u16()
-        )));
-    }
-    let total = resp
-        .headers()
-        .get(CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<i64>().ok());
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(part_path)?;
-    let mut written = 0u64;
-    while let Some(chunk) = resp.chunk().await? {
-        file.write_all(&chunk)?;
-        written += chunk.len() as u64;
-    }
-    file.sync_all()?;
-    ctx.store.upsert_pending_download(&PendingDownload {
-        blob_kind,
-        blob_id: blob_id.to_string(),
-        expected_hash: expected_hash.to_string(),
-        codec: codec.map(str::to_string),
-        total_bytes: total,
-        downloaded_bytes: written as i64,
-        part_path: part_path.to_string_lossy().to_string(),
-        last_error: None,
-        updated_at: Utc::now(),
-    })?;
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn record_pending_download_err(
-    ctx: &SyncDiskContext<'_>,
-    blob_kind: BlobKind,
-    blob_id: &str,
-    expected_hash: &str,
-    codec: Option<&str>,
+    spec: &BlobDownloadSpec<'_>,
     total_bytes: Option<i64>,
     downloaded_bytes: u64,
-    part_path: &str,
-    error: &str,
+    last_error: Option<&str>,
 ) -> Result<(), CoreError> {
     ctx.store.upsert_pending_download(&PendingDownload {
-        blob_kind,
-        blob_id: blob_id.to_string(),
-        expected_hash: expected_hash.to_string(),
-        codec: codec.map(str::to_string),
+        blob_kind: spec.kind,
+        blob_id: spec.id.to_string(),
+        expected_hash: spec.expected_hash.to_string(),
+        codec: spec.codec.map(str::to_string),
         total_bytes,
         downloaded_bytes: downloaded_bytes as i64,
-        part_path: part_path.to_string(),
-        last_error: Some(error.to_string()),
+        part_path: spec.part_path.to_string_lossy().to_string(),
+        last_error: last_error.map(str::to_string),
         updated_at: Utc::now(),
     })
 }
 
-fn parse_content_range_total(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+/// Parses `Content-Range: bytes <start>-<end>/<total>` or `bytes */<total>` -> `(start, end, total)`.
+fn parse_content_range(headers: &reqwest::header::HeaderMap) -> Option<(u64, u64, u64)> {
     let raw = headers.get(CONTENT_RANGE)?.to_str().ok()?;
-    let (_, total_str) = raw.rsplit_once('/')?;
-    total_str.trim().parse::<u64>().ok()
+    let spec = raw.trim().strip_prefix("bytes ")?;
+    let (range_part, total_str) = spec.split_once('/')?;
+    let total: u64 = total_str.trim().parse().ok()?;
+    if range_part.trim() == "*" {
+        return Some((0, 0, total));
+    }
+    let (start_str, end_str) = range_part.split_once('-')?;
+    let start: u64 = start_str.trim().parse().ok()?;
+    let end: u64 = end_str.trim().parse().ok()?;
+    Some((start, end, total))
 }
 
 fn sha256_file_hex(path: &Path) -> Result<String, CoreError> {
@@ -838,6 +791,23 @@ fn sha256_file_hex(path: &Path) -> Result<String, CoreError> {
         hasher.update(&buf[..n]);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+fn stage_and_rename_file(
+    tmp_dir: &Path,
+    src_path: &Path,
+    dest_path: &Path,
+    fs_ops: &dyn FsOps,
+) -> Result<(), CoreError> {
+    let stage_path = tmp_dir.join(format!("{}.stage", Uuid::new_v4()));
+    fs::copy(src_path, &stage_path)?;
+    let (res, _) =
+        retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&stage_path, dest_path));
+    if let Err(err) = res {
+        let _ = fs::remove_file(&stage_path);
+        return Err(err.into());
+    }
+    Ok(())
 }
 
 fn place_downloaded_track_into_playlists(
@@ -858,15 +828,7 @@ fn place_downloaded_track_into_playlists(
         let dest_path = playlist_dir.join(&track.canonical_filename);
 
         if idx < last_idx {
-            let stage_path = tmp_dir.join(format!("{}.stage", Uuid::new_v4()));
-            fs::copy(part_path, &stage_path)?;
-            let (res, _) = retry_on_sharing_violation(ctx.fs_ops, || {
-                ctx.fs_ops.rename_file(&stage_path, &dest_path)
-            });
-            if let Err(err) = res {
-                let _ = fs::remove_file(&stage_path);
-                return Err(err.into());
-            }
+            stage_and_rename_file(&tmp_dir, part_path, &dest_path, ctx.fs_ops)?;
         } else {
             let (res, _) = retry_on_sharing_violation(ctx.fs_ops, || {
                 ctx.fs_ops.rename_file(part_path, &dest_path)
@@ -911,15 +873,7 @@ fn place_existing_track_into_missing_playlists(
         if dest_path.exists() {
             continue;
         }
-        let stage_path = tmp_dir.join(format!("{}.stage", Uuid::new_v4()));
-        fs::copy(existing_path, &stage_path)?;
-        let (res, _) = retry_on_sharing_violation(ctx.fs_ops, || {
-            ctx.fs_ops.rename_file(&stage_path, &dest_path)
-        });
-        if let Err(err) = res {
-            let _ = fs::remove_file(&stage_path);
-            return Err(err.into());
-        }
+        stage_and_rename_file(&tmp_dir, existing_path, &dest_path, ctx.fs_ops)?;
         record_file_stat(
             ctx.store,
             track,

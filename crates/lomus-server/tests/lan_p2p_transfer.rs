@@ -1,8 +1,9 @@
 use lomus_core::{
     BlobAckItem, BlobDeliveryState, BlobKind, BlobsAckRequest, CoverArtData, CredentialStore,
-    InitOptions, LocalStore, MemoryCredentialStore, MemoryPeerDiscovery, PeerAnnouncement,
-    PeerDiscovery, RealFsOps, ServeOptions, SyncOptions, build_rustls_server_config, init_device,
-    inspect_audio_file, start_serve_session, sync_device_with_options, update_track_tags,
+    DeviceAnnouncement, DeviceDiscovery, InitOptions, LocalStore, MemoryCredentialStore,
+    MemoryDeviceDiscovery, RealFsOps, ServeOptions, SyncOptions, build_rustls_server_config,
+    init_device, inspect_audio_file, start_serve_session, sync_device_with_options,
+    update_track_tags,
 };
 use lomus_server::{ServerConfig, router};
 use reqwest::StatusCode;
@@ -10,7 +11,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -110,7 +111,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     fs::copy(&flac_fixture, lib_a.join("Favorites").join("Horizon.flac")).unwrap();
     fs::copy(&flac_fixture, lib_a.join("Roadtrip").join("Horizon.flac")).unwrap();
 
-    let discovery = MemoryPeerDiscovery::new();
+    let discovery = MemoryDeviceDiscovery::new();
     let summary_a1 = sync_device_with_options(
         &store_a,
         &creds,
@@ -298,7 +299,7 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
         lib_a.join("Favorites").join("Pinned.flac"),
     )
     .unwrap();
-    let discovery = MemoryPeerDiscovery::new();
+    let discovery = MemoryDeviceDiscovery::new();
     sync_device_with_options(
         &store_a,
         &creds,
@@ -405,7 +406,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     fs::write(lib_a.join("Favorites").join("Resume.flac"), &flac_bytes).unwrap();
     fs::write(lib_a.join("Chill").join("Resume.flac"), &flac_bytes).unwrap();
 
-    let discovery = MemoryPeerDiscovery::new();
+    let discovery = MemoryDeviceDiscovery::new();
     sync_device_with_options(
         &store_a,
         &creds,
@@ -444,7 +445,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     });
 
     let drop_reg = discovery
-        .register(&PeerAnnouncement {
+        .register(&DeviceAnnouncement {
             device_id: init_a.device_id,
             device_name: "linux-pc".to_string(),
             port: drop_addr.port(),
@@ -572,7 +573,7 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
         lib_a.join("Mix").join("Track.mp3"),
     )
     .unwrap();
-    let empty_discovery = MemoryPeerDiscovery::new();
+    let empty_discovery = MemoryDeviceDiscovery::new();
     sync_device_with_options(
         &store_a,
         &creds,
@@ -661,9 +662,4 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
         .await
         .unwrap();
     assert_eq!(ok_ack.status(), StatusCode::OK);
-}
-
-#[allow(dead_code)]
-fn _assert_exists(p: &Path) -> bool {
-    p.exists()
 }

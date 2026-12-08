@@ -177,17 +177,6 @@ pub struct PendingDownload {
     pub updated_at: DateTime<Utc>,
 }
 
-/// Cached peer **Device** record stored in local SQLite `peer_devices`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PeerDeviceRecord {
-    pub device_id: Uuid,
-    pub name: String,
-    pub platform: String,
-    pub tls_fingerprint: Option<String>,
-    pub p2p_addr: Option<String>,
-    pub updated_at: DateTime<Utc>,
-}
-
 impl CatalogEntityType {
     pub fn as_str(self) -> &'static str {
         match self {

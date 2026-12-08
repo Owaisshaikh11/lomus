@@ -1,6 +1,6 @@
 use lomus_core::{
-    LocalStore, MdnsPeerDiscovery, P2pHealthResponse, P2pServerConfig, PeerAnnouncement,
-    PeerDiscovery, build_pinned_https_client, detect_lan_ipv4, generate_tls_identity,
+    DeviceAnnouncement, DeviceDiscovery, LocalStore, MdnsDeviceDiscovery, P2pHealthResponse,
+    P2pServerConfig, build_pinned_https_client, detect_lan_ipv4, generate_tls_identity,
     is_tailscale_ip, parse_http_range, peer_https_base_url, start_p2p_server,
 };
 use reqwest::StatusCode;
@@ -157,11 +157,11 @@ fn mdns_peer_discovery_registers_and_discovers_on_local_network() {
         return;
     }
 
-    let mdns = MdnsPeerDiscovery;
+    let mdns = MdnsDeviceDiscovery;
     let peer_id = Uuid::new_v4();
     let self_id = Uuid::new_v4();
     let guard = mdns
-        .register(&PeerAnnouncement {
+        .register(&DeviceAnnouncement {
             device_id: peer_id,
             device_name: "mdns-test-peer".to_string(),
             port: 45123,

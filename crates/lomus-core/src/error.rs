@@ -1,3 +1,4 @@
+use crate::domain::BlobKind;
 use std::path::PathBuf;
 use thiserror::Error;
 
@@ -49,14 +50,15 @@ pub enum CoreError {
     #[error("P2P transfer error: {0}")]
     P2p(String),
 
-    #[error("peer discovery error: {0}")]
+    #[error("device discovery error: {0}")]
     Discovery(String),
 
     #[error(
-        "downloaded {blob_kind} blob {blob_id} failed hash verification: expected {expected}, got {actual}"
+        "downloaded {} blob {blob_id} failed hash verification: expected {expected}, got {actual}",
+        blob_kind.as_str()
     )]
     BlobHashMismatch {
-        blob_kind: String,
+        blob_kind: BlobKind,
         blob_id: String,
         expected: String,
         actual: String,

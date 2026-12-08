@@ -1,11 +1,11 @@
 use crate::audio::CoverArtData;
 use crate::domain::{
-    BlobKind, CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PeerDeviceRecord,
-    PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist,
-    PlaylistMembership, SyncOutboxItem, Track, TrackTag,
+    BlobKind, CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PendingDownload,
+    PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist, PlaylistMembership, SyncOutboxItem,
+    Track, TrackTag,
 };
 use crate::error::CoreError;
-use crate::protocol::{CatalogDeltaEntry, DeviceInfo};
+use crate::protocol::CatalogDeltaEntry;
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::fs;
@@ -682,60 +682,6 @@ impl LocalStore {
             )?;
             Ok(())
         })
-    }
-
-    pub fn replace_peer_devices(&self, peers: &[DeviceInfo]) -> Result<(), CoreError> {
-        let now = Utc::now().to_rfc3339();
-        self.with_tx(|conn| {
-            conn.execute("DELETE FROM peer_devices", [])?;
-            let mut stmt = conn.prepare(
-                "INSERT INTO peer_devices (device_id, name, platform, tls_fingerprint, p2p_addr, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?;
-            for peer in peers {
-                stmt.execute(params![
-                    peer.device_id.to_string(),
-                    peer.name,
-                    peer.platform,
-                    peer.tls_fingerprint,
-                    peer.p2p_addr,
-                    now,
-                ])?;
-            }
-            Ok(())
-        })
-    }
-
-    pub fn list_peer_devices(&self) -> Result<Vec<PeerDeviceRecord>, CoreError> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT device_id, name, platform, tls_fingerprint, p2p_addr, updated_at
-             FROM peer_devices
-             ORDER BY name ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, String>(5)?,
-            ))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (device_id, name, platform, tls_fingerprint, p2p_addr, updated_at) = row?;
-            out.push(PeerDeviceRecord {
-                device_id: Uuid::parse_str(&device_id)?,
-                name,
-                platform,
-                tls_fingerprint,
-                p2p_addr,
-                updated_at: parse_dt(&updated_at)?,
-            });
-        }
-        Ok(out)
     }
 
     pub fn resolve_local_track_path(

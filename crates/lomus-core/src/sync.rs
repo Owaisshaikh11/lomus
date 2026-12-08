@@ -2,6 +2,7 @@ use crate::audio::{
     CoverArtData, EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file,
     write_tags_to_temp_and_verify_with_fs,
 };
+use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
 use crate::domain::{
     CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOp, PendingFsOpPayload, Playlist,
@@ -9,8 +10,7 @@ use crate::domain::{
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps, retry_on_sharing_violation};
-use crate::p2p::{MdnsPeerDiscovery, PeerDiscovery, generate_tls_identity};
-use crate::phase5::run_phase5_blob_transfers;
+use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery, generate_tls_identity};
 use crate::protocol::{
     ApiErrorBody, CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest,
     CatalogMutationsResponse, CollisionErrorDetails, InitDeviceRequest, InitDeviceResponse,
@@ -40,14 +40,14 @@ pub struct InitOptions<'a> {
 /// Optional OS/network edge adapters for [`sync_device_with_options`].
 pub struct SyncOptions<'a> {
     pub fs_ops: &'a dyn FsOps,
-    pub discovery: &'a dyn PeerDiscovery,
+    pub discovery: &'a dyn DeviceDiscovery,
     pub discovery_timeout: Duration,
 }
 
 impl Default for SyncOptions<'static> {
     fn default() -> Self {
         static DEFAULT_FS: RealFsOps = RealFsOps;
-        static DEFAULT_MDNS: MdnsPeerDiscovery = MdnsPeerDiscovery;
+        static DEFAULT_MDNS: MdnsDeviceDiscovery = MdnsDeviceDiscovery;
         Self {
             fs_ops: &DEFAULT_FS,
             discovery: &DEFAULT_MDNS,
@@ -428,15 +428,17 @@ pub async fn sync_device_with_options(
 
     // 5. Download missing audio and Cover Art blobs via LAN P2P, verify hashes,
     //    place into all target Playlist folders, and ack via POST /blobs/ack.
-    let phase5 = run_phase5_blob_transfers(
+    let phase5 = transfer_missing_blobs(
         &mut ctx,
-        &client,
-        credentials,
-        device_id,
-        &server_url,
-        &token,
-        opts.discovery,
-        opts.discovery_timeout,
+        &BlobTransferContext {
+            client: &client,
+            credentials,
+            device_id,
+            server_url: &server_url,
+            token: &token,
+            discovery: opts.discovery,
+            discovery_timeout: opts.discovery_timeout,
+        },
     )
     .await?;
 

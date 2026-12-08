@@ -1,10 +1,10 @@
 pub mod audio;
+pub mod blob_transfer;
 pub mod credentials;
 pub mod domain;
 pub mod error;
 pub mod fs_ops;
 pub mod p2p;
-pub mod phase5;
 pub mod protocol;
 pub mod sanitize;
 pub mod scanner;
@@ -20,16 +20,16 @@ pub use audio::{
 pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{
     ALL_TRACK_TAG_FIELDS, BlobDeliveryState, BlobKind, CatalogEntityType, CoverArtBlob,
-    LocalFileRecord, MutationOp, PeerDeviceRecord, PendingDownload, PendingFsOp, PendingFsOpKind,
-    PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary, SyncOutboxItem, Track, TrackTag,
+    LocalFileRecord, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload,
+    Playlist, PlaylistMembership, ScanSummary, SyncOutboxItem, Track, TrackTag,
     validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};
 pub use p2p::{
-    DiscoveredPeer, DiscoveryRegistration, LOMUS_MDNS_SERVICE_TYPE, MdnsPeerDiscovery,
-    MemoryPeerDiscovery, P2P_PROTOCOL_VERSION, P2pServerConfig, P2pServerHandle, PeerAnnouncement,
-    PeerDiscovery, PeerSource, ServeOptions, ServeSession, build_pinned_https_client,
+    DeviceAnnouncement, DeviceDiscovery, DiscoveredDevice, DiscoveryRegistration, DiscoverySource,
+    LOMUS_MDNS_SERVICE_TYPE, MdnsDeviceDiscovery, MemoryDeviceDiscovery, P2P_PROTOCOL_VERSION,
+    P2pServerConfig, P2pServerHandle, ServeOptions, ServeSession, build_pinned_https_client,
     build_rustls_server_config, cert_sha256_fingerprint, detect_lan_ipv4, detect_tailscale_ip,
     ensure_tls_identity, generate_tls_identity, is_tailscale_ip, parse_http_range,
     peer_https_base_url, start_p2p_server, start_serve_session,

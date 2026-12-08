@@ -97,27 +97,7 @@ pub async fn list_devices(
     State(state): State<AppState>,
     _device: AuthenticatedDevice,
 ) -> Result<Json<DevicesListResponse>, ServerError> {
-    let rows = sqlx::query!(
-        "SELECT d.device_id, d.name, d.platform, d.tls_fingerprint, s.p2p_addr
-         FROM devices d
-         LEFT JOIN device_sync_state s ON s.device_id = d.device_id
-         WHERE d.revoked_at IS NULL
-         ORDER BY d.created_at ASC",
-    )
-    .fetch_all(&state.pool)
-    .await?;
-
-    let devices = rows
-        .into_iter()
-        .map(|row| DeviceInfo {
-            device_id: row.device_id,
-            name: row.name,
-            platform: row.platform,
-            tls_fingerprint: row.tls_fingerprint,
-            p2p_addr: row.p2p_addr,
-        })
-        .collect();
-
+    let devices = query_active_devices(&state.pool, None).await?;
     Ok(Json(DevicesListResponse { devices }))
 }
 
@@ -169,23 +149,40 @@ pub async fn update_endpoint(
         .await?;
     }
 
-    let row = sqlx::query!(
+    tx.commit().await?;
+
+    let info = query_active_devices(&state.pool, Some(device.device_id))
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ServerError::unauthorized("invalid_bearer_token", "device not found"))?;
+    Ok(Json(info))
+}
+
+async fn query_active_devices(
+    pool: &sqlx::PgPool,
+    only_device_id: Option<Uuid>,
+) -> Result<Vec<DeviceInfo>, ServerError> {
+    let rows = sqlx::query!(
         "SELECT d.device_id, d.name, d.platform, d.tls_fingerprint, s.p2p_addr
          FROM devices d
          LEFT JOIN device_sync_state s ON s.device_id = d.device_id
-         WHERE d.device_id = $1",
-        device.device_id,
+         WHERE d.revoked_at IS NULL
+           AND ($1::uuid IS NULL OR d.device_id = $1)
+         ORDER BY d.created_at ASC",
+        only_device_id,
     )
-    .fetch_one(&mut *tx)
+    .fetch_all(pool)
     .await?;
 
-    tx.commit().await?;
-
-    Ok(Json(DeviceInfo {
-        device_id: row.device_id,
-        name: row.name,
-        platform: row.platform,
-        tls_fingerprint: row.tls_fingerprint,
-        p2p_addr: row.p2p_addr,
-    }))
+    Ok(rows
+        .into_iter()
+        .map(|row| DeviceInfo {
+            device_id: row.device_id,
+            name: row.name,
+            platform: row.platform,
+            tls_fingerprint: row.tls_fingerprint,
+            p2p_addr: row.p2p_addr,
+        })
+        .collect())
 }

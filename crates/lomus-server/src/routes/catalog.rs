@@ -4,7 +4,7 @@ use crate::error::ServerError;
 use axum::Json;
 use axum::extract::{Query, State};
 use lomus_core::{
-    AppliedMutation, CatalogDeltaEntry, CatalogDeltasResponse, CatalogEntityType,
+    AppliedMutation, BlobKind, CatalogDeltaEntry, CatalogDeltasResponse, CatalogEntityType,
     CatalogMutationsRequest, CatalogMutationsResponse, CoverArtBlob, MutationOp, Playlist,
     PlaylistMembership, Track, TrackTag, validate_track_tag_field,
 };
@@ -406,8 +406,13 @@ async fn apply_track_upsert(
             deleted_at: row.deleted_at,
             deleted_by: row.deleted_by,
         };
-        record_blob_deliveries_for_upsert(tx, "track", &out.track_id.to_string(), device_id)
-            .await?;
+        record_blob_deliveries_for_upsert(
+            tx,
+            BlobKind::Track,
+            &out.track_id.to_string(),
+            device_id,
+        )
+        .await?;
         Ok(out)
     } else {
         let row = sqlx::query!(
@@ -460,8 +465,13 @@ async fn apply_track_upsert(
             deleted_at: row.deleted_at,
             deleted_by: row.deleted_by,
         };
-        record_blob_deliveries_for_upsert(tx, "track", &out.track_id.to_string(), device_id)
-            .await?;
+        record_blob_deliveries_for_upsert(
+            tx,
+            BlobKind::Track,
+            &out.track_id.to_string(),
+            device_id,
+        )
+        .await?;
         Ok(out)
     }
 }
@@ -612,7 +622,7 @@ async fn apply_cover_art_upsert(
     .fetch_one(&mut **tx)
     .await?;
 
-    record_blob_deliveries_for_upsert(tx, "cover_art", &row.art_hash, device_id).await?;
+    record_blob_deliveries_for_upsert(tx, BlobKind::CoverArt, &row.art_hash, device_id).await?;
 
     Ok(CoverArtBlob {
         art_hash: row.art_hash,
@@ -625,17 +635,18 @@ async fn apply_cover_art_upsert(
 
 async fn record_blob_deliveries_for_upsert(
     tx: &mut Transaction<'_, Postgres>,
-    blob_kind: &str,
+    blob_kind: BlobKind,
     blob_id: &str,
     origin_device_id: Uuid,
 ) -> Result<(), ServerError> {
+    let kind_str = blob_kind.as_str();
     sqlx::query!(
         "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state, updated_at)
          VALUES ($1, $2, $3, 'delivered', now())
          ON CONFLICT (blob_kind, blob_id, device_id) DO UPDATE SET
             state = 'delivered',
             updated_at = now()",
-        blob_kind,
+        kind_str,
         blob_id,
         origin_device_id,
     )
@@ -649,7 +660,7 @@ async fn record_blob_deliveries_for_upsert(
          WHERE d.revoked_at IS NULL
            AND d.device_id <> $3
          ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
-        blob_kind,
+        kind_str,
         blob_id,
         origin_device_id,
     )

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use lomus_core::{
-    CoreError, CredentialStore, InitOptions, LocalStore, MdnsPeerDiscovery, ServeOptions,
+    CoreError, CredentialStore, InitOptions, LocalStore, MdnsDeviceDiscovery, ServeOptions,
     TlsIdentity, init_device, start_serve_session, sync_device,
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -226,7 +226,7 @@ pub async fn run(cli: Cli) -> Result<String> {
             disable_mdns,
             no_tailscale_fallback,
         } => {
-            let discovery = MdnsPeerDiscovery;
+            let discovery = MdnsDeviceDiscovery;
             let session = start_serve_session(
                 &store,
                 &credentials,
