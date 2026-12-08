@@ -1,46 +1,40 @@
 # Surface Brief: View 1 — Library Browser, Batch Editor & Track Inspector
 
-- **Target:** `lomus tui` View `1` (`Library`) — default landing view on Desktop TUI (#39, #40)
+- **Target:** `lomus tui` View `1` (`Library`, default landing view) — #39, #40
 - **Mode:** `Operate`
-- **Breakpoints:** `Wide` (`>=120`: 3 panes), `Medium` (`80–119`: 2 panes + modal Inspector/Batch), `Narrow` (`<80`: single pane + `Tab` switcher)
+- **Breakpoints:** Inherits `Wide` (3-pane), `Medium` (2-pane + modal Inspector/Batch), and `Narrow` (single-pane + `Tab`) from [DESIGN.md](../../DESIGN.md)
 
-## Purpose & Job
+## Scope & Job
 
-Enable rapid keyboard-driven curation of 1,000–5,000 **Tracks** across physical **Playlists** and a deduplicated virtual `"All Tracks"` view: filtering, `Space` multi-select batch editing of **Playlist Memberships** and shared tags, single-**Track** inspection/editing, `Cover Art` metadata replacement (`rfd` `xdg-portal`), and external handoffs (Audacious / OS player & Show in Folder).
+Curate 1,000–5,000 **Tracks** across physical **Playlists** and a deduplicated virtual `"All Tracks"` view: live `/` filtering, `Space` multi-select batch editing, grouped **Track** metadata/`Rating`/`Notes`/`Cover Art` editing, safe **Tombstone** deletion, and Audacious / OS file-manager handoffs.
 
-## Layout, Interaction & States
+## Panes, Actions & States
 
-1. **Left Pane — Playlists (`Wide` 22% min 24 cols; `Medium` 28% min 22 cols; `Narrow` tab 1)**:
-   - Pinned row `0`: `◆ All Tracks (N)` (virtual deduplicated view by `(codec, stream_hash)`).
-   - Divider `───`, followed by alphabetical physical **Playlists** (`PlaylistName (count)`), end-ellipsized on grapheme-width boundaries.
-   - Actions (`Normal` mode while left pane focused): `j`/`k` browse, `Enter` or `l` focuses **Tracks** pane, `n` opens inline **New Playlist** input, `r` renames selected **Playlist** (live cross-OS 64-byte NFC sanitization preview).
-2. **Middle Pane — Track List & Filter (`Wide` 43%; `Medium` 72%; `Narrow` tab 2)**:
-   - Top `1row` inline search bar (shown when `/` active or query non-empty): `/ <query>_` (`Filter` mode isolates all printable keys; `Enter` keeps filter & returns to `Normal`; `Esc` clears filter).
-   - Virtualized **Track** table columns:
-     - `Wide`: `[✓]`/`[ ]` (3c) + `▸` (1c) + `Title — Artist` (or middle-ellipsized **Canonical Filename** when tags blank) + `[Playlist]` membership pills + `Codec/Spec` (`FLAC 24/96`) + `★ Rating` + `Duration`.
-     - `Medium`: Checkbox + pointer + `Title — Artist` / **Canonical Filename** + `[Playlist]` count/pills + `Codec`.
-     - `Narrow`: Checkbox + pointer + **Canonical Filename** (middle-ellipsized preserving `.ext`) or `Title` + `Codec`.
-   - Actions: `Space` toggles **Track** selection (`KeyEventKind::Press` only), `a` selects/clears all visible filtered **Tracks** (`Ctrl+A` / `V` optional), `Enter` or `l` opens/focuses Inspector (or Batch Editor when `>=2` selected), `o` opens selected **Track** in Audacious / OS player, `f` reveals file in OS file manager (`Show in Folder`).
-3. **Right Pane — Grouped Track Inspector / Morphing Batch Editor (`Wide` 35% min 36 cols; `Medium` centered `ModalOverlay`; `Narrow` tab 3)**:
-   - **Single-Track Mode (`0` or `1` selected, showing cursor Track)**:
-     - Four divided sections (`───` headers):
-       1. `PLAYLIST MEMBERSHIPS`: `[✓]`/`[ ]` checklist of all physical **Playlists** (`Space` or `Enter` toggles membership cleanly via `lomus-core`).
-       2. `CATALOG FIELDS`: `Rating` (`1`–`5` stars or `0` to clear), `Notes` (editable text), `Date Added` (read-only timestamp).
-       3. `EMBEDDED TAGS`: `Title`, `Artist`, `Album`, `Genre`, `Year`, `Canonical Filename` (middle-ellipsized when resting; full editable buffer with live 180-byte NFC sanitization preview & case-collision notice). Saving triggers atomic `.lomus/tmp/` write + stream-hash verification; on player sharing violation, `lomus-core` queues `pending_fs_ops` and shows a non-blocking strip notice.
-       4. `COVER ART & HANDOFFS`: Renders `Cover Art` strictly as `[1200×1200 · image/jpeg · 412 KB]` (or `[No Cover Art]`), plus `[Replace Cover Art]` (launches `rfd` `xdg-portal` off the render thread), `[Open in External Player]`, and `[Show in Folder]`.
-   - **Morphing Batch Mode (`>= 2` Tracks `Space`-selected)**:
-     - At `Wide`, the right pane automatically morphs into `BATCH EDIT (N TRACKS)` (preserving 3-pane stability; on `Medium`/`Narrow`, `b` or `Enter` opens the Batch modal).
-     - Allows bulk **Playlist Membership** add/remove (`[+]`/`[-]`/`[mixed]`) and shared tag overrides (`Artist`, `Album`, `Genre`, `Year`, `Rating`) with explicit `[Apply to N Tracks]` and `[Clear Selection (Esc)]`.
+1. **Left Pane — Playlists**:
+   - Pinned `◆ All Tracks (N)` (deduplicated by `(codec, stream_hash)`) above alphabetical physical **Playlists** (`Name (count)`).
+   - `j`/`k` navigate, `Enter` or `l` focuses **Tracks**, `n` creates a **Playlist** (`EditField`), `r` renames selected **Playlist** (live 64-byte NFC sanitization preview), `d` opens a **Tombstone** confirmation modal (`[Cancel]` default, noting whether **Tracks** remain in other **Playlists** or move to `.lomus/trash/`).
+2. **Middle Pane — Track List, `/` Filter & Batch Bar**:
+   - Inline `/` filter bar (`Filter` mode isolates all printable keys; `Enter` keeps filter, `Esc` clears).
+   - Deduplicated **Track** rows with `[✓]`/`[ ]` multi-select (`Space`), `▸` cursor, `Title — Artist` (or middle-ellipsized **Canonical Filename** when tags blank), `[Playlist]` membership pills, format/rate, `★ Rating`, and duration (progressively simplified on `Medium`/`Narrow`).
+   - When `>= 1` **Tracks** are `Space`-selected, renders a 1-row workspace **Batch Bar** at the bottom of the Tracks pane: `[✓] N selected · [b] batch edit · [d] trash · [Esc] clear`.
+   - `Enter` or `e` opens/focuses the Inspector (or Batch Editor on `b`); `o` launches Audacious / OS default player; `f` opens **Show in Folder**; `d` confirms moving the **Track** (or selected **Tracks**) to 30-day `.lomus/trash/` (**Tombstone**).
+3. **Right Pane / Modal — Grouped Track Inspector & Morphing Batch Editor**:
+   - **Single-Track Mode (`0` or `1` `Space`-selected, showing cursor Track)**:
+     1. `PLAYLIST MEMBERSHIPS`: `[✓]`/`[ ]` checklist toggling physical **Playlists**.
+     2. `CATALOG FIELDS`: `Rating` (`1`–`5` stars or `0` to clear), `Notes`, read-only `Date Added`.
+     3. `EMBEDDED TAGS`: `Title`, `Artist`, `Album`, `Genre`, `Year`, **Canonical Filename** (with cross-OS 180-byte NFC sanitization & case-collision notice).
+     4. `COVER ART & HANDOFFS`: `Cover Art` strictly as `[WxH · MIME · bytes]` (or `[No Cover Art]`), `[Replace Cover Art]` (`rfd` `xdg-portal` off the render thread), `[Open in External Player]`, `[Show in Folder]`.
+   - **Morphing Batch Mode**: On `Wide`, selecting `>= 2` **Tracks** with `Space` automatically morphs the 3rd pane into `BATCH EDIT (N TRACKS)` (on `Medium`/`Narrow`, `b` opens the Batch modal) for bulk **Playlist Membership** add/remove and shared `Artist`/`Album`/`Genre`/`Year`/`Rating` updates with `[Apply to N Tracks]`.
 4. **Empty / Loading / Error States**:
-   - Empty library: `"No Tracks indexed under <Library Root> — run Sync (s) or Seed Reconcile (4)."`
-   - Empty filter result: `"No Tracks match '<query>' — press Esc to clear filter."`
-   - Loading scan: Non-blocking `◐ Scanning Library Root…` in pane title; list remains navigable.
+   - *Empty*: `"No Tracks indexed under <Library Root> — press s to Sync or 4 for Seed Reconcile."` (or `"No Tracks match '<query>' — Esc to clear"`).
+   - *Loading*: Non-blocking `◐ Scanning Library Root…` / `◐ Writing tags…` indicator in pane title; cursor and navigation stay responsive.
+   - *Error & Lock Deferral*: Tag write / rename sharing violation queues `pending_fs_ops` and posts a non-blocking notice (`▲ File locked by player — queued in pending_fs_ops`); `rfd` picker unsupported/cancelled or invalid image format/OS launcher failure surfaces an inline recoverable message in the Inspector footer without crashing or losing unsaved fields.
 
 ## Direction contract
 
-- **THESIS:** Keep a stable 3-pane liner-notes workbench (`Playlists | Tracks | Inspector`) where `Space` multi-selection smoothly morphs the 3rd pane into a Batch Editor instead of popping disruptive modals or hiding **Playlist Memberships** behind extra screens.
-- **OWN-WORLD:** Rounded quiet borders (`╭─╮`) on resting panes, single `accent-amber` heavy border (`┏━┓`) on the focused pane, `info-cyan` `[Playlist]` membership pills, `[✓]`/`[ ]` checkboxes, middle-ellipsized **Canonical Filenames**, and `───` grouped metadata dividers without image protocols.
-- **STORY:** The owner scans a **Playlist** or `"All Tracks"`, narrows 3,000 **Tracks** instantaneously with `/`, checks several with `Space` to move them across **Playlists** or fix a shared `Album` in the morphed Batch pane, inspects `Cover Art` dimensions/bytes, or hands a **Track** straight to Audacious with `o`.
-- **FIRST VIEWPORT:** Left `22%`: `◆ All Tracks` + **Playlists**; Center `43%`: `/` filter line + deduplicated **Track** table with `[✓]`/`[ ]`, `▸` cursor, and `[Playlist]` pills; Right `35%`: grouped **Track** Inspector (`PLAYLIST MEMBERSHIPS`, `CATALOG FIELDS`, `EMBEDDED TAGS`, `COVER ART & HANDOFFS`).
-- **FORM:** Persistent 3-Pane Miller/Workbench Split with Morphing Inspector (Position 1 for Library curation). `seed: none (unavailable)`.
-- **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+- **THESIS:** Preserve a stable 3-pane liner-notes workbench where `Space` multi-select smoothly morphs the 3rd pane into a Batch Editor instead of popping extra modals or hiding **Playlist Memberships** behind drill-down screens.
+- **OWN-WORLD:** Archival Liner Notes (`DESIGN.md` tokens, heavy active border vs. rounded quiet panes, cyan `[Playlist]` pills, `[✓]`/`[ ]` checkboxes, extension-preserving middle-ellipsized **Canonical Filenames**, `───` group dividers).
+- **STORY:** The owner picks `"All Tracks"` or a **Playlist**, filters instantaneously with `/`, checks Tracks with `Space` to batch-update **Playlists** or shared tags, inspects `Cover Art` specs, edits metadata safely, or hands a **Track** to Audacious with `o`.
+- **FIRST VIEWPORT:** Left: `◆ All Tracks` + **Playlists**; Center: `/` filter line + **Track** table with `[✓]`/`[ ]`, `▸`, `[Playlist]` pills, and workspace Batch Bar when selected; Right: grouped Inspector (`PLAYLIST MEMBERSHIPS`, `CATALOG FIELDS`, `EMBEDDED TAGS`, `COVER ART & HANDOFFS`).
+- **FORM:** Persistent 3-Pane Workbench with Morphing Batch Inspector (Position 1 for Library curation). `seed: none (unavailable)`.
+- **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance (no raster assets in Desktop TUI)
