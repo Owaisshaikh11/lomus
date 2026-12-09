@@ -15,6 +15,37 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use uuid::Uuid;
 
+#[derive(Clone, Copy)]
+struct BlobRef<'a> {
+    kind: BlobKind,
+    id: &'a str,
+}
+
+impl<'a> BlobRef<'a> {
+    fn new(kind: BlobKind, id: &'a str) -> Result<Self, ServerError> {
+        if id.trim().is_empty() {
+            return Err(ServerError::bad_request(
+                "invalid_blob_id",
+                "blob_id must be non-empty",
+            ));
+        }
+        if kind == BlobKind::Track && Uuid::parse_str(id).is_err() {
+            return Err(ServerError::bad_request(
+                "invalid_blob_id",
+                "track blob_id must be a valid UUID",
+            ));
+        }
+        Ok(Self { kind, id })
+    }
+}
+
+enum CatalogBlobUpdate<'a> {
+    TrackStaged,
+    TrackPending,
+    TrackDelivered,
+    CoverArtKey(Option<&'a str>),
+}
+
 struct LiveBlobMeta {
     byte_size: i64,
     r2_key: String,
@@ -94,6 +125,14 @@ pub async fn get_pending_blobs(
              LEFT JOIN cover_art_blobs c
                ON me.blob_kind = 'cover_art'
               AND c.art_hash = me.blob_id
+              AND EXISTS (
+                  SELECT 1
+                  FROM track_tags tt
+                  JOIN tracks lt ON lt.track_id = tt.track_id
+                  WHERE tt.field_name = 'cover_art_hash'
+                    AND tt.field_value = c.art_hash
+                    AND lt.deleted_at IS NULL
+              )
              WHERE me.device_id = $1
                AND me.state = 'delivered'
                AND (t.track_id IS NOT NULL OR c.art_hash IS NOT NULL)
@@ -146,20 +185,20 @@ pub async fn get_pending_blobs(
 }
 
 /// `POST /blobs/presign-upload` — validates holder state, deduplicates staged blobs,
-/// enforces per-**Device** rate limits, and mints a short-lived presigned `PUT` URL.
+/// enforces per-**Device** rate limits, proactively evicts TTL/LRU headroom, and mints a short-lived presigned `PUT` URL.
 pub async fn post_presign_upload(
     State(state): State<AppState>,
     device: AuthenticatedDevice,
     Json(req): Json<PresignBlobRequest>,
 ) -> Result<Json<PresignUploadResponse>, ServerError> {
     let r2 = require_r2(&state)?;
-    validate_blob_id(req.blob_kind, &req.blob_id)?;
+    let blob = BlobRef::new(req.blob_kind, &req.blob_id)?;
     enforce_rate_limit(&state, r2, device.device_id, PresignKind::Upload)?;
 
     let mut tx = state.pool.begin().await?;
-    let meta = load_live_blob_meta(&mut tx, req.blob_kind, &req.blob_id).await?;
+    let meta = load_live_blob_meta(&mut tx, blob).await?;
 
-    if !is_device_holding_blob(&mut tx, req.blob_kind, &req.blob_id, device.device_id).await? {
+    if !is_device_holding_blob(&mut tx, blob, device.device_id).await? {
         return Err(ServerError::conflict(
             "blob_not_held",
             "calling Device does not hold a delivered copy of this blob",
@@ -173,7 +212,7 @@ pub async fn post_presign_upload(
         ));
     }
 
-    if !has_pending_active_device(&mut tx, req.blob_kind, &req.blob_id).await? {
+    if !has_pending_active_device(&mut tx, blob).await? {
         tx.commit().await?;
         return Ok(Json(PresignUploadResponse {
             status: PresignUploadStatus::NotNeeded,
@@ -185,8 +224,8 @@ pub async fn post_presign_upload(
 
     if let Some(existing_key) = sqlx::query_scalar!(
         "SELECT r2_key FROM r2_staged_blobs WHERE blob_kind = $1 AND blob_id = $2",
-        req.blob_kind.as_str(),
-        req.blob_id,
+        blob.kind.as_str(),
+        blob.id,
     )
     .fetch_optional(&mut *tx)
     .await?
@@ -200,7 +239,18 @@ pub async fn post_presign_upload(
         }));
     }
 
+    // Proactively maintain headroom before minting a PUT URL so bucket usage does not burst over cap.
+    let target_headroom = (r2.config().max_bucket_bytes - meta.byte_size).max(0);
+    let evicted_keys = evict_r2_headroom(
+        &mut tx,
+        Some(blob),
+        target_headroom,
+        r2.config().evict_ttl_secs,
+    )
+    .await?;
+
     tx.commit().await?;
+    delete_r2_objects(r2, &evicted_keys).await;
 
     let presigned = r2.presign_put(&meta.r2_key, Utc::now())?;
     Ok(Json(PresignUploadResponse {
@@ -212,24 +262,24 @@ pub async fn post_presign_upload(
 }
 
 /// `POST /blobs/stage-complete` — verifies object existence/size in R2 via `HEAD`, records staging,
-/// and runs TTL/LRU headroom eviction below the configured storage cap.
+/// and enforces TTL/LRU headroom below the configured storage cap.
 pub async fn post_stage_complete(
     State(state): State<AppState>,
     device: AuthenticatedDevice,
     Json(req): Json<StageCompleteRequest>,
 ) -> Result<Json<StageCompleteResponse>, ServerError> {
     let r2 = require_r2(&state)?;
-    validate_blob_id(req.blob_kind, &req.blob_id)?;
+    let blob = BlobRef::new(req.blob_kind, &req.blob_id)?;
 
     let mut tx = state.pool.begin().await?;
-    let meta = load_live_blob_meta(&mut tx, req.blob_kind, &req.blob_id).await?;
+    let meta = load_live_blob_meta(&mut tx, blob).await?;
     if req.r2_key != meta.r2_key {
         return Err(ServerError::bad_request(
             "invalid_r2_key",
             "r2_key does not match canonical staging key for blob",
         ));
     }
-    if !is_device_holding_blob(&mut tx, req.blob_kind, &req.blob_id, device.device_id).await? {
+    if !is_device_holding_blob(&mut tx, blob, device.device_id).await? {
         return Err(ServerError::conflict(
             "blob_not_held",
             "calling Device does not hold a delivered copy of this blob",
@@ -240,7 +290,7 @@ pub async fn post_stage_complete(
     let head = r2.head_object(&meta.r2_key).await?.ok_or_else(|| {
         ServerError::bad_request("staged_object_missing", "staged object not found in R2")
     })?;
-    let size_valid = match req.blob_kind {
+    let size_valid = match blob.kind {
         BlobKind::CoverArt => head.content_length == meta.byte_size,
         BlobKind::Track => {
             head.content_length > 0 && head.content_length <= r2.config().max_bucket_bytes
@@ -259,27 +309,18 @@ pub async fn post_stage_complete(
     let staged_byte_size = head.content_length;
 
     let mut tx = state.pool.begin().await?;
-    let mut keys_to_delete: Vec<String> = Vec::new();
-    let still_pending = has_pending_active_device(&mut tx, req.blob_kind, &req.blob_id).await?;
+    let still_pending = has_pending_active_device(&mut tx, blob).await?;
 
     if !still_pending {
-        keys_to_delete.push(meta.r2_key.clone());
-        if req.blob_kind == BlobKind::Track
-            && let Ok(track_id) = Uuid::parse_str(&req.blob_id)
-        {
-            sqlx::query!(
-                "UPDATE tracks SET blob_state = 'delivered' WHERE track_id = $1",
-                track_id,
-            )
-            .execute(&mut *tx)
-            .await?;
+        if blob.kind == BlobKind::Track {
+            sync_catalog_blob_state(&mut tx, blob, CatalogBlobUpdate::TrackDelivered).await?;
         }
         tx.commit().await?;
-        delete_r2_objects(r2, &keys_to_delete).await;
+        delete_r2_objects(r2, std::slice::from_ref(&meta.r2_key)).await;
         return Ok(Json(StageCompleteResponse {
             staged: false,
             r2_key: meta.r2_key,
-            byte_size: meta.byte_size,
+            byte_size: staged_byte_size,
             evicted_count: 0,
         }));
     }
@@ -292,8 +333,8 @@ pub async fn post_stage_complete(
             byte_size = excluded.byte_size,
             staged_by = excluded.staged_by,
             last_accessed_at = now()",
-        req.blob_kind.as_str(),
-        req.blob_id,
+        blob.kind.as_str(),
+        blob.id,
         meta.r2_key,
         staged_byte_size,
         device.device_id,
@@ -301,35 +342,15 @@ pub async fn post_stage_complete(
     .execute(&mut *tx)
     .await?;
 
-    match req.blob_kind {
-        BlobKind::Track => {
-            let track_id = Uuid::parse_str(&req.blob_id).map_err(|_| {
-                ServerError::bad_request("invalid_blob_id", "track blob_id must be a valid UUID")
-            })?;
-            sqlx::query!(
-                "UPDATE tracks
-                 SET blob_state = CASE WHEN blob_state = 'pending' THEN 'staged_r2' ELSE blob_state END
-                 WHERE track_id = $1",
-                track_id,
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-        BlobKind::CoverArt => {
-            sqlx::query!(
-                "UPDATE cover_art_blobs SET r2_key = $2 WHERE art_hash = $1",
-                req.blob_id,
-                meta.r2_key,
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
+    let update = match blob.kind {
+        BlobKind::Track => CatalogBlobUpdate::TrackStaged,
+        BlobKind::CoverArt => CatalogBlobUpdate::CoverArtKey(Some(&meta.r2_key)),
+    };
+    sync_catalog_blob_state(&mut tx, blob, update).await?;
 
     let evicted_keys = evict_r2_headroom(
         &mut tx,
-        req.blob_kind,
-        &req.blob_id,
+        Some(blob),
         r2.config().max_bucket_bytes,
         r2.config().evict_ttl_secs,
     )
@@ -348,25 +369,25 @@ pub async fn post_stage_complete(
 }
 
 /// `POST /blobs/presign-download` — validates pending delivery + live **Track** / `Cover Art` +
-/// staged R2 object, refreshes LRU access timestamp, and mints a short-lived presigned `GET` URL.
+/// staged R2 object, sweeps TTL-expired staging, refreshes LRU timestamp, and mints a presigned `GET` URL.
 pub async fn post_presign_download(
     State(state): State<AppState>,
     device: AuthenticatedDevice,
     Json(req): Json<PresignBlobRequest>,
 ) -> Result<Json<PresignDownloadResponse>, ServerError> {
     let r2 = require_r2(&state)?;
-    validate_blob_id(req.blob_kind, &req.blob_id)?;
+    let blob = BlobRef::new(req.blob_kind, &req.blob_id)?;
     enforce_rate_limit(&state, r2, device.device_id, PresignKind::Download)?;
 
     let mut tx = state.pool.begin().await?;
-    let meta = load_live_blob_meta(&mut tx, req.blob_kind, &req.blob_id).await?;
+    let meta = load_live_blob_meta(&mut tx, blob).await?;
 
     let delivery_state = sqlx::query_scalar!(
         "SELECT state
          FROM blob_deliveries
          WHERE blob_kind = $1 AND blob_id = $2 AND device_id = $3",
-        req.blob_kind.as_str(),
-        req.blob_id,
+        blob.kind.as_str(),
+        blob.id,
         device.device_id,
     )
     .fetch_optional(&mut *tx)
@@ -379,21 +400,25 @@ pub async fn post_presign_download(
         ));
     }
 
+    let expired_keys = evict_ttl_expired(&mut tx, None, r2.config().evict_ttl_secs).await?;
+
     let staged = sqlx::query!(
         "UPDATE r2_staged_blobs
          SET last_accessed_at = now()
          WHERE blob_kind = $1 AND blob_id = $2
          RETURNING r2_key, byte_size",
-        req.blob_kind.as_str(),
-        req.blob_id,
+        blob.kind.as_str(),
+        blob.id,
     )
     .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| {
-        ServerError::not_found("blob_not_staged", "blob is not currently staged in R2")
-    })?;
+    .await?;
 
     tx.commit().await?;
+    delete_r2_objects(r2, &expired_keys).await;
+
+    let staged = staged.ok_or_else(|| {
+        ServerError::not_found("blob_not_staged", "blob is not currently staged in R2")
+    })?;
 
     let presigned = r2.presign_get(&staged.r2_key, Utc::now())?;
     Ok(Json(PresignDownloadResponse {
@@ -412,7 +437,7 @@ pub async fn post_blobs_ack(
     Json(req): Json<BlobsAckRequest>,
 ) -> Result<Json<BlobsAckResponse>, ServerError> {
     for item in &req.acks {
-        validate_blob_id(item.blob_kind, &item.blob_id)?;
+        BlobRef::new(item.blob_kind, &item.blob_id)?;
         if item.state == BlobDeliveryState::Pending {
             return Err(ServerError::bad_request(
                 "invalid_ack_state",
@@ -426,14 +451,15 @@ pub async fn post_blobs_ack(
     let mut r2_keys_to_delete: Vec<String> = Vec::new();
 
     for item in &req.acks {
+        let blob = BlobRef::new(item.blob_kind, &item.blob_id)?;
         let res = sqlx::query!(
             "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state, updated_at)
              VALUES ($1, $2, $3, $4, now())
              ON CONFLICT (blob_kind, blob_id, device_id) DO UPDATE SET
                 state = excluded.state,
                 updated_at = now()",
-            item.blob_kind.as_str(),
-            item.blob_id,
+            blob.kind.as_str(),
+            blob.id,
             device.device_id,
             item.state.as_str(),
         )
@@ -441,38 +467,19 @@ pub async fn post_blobs_ack(
         .await?;
         updated += res.rows_affected() as usize;
 
-        let still_pending =
-            has_pending_active_device(&mut tx, item.blob_kind, &item.blob_id).await?;
-        if !still_pending {
-            match item.blob_kind {
-                BlobKind::Track => {
-                    if let Ok(track_id) = Uuid::parse_str(&item.blob_id) {
-                        sqlx::query!(
-                            "UPDATE tracks
-                             SET blob_state = 'delivered'
-                             WHERE track_id = $1 AND blob_state <> 'delivered'",
-                            track_id,
-                        )
-                        .execute(&mut *tx)
-                        .await?;
-                    }
-                }
-                BlobKind::CoverArt => {
-                    sqlx::query!(
-                        "UPDATE cover_art_blobs SET r2_key = NULL WHERE art_hash = $1",
-                        item.blob_id,
-                    )
-                    .execute(&mut *tx)
-                    .await?;
-                }
-            }
+        if !has_pending_active_device(&mut tx, blob).await? {
+            let update = match blob.kind {
+                BlobKind::Track => CatalogBlobUpdate::TrackDelivered,
+                BlobKind::CoverArt => CatalogBlobUpdate::CoverArtKey(None),
+            };
+            sync_catalog_blob_state(&mut tx, blob, update).await?;
 
             if let Some(deleted_key) = sqlx::query_scalar!(
                 "DELETE FROM r2_staged_blobs
                  WHERE blob_kind = $1 AND blob_id = $2
                  RETURNING r2_key",
-                item.blob_kind.as_str(),
-                item.blob_id,
+                blob.kind.as_str(),
+                blob.id,
             )
             .fetch_optional(&mut *tx)
             .await?
@@ -515,30 +522,13 @@ fn enforce_rate_limit(
     )
 }
 
-fn validate_blob_id(blob_kind: BlobKind, blob_id: &str) -> Result<(), ServerError> {
-    if blob_id.trim().is_empty() {
-        return Err(ServerError::bad_request(
-            "invalid_blob_id",
-            "blob_id must be non-empty",
-        ));
-    }
-    if blob_kind == BlobKind::Track && Uuid::parse_str(blob_id).is_err() {
-        return Err(ServerError::bad_request(
-            "invalid_blob_id",
-            "track blob_id must be a valid UUID",
-        ));
-    }
-    Ok(())
-}
-
 async fn load_live_blob_meta(
     tx: &mut Transaction<'_, Postgres>,
-    blob_kind: BlobKind,
-    blob_id: &str,
+    blob: BlobRef<'_>,
 ) -> Result<LiveBlobMeta, ServerError> {
-    match blob_kind {
+    match blob.kind {
         BlobKind::Track => {
-            let track_id = Uuid::parse_str(blob_id).map_err(|_| {
+            let track_id = Uuid::parse_str(blob.id).map_err(|_| {
                 ServerError::bad_request("invalid_blob_id", "track blob_id must be a valid UUID")
             })?;
             let row = sqlx::query!(
@@ -556,20 +546,36 @@ async fn load_live_blob_meta(
             }
             Ok(LiveBlobMeta {
                 byte_size: row.byte_size,
-                r2_key: blob_r2_key(BlobKind::Track, blob_id),
+                r2_key: blob_r2_key(BlobKind::Track, blob.id),
             })
         }
         BlobKind::CoverArt => {
-            let byte_size = sqlx::query_scalar!(
-                "SELECT byte_size FROM cover_art_blobs WHERE art_hash = $1",
-                blob_id,
+            let row = sqlx::query!(
+                "SELECT c.byte_size,
+                        EXISTS (
+                            SELECT 1
+                            FROM track_tags tt
+                            JOIN tracks t ON t.track_id = tt.track_id
+                            WHERE tt.field_name = 'cover_art_hash'
+                              AND tt.field_value = c.art_hash
+                              AND t.deleted_at IS NULL
+                        ) AS \"live_ref!\"
+                 FROM cover_art_blobs c
+                 WHERE c.art_hash = $1",
+                blob.id,
             )
             .fetch_optional(&mut **tx)
             .await?
             .ok_or_else(|| ServerError::not_found("blob_not_found", "cover art not found"))?;
+            if !row.live_ref {
+                return Err(ServerError::conflict(
+                    "cover_art_unreferenced",
+                    "cover art is not referenced by any live Track",
+                ));
+            }
             Ok(LiveBlobMeta {
-                byte_size,
-                r2_key: blob_r2_key(BlobKind::CoverArt, blob_id),
+                byte_size: row.byte_size,
+                r2_key: blob_r2_key(BlobKind::CoverArt, blob.id),
             })
         }
     }
@@ -577,8 +583,7 @@ async fn load_live_blob_meta(
 
 async fn is_device_holding_blob(
     tx: &mut Transaction<'_, Postgres>,
-    blob_kind: BlobKind,
-    blob_id: &str,
+    blob: BlobRef<'_>,
     device_id: Uuid,
 ) -> Result<bool, ServerError> {
     let held = sqlx::query_scalar!(
@@ -590,8 +595,8 @@ async fn is_device_holding_blob(
               AND device_id = $3
               AND state = 'delivered'
         ) AS \"held!\"",
-        blob_kind.as_str(),
-        blob_id,
+        blob.kind.as_str(),
+        blob.id,
         device_id,
     )
     .fetch_one(&mut **tx)
@@ -601,8 +606,7 @@ async fn is_device_holding_blob(
 
 async fn has_pending_active_device(
     tx: &mut Transaction<'_, Postgres>,
-    blob_kind: BlobKind,
-    blob_id: &str,
+    blob: BlobRef<'_>,
 ) -> Result<bool, ServerError> {
     let still_pending = sqlx::query_scalar!(
         "SELECT EXISTS (
@@ -615,65 +619,100 @@ async fn has_pending_active_device(
             WHERE d.revoked_at IS NULL
               AND COALESCE(bd.state, 'pending') = 'pending'
         ) AS \"still_pending!\"",
-        blob_kind.as_str(),
-        blob_id,
+        blob.kind.as_str(),
+        blob.id,
     )
     .fetch_one(&mut **tx)
     .await?;
     Ok(still_pending)
 }
 
-async fn evict_r2_headroom(
+async fn evict_ttl_expired(
     tx: &mut Transaction<'_, Postgres>,
-    keep_kind: BlobKind,
-    keep_id: &str,
-    max_bucket_bytes: i64,
+    keep: Option<BlobRef<'_>>,
     evict_ttl_secs: i64,
 ) -> Result<Vec<String>, ServerError> {
-    let mut evicted_keys: Vec<String> = Vec::new();
-
-    // 1. Evict TTL-expired staged objects (older than evict_ttl_secs).
+    let keep_kind = keep.map(|b| b.kind.as_str()).unwrap_or("");
+    let keep_id = keep.map(|b| b.id).unwrap_or("");
     let expired = sqlx::query!(
         "SELECT blob_kind, blob_id, r2_key
          FROM r2_staged_blobs
          WHERE staged_at < now() - ($1 * interval '1 second')
            AND NOT (blob_kind = $2 AND blob_id = $3)",
         evict_ttl_secs as f64,
-        keep_kind.as_str(),
+        keep_kind,
         keep_id,
     )
     .fetch_all(&mut **tx)
     .await?;
 
+    let mut evicted_keys = Vec::with_capacity(expired.len());
     for row in expired {
-        evict_single_staged_row(tx, &row.blob_kind, &row.blob_id).await?;
+        let kind = BlobKind::parse(&row.blob_kind).ok_or_else(|| {
+            ServerError::bad_request(
+                "invalid_blob_kind",
+                format!("unknown blob_kind in r2_staged_blobs: {}", row.blob_kind),
+            )
+        })?;
+        evict_single_staged_row(
+            tx,
+            BlobRef {
+                kind,
+                id: &row.blob_id,
+            },
+        )
+        .await?;
         evicted_keys.push(row.r2_key);
     }
+    Ok(evicted_keys)
+}
 
-    // 2. Evict LRU objects until total staged bytes fit within max_bucket_bytes.
+async fn evict_r2_headroom(
+    tx: &mut Transaction<'_, Postgres>,
+    keep: Option<BlobRef<'_>>,
+    target_max_bytes: i64,
+    evict_ttl_secs: i64,
+) -> Result<Vec<String>, ServerError> {
+    let mut evicted_keys = evict_ttl_expired(tx, keep, evict_ttl_secs).await?;
+
     let mut total_bytes = sqlx::query_scalar!(
         "SELECT COALESCE(SUM(byte_size), 0)::BIGINT AS \"total!\" FROM r2_staged_blobs"
     )
     .fetch_one(&mut **tx)
     .await?;
 
-    if total_bytes > max_bucket_bytes {
+    if total_bytes > target_max_bytes {
+        let keep_kind = keep.map(|b| b.kind.as_str()).unwrap_or("");
+        let keep_id = keep.map(|b| b.id).unwrap_or("");
         let candidates = sqlx::query!(
             "SELECT blob_kind, blob_id, r2_key, byte_size
              FROM r2_staged_blobs
              WHERE NOT (blob_kind = $1 AND blob_id = $2)
              ORDER BY last_accessed_at ASC, staged_at ASC",
-            keep_kind.as_str(),
+            keep_kind,
             keep_id,
         )
         .fetch_all(&mut **tx)
         .await?;
 
         for row in candidates {
-            if total_bytes <= max_bucket_bytes {
+            if total_bytes <= target_max_bytes {
                 break;
             }
-            evict_single_staged_row(tx, &row.blob_kind, &row.blob_id).await?;
+            let kind = BlobKind::parse(&row.blob_kind).ok_or_else(|| {
+                ServerError::bad_request(
+                    "invalid_blob_kind",
+                    format!("unknown blob_kind in r2_staged_blobs: {}", row.blob_kind),
+                )
+            })?;
+            evict_single_staged_row(
+                tx,
+                BlobRef {
+                    kind,
+                    id: &row.blob_id,
+                },
+            )
+            .await?;
             total_bytes -= row.byte_size;
             evicted_keys.push(row.r2_key);
         }
@@ -684,37 +723,76 @@ async fn evict_r2_headroom(
 
 async fn evict_single_staged_row(
     tx: &mut Transaction<'_, Postgres>,
-    blob_kind_str: &str,
-    blob_id: &str,
+    blob: BlobRef<'_>,
 ) -> Result<(), ServerError> {
     sqlx::query!(
         "DELETE FROM r2_staged_blobs WHERE blob_kind = $1 AND blob_id = $2",
-        blob_kind_str,
-        blob_id,
+        blob.kind.as_str(),
+        blob.id,
     )
     .execute(&mut **tx)
     .await?;
 
-    if blob_kind_str == "track"
-        && let Ok(track_id) = Uuid::parse_str(blob_id)
-    {
-        sqlx::query!(
-            "UPDATE tracks
-             SET blob_state = CASE WHEN blob_state = 'staged_r2' THEN 'pending' ELSE blob_state END
-             WHERE track_id = $1",
-            track_id,
-        )
-        .execute(&mut **tx)
-        .await?;
-    } else if blob_kind_str == "cover_art" {
-        sqlx::query!(
-            "UPDATE cover_art_blobs SET r2_key = NULL WHERE art_hash = $1",
-            blob_id,
-        )
-        .execute(&mut **tx)
-        .await?;
-    }
+    let update = match blob.kind {
+        BlobKind::Track => CatalogBlobUpdate::TrackPending,
+        BlobKind::CoverArt => CatalogBlobUpdate::CoverArtKey(None),
+    };
+    sync_catalog_blob_state(tx, blob, update).await
+}
 
+async fn sync_catalog_blob_state(
+    tx: &mut Transaction<'_, Postgres>,
+    blob: BlobRef<'_>,
+    update: CatalogBlobUpdate<'_>,
+) -> Result<(), ServerError> {
+    match (blob.kind, update) {
+        (BlobKind::Track, CatalogBlobUpdate::TrackStaged) => {
+            if let Ok(track_id) = Uuid::parse_str(blob.id) {
+                sqlx::query!(
+                    "UPDATE tracks
+                     SET blob_state = CASE WHEN blob_state = 'pending' THEN 'staged_r2' ELSE blob_state END
+                     WHERE track_id = $1",
+                    track_id,
+                )
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+        (BlobKind::Track, CatalogBlobUpdate::TrackPending) => {
+            if let Ok(track_id) = Uuid::parse_str(blob.id) {
+                sqlx::query!(
+                    "UPDATE tracks
+                     SET blob_state = CASE WHEN blob_state = 'staged_r2' THEN 'pending' ELSE blob_state END
+                     WHERE track_id = $1",
+                    track_id,
+                )
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+        (BlobKind::Track, CatalogBlobUpdate::TrackDelivered) => {
+            if let Ok(track_id) = Uuid::parse_str(blob.id) {
+                sqlx::query!(
+                    "UPDATE tracks
+                     SET blob_state = 'delivered'
+                     WHERE track_id = $1 AND blob_state <> 'delivered'",
+                    track_id,
+                )
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+        (BlobKind::CoverArt, CatalogBlobUpdate::CoverArtKey(r2_key)) => {
+            sqlx::query!(
+                "UPDATE cover_art_blobs SET r2_key = $2 WHERE art_hash = $1",
+                blob.id,
+                r2_key,
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+        _ => {}
+    }
     Ok(())
 }
 

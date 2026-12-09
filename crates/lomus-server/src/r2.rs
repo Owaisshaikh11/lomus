@@ -77,6 +77,8 @@ impl R2Config {
         })?;
 
         let region = non_empty_env("LOMUS_R2_REGION").unwrap_or_else(|| "auto".to_string());
+        // Both Cloudflare R2 (`*.r2.cloudflarestorage.com`) and MinIO (`LOMUS_R2_ENDPOINT`)
+        // use path-style addressing (`/<bucket>/<key>`) by default.
         let path_style = match non_empty_env("LOMUS_R2_PATH_STYLE") {
             Some(raw) => parse_bool(&raw).ok_or_else(|| {
                 ServerError::config(
@@ -84,11 +86,11 @@ impl R2Config {
                     format!("LOMUS_R2_PATH_STYLE must be a boolean, got {raw:?}"),
                 )
             })?,
-            None => !endpoint.contains("r2.cloudflarestorage.com"),
+            None => true,
         };
 
-        let presign_ttl_secs =
-            parse_u64_env("LOMUS_R2_PRESIGN_TTL_SECS", DEFAULT_R2_PRESIGN_TTL_SECS)?;
+        let presign_ttl_secs: u64 =
+            parse_env("LOMUS_R2_PRESIGN_TTL_SECS", DEFAULT_R2_PRESIGN_TTL_SECS)?;
         if presign_ttl_secs == 0 || presign_ttl_secs > 604_800 {
             return Err(ServerError::config(
                 "invalid_r2_config",
@@ -96,7 +98,7 @@ impl R2Config {
             ));
         }
 
-        let max_bucket_bytes = parse_i64_env("LOMUS_R2_MAX_BYTES", DEFAULT_R2_MAX_BYTES)?;
+        let max_bucket_bytes: i64 = parse_env("LOMUS_R2_MAX_BYTES", DEFAULT_R2_MAX_BYTES)?;
         if max_bucket_bytes <= 0 {
             return Err(ServerError::config(
                 "invalid_r2_config",
@@ -104,7 +106,7 @@ impl R2Config {
             ));
         }
 
-        let evict_ttl_secs = parse_i64_env("LOMUS_R2_EVICT_TTL_SECS", DEFAULT_R2_EVICT_TTL_SECS)?;
+        let evict_ttl_secs: i64 = parse_env("LOMUS_R2_EVICT_TTL_SECS", DEFAULT_R2_EVICT_TTL_SECS)?;
         if evict_ttl_secs <= 0 {
             return Err(ServerError::config(
                 "invalid_r2_config",
@@ -112,10 +114,8 @@ impl R2Config {
             ));
         }
 
-        let presign_rate_limit = parse_u64_env(
-            "LOMUS_R2_PRESIGN_RATE_LIMIT",
-            DEFAULT_R2_PRESIGN_RATE_LIMIT as u64,
-        )? as usize;
+        let presign_rate_limit: usize =
+            parse_env("LOMUS_R2_PRESIGN_RATE_LIMIT", DEFAULT_R2_PRESIGN_RATE_LIMIT)?;
         if presign_rate_limit == 0 {
             return Err(ServerError::config(
                 "invalid_r2_config",
@@ -123,7 +123,7 @@ impl R2Config {
             ));
         }
 
-        let presign_rate_window_secs = parse_u64_env(
+        let presign_rate_window_secs: u64 = parse_env(
             "LOMUS_R2_PRESIGN_WINDOW_SECS",
             DEFAULT_R2_PRESIGN_WINDOW_SECS,
         )?;
@@ -370,43 +370,54 @@ impl R2Client {
         }
     }
 
+    fn prepare_signing_context(&self, key: &str, now: DateTime<Utc>) -> SigningContext {
+        let trimmed_key = key.trim_start_matches('/');
+        let (host, canonical_uri) = self.target_host_and_uri(trimmed_key);
+        let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
+        let date_stamp = now.format("%Y%m%d").to_string();
+        let scope = format!("{date_stamp}/{}/s3/aws4_request", self.config.region);
+        SigningContext {
+            host,
+            canonical_uri,
+            amz_date,
+            date_stamp,
+            scope,
+        }
+    }
+
     fn presign(
         &self,
         method: &str,
         key: &str,
         now: DateTime<Utc>,
     ) -> Result<PresignedUrl, ServerError> {
-        let trimmed_key = key.trim_start_matches('/');
-        if trimmed_key.is_empty() {
+        if key.trim_start_matches('/').is_empty() {
             return Err(ServerError::bad_request(
                 "invalid_r2_key",
                 "object key must be non-empty",
             ));
         }
 
-        let (host, canonical_uri) = self.target_host_and_uri(trimmed_key);
-        let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
-        let date_stamp = now.format("%Y%m%d").to_string();
-        let scope = format!("{date_stamp}/{}/s3/aws4_request", self.config.region);
-        let credential = format!("{}/{scope}", self.config.access_key_id);
+        let ctx = self.prepare_signing_context(key, now);
+        let credential = format!("{}/{}", self.config.access_key_id, ctx.scope);
         let expires_in_secs = self.config.presign_ttl_secs.clamp(1, 604_800);
 
         // Query parameters must appear in sorted order by parameter name.
         let canonical_query = format!(
             "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={}&X-Amz-Date={}&X-Amz-Expires={}&X-Amz-SignedHeaders=host",
             aws_uri_encode(&credential),
-            aws_uri_encode(&amz_date),
+            aws_uri_encode(&ctx.amz_date),
             expires_in_secs,
         );
 
         let canonical_request = format!(
-            "{method}\n{canonical_uri}\n{canonical_query}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD"
+            "{method}\n{}\n{canonical_query}\nhost:{}\n\nhost\nUNSIGNED-PAYLOAD",
+            ctx.canonical_uri, ctx.host
         );
-        let signature =
-            self.sign_canonical_request(&amz_date, &date_stamp, &scope, &canonical_request);
+        let signature = self.sign_canonical_request(&ctx, &canonical_request);
         let url = format!(
-            "{}://{host}{canonical_uri}?{canonical_query}&X-Amz-Signature={signature}",
-            self.scheme
+            "{}://{}{}?{canonical_query}&X-Amz-Signature={signature}",
+            self.scheme, ctx.host, ctx.canonical_uri
         );
 
         Ok(PresignedUrl {
@@ -421,53 +432,55 @@ impl R2Client {
         key: &str,
         now: DateTime<Utc>,
     ) -> Result<reqwest::Response, reqwest::Error> {
-        let trimmed_key = key.trim_start_matches('/');
-        let (host, canonical_uri) = self.target_host_and_uri(trimmed_key);
-        let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
-        let date_stamp = now.format("%Y%m%d").to_string();
-        let scope = format!("{date_stamp}/{}/s3/aws4_request", self.config.region);
+        let ctx = self.prepare_signing_context(key, now);
 
         let canonical_headers = format!(
-            "host:{host}\nx-amz-content-sha256:{EMPTY_SHA256_HEX}\nx-amz-date:{amz_date}\n"
+            "host:{}\nx-amz-content-sha256:{EMPTY_SHA256_HEX}\nx-amz-date:{}\n",
+            ctx.host, ctx.amz_date
         );
         let signed_headers = "host;x-amz-content-sha256;x-amz-date";
         let canonical_request = format!(
-            "{}\n{canonical_uri}\n\n{canonical_headers}\n{signed_headers}\n{EMPTY_SHA256_HEX}",
-            method.as_str()
+            "{}\n{}\n\n{canonical_headers}\n{signed_headers}\n{EMPTY_SHA256_HEX}",
+            method.as_str(),
+            ctx.canonical_uri
         );
-        let signature =
-            self.sign_canonical_request(&amz_date, &date_stamp, &scope, &canonical_request);
+        let signature = self.sign_canonical_request(&ctx, &canonical_request);
         let auth_header = format!(
-            "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
-            self.config.access_key_id
+            "AWS4-HMAC-SHA256 Credential={}/{}, SignedHeaders={signed_headers}, Signature={signature}",
+            self.config.access_key_id, ctx.scope
         );
-        let url = format!("{}://{host}{canonical_uri}", self.scheme);
+        let url = format!("{}://{}{}", self.scheme, ctx.host, ctx.canonical_uri);
 
         self.http
             .request(method, url)
-            .header("x-amz-date", amz_date)
+            .header("x-amz-date", ctx.amz_date)
             .header("x-amz-content-sha256", EMPTY_SHA256_HEX)
             .header(reqwest::header::AUTHORIZATION, auth_header)
             .send()
             .await
     }
 
-    fn sign_canonical_request(
-        &self,
-        amz_date: &str,
-        date_stamp: &str,
-        scope: &str,
-        canonical_request: &str,
-    ) -> String {
+    fn sign_canonical_request(&self, ctx: &SigningContext, canonical_request: &str) -> String {
         let request_hash = sha256_hex(canonical_request.as_bytes());
-        let string_to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{request_hash}");
+        let string_to_sign = format!(
+            "AWS4-HMAC-SHA256\n{}\n{}\n{request_hash}",
+            ctx.amz_date, ctx.scope
+        );
         let k_secret = format!("AWS4{}", self.config.secret_access_key);
-        let k_date = hmac_sha256(k_secret.as_bytes(), date_stamp.as_bytes());
+        let k_date = hmac_sha256(k_secret.as_bytes(), ctx.date_stamp.as_bytes());
         let k_region = hmac_sha256(&k_date, self.config.region.as_bytes());
         let k_service = hmac_sha256(&k_region, b"s3");
         let k_signing = hmac_sha256(&k_service, b"aws4_request");
         hex::encode(hmac_sha256(&k_signing, string_to_sign.as_bytes()))
     }
+}
+
+struct SigningContext {
+    host: String,
+    canonical_uri: String,
+    amz_date: String,
+    date_stamp: String,
+    scope: String,
 }
 
 fn non_empty_env(key: &str) -> Option<String> {
@@ -485,18 +498,13 @@ fn parse_bool(raw: &str) -> Option<bool> {
     }
 }
 
-fn parse_u64_env(key: &str, default: u64) -> Result<u64, ServerError> {
+fn parse_env<T>(key: &str, default: T) -> Result<T, ServerError>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display,
+{
     match non_empty_env(key) {
-        Some(raw) => raw.parse::<u64>().map_err(|err| {
-            ServerError::config("invalid_r2_config", format!("{key} invalid integer: {err}"))
-        }),
-        None => Ok(default),
-    }
-}
-
-fn parse_i64_env(key: &str, default: i64) -> Result<i64, ServerError> {
-    match non_empty_env(key) {
-        Some(raw) => raw.parse::<i64>().map_err(|err| {
+        Some(raw) => raw.parse::<T>().map_err(|err| {
             ServerError::config("invalid_r2_config", format!("{key} invalid integer: {err}"))
         }),
         None => Ok(default),
@@ -599,13 +607,13 @@ mod tests {
     }
 
     #[test]
-    fn custom_endpoint_uses_path_style_addressing_for_minio() {
+    fn custom_endpoint_and_cloudflare_r2_use_path_style_addressing() {
         let client = R2Client::new(R2Config {
-            endpoint: "http://127.0.0.1:9000".to_string(),
+            endpoint: "https://acct123.r2.cloudflarestorage.com".to_string(),
             bucket: "lomus-staging".to_string(),
-            region: "us-east-1".to_string(),
-            access_key_id: "minioadmin".to_string(),
-            secret_access_key: "minioadmin".to_string(),
+            region: "auto".to_string(),
+            access_key_id: "r2-key".to_string(),
+            secret_access_key: "r2-secret".to_string(),
             path_style: true,
             presign_ttl_secs: 300,
             max_bucket_bytes: DEFAULT_R2_MAX_BYTES,
@@ -617,9 +625,9 @@ mod tests {
         let now = Utc.with_ymd_and_hms(2026, 12, 9, 12, 0, 0).unwrap();
         let presigned = client.presign_put("tracks/track-1", now).unwrap();
         assert!(
-            presigned
-                .url
-                .starts_with("http://127.0.0.1:9000/lomus-staging/tracks/track-1?")
+            presigned.url.starts_with(
+                "https://acct123.r2.cloudflarestorage.com/lomus-staging/tracks/track-1?"
+            )
         );
         assert!(presigned.url.contains("X-Amz-Expires=300"));
         assert!(presigned.url.contains("X-Amz-Signature="));

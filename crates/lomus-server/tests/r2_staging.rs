@@ -6,13 +6,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::put;
 use chrono::{DateTime, Utc};
 use lomus_core::{
-    BlobAckItem, BlobDeliveryState, BlobKind, BlobsAckRequest, CatalogEntityType,
-    CatalogMutationsRequest, CoverArtData, InitDeviceRequest, InitDeviceResponse, InitOptions,
-    LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery, MutationItem, MutationOp,
-    PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse,
-    PresignUploadStatus, RealFsOps, StageCompleteRequest, StageCompleteResponse, SyncMode,
-    SyncOptions, Track, TransferRetryPolicy, init_device, inspect_audio_file,
-    sync_device_with_options, update_track_tags,
+    BlobAckItem, BlobDeliveryState, BlobKind, BlobsAckRequest, CatalogDeltaEntry,
+    CatalogEntityType, CatalogMutationsRequest, CoverArtData, InitDeviceRequest,
+    InitDeviceResponse, InitOptions, LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery,
+    MutationItem, MutationOp, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
+    PresignUploadResponse, PresignUploadStatus, RealFsOps, StageCompleteRequest,
+    StageCompleteResponse, SyncMode, SyncOptions, Track, TransferRetryPolicy, init_device,
+    inspect_audio_file, sync_device_with_options, update_track_tags,
 };
 use lomus_server::ServerConfig;
 use lomus_server::r2::{
@@ -693,6 +693,8 @@ async fn lru_eviction_maintains_headroom_and_rate_limiter_enforces_429(pool: PgP
         .await
         .unwrap();
     let key2 = up2.r2_key.unwrap();
+    // Proactive pre-upload eviction freed headroom for t2 before PUT so bucket never exceeds cap.
+    assert!(!s3.contains("lomus-test", &key1));
     http.put(up2.upload_url.unwrap())
         .body(bytes2)
         .send()
@@ -714,7 +716,7 @@ async fn lru_eviction_maintains_headroom_and_rate_limiter_enforces_429(pool: PgP
         .json()
         .await
         .unwrap();
-    assert_eq!(stage2.evicted_count, 1);
+    assert!(stage2.staged);
     assert!(!s3.contains("lomus-test", &key1));
     assert!(s3.contains("lomus-test", &key2));
     assert_eq!(s3.total_objects(), 1);
@@ -1138,4 +1140,158 @@ async fn presign_rejects_tombstoned_tracks_and_restages_after_eviction(pool: PgP
     .await
     .unwrap();
     assert_eq!(sum_a2.staged_blobs, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) {
+    let s3 = TestS3Double::new("lomus-test-ak");
+    let s3_url = spawn_s3_double(s3.clone()).await;
+    let mut cfg = test_r2_config(s3_url);
+    cfg.evict_ttl_secs = 60;
+    let base_url = spawn_server(pool.clone(), Some(cfg)).await;
+
+    let tmp = TempDir::new().unwrap();
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    fs::create_dir_all(lib_a.join("Mix")).unwrap();
+    fs::create_dir_all(&lib_b).unwrap();
+
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+
+    let init_a = init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "linux-pc",
+            platform: "linux",
+            bootstrap_secret: "r2-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    let init_b = init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "android-phone",
+            platform: "android",
+            bootstrap_secret: "r2-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    fs::copy(
+        fixture_path("sample.flac"),
+        lib_a.join("Mix").join("Stale.flac"),
+    )
+    .unwrap();
+    let retry_policy = TransferRetryPolicy {
+        max_attempts: 2,
+        initial_backoff: Duration::from_millis(5),
+        max_backoff: Duration::from_millis(10),
+    };
+    let sum_a = sync_device_with_options(
+        &store_a,
+        &creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: SyncMode::CloudOnly,
+            retry_policy,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a.staged_blobs, 1);
+
+    let track = store_a.list_tracks().unwrap().into_iter().next().unwrap();
+    let key = format!("tracks/{}", track.track_id);
+    assert!(s3.contains("lomus-test", &key));
+
+    // Backdate staged_at past evict_ttl_secs (60s) -> presign-download sweeps TTL-expired object!
+    sqlx::query(
+        "UPDATE r2_staged_blobs SET staged_at = now() - interval '120 seconds' WHERE blob_id = $1",
+    )
+    .bind(track.track_id.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let http = reqwest::Client::new();
+    let expired_dl = http
+        .post(format!("{base_url}/blobs/presign-download"))
+        .bearer_auth(&init_b.bearer_token)
+        .json(&PresignBlobRequest {
+            blob_kind: BlobKind::Track,
+            blob_id: track.track_id.to_string(),
+        })
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(expired_dl.status(), StatusCode::NOT_FOUND);
+    assert!(!s3.contains("lomus-test", &key));
+
+    // Re-stage the Track on Device A, then tombstone its membership so Device B's Phase 5
+    // autonomously emits `not_needed` via POST /blobs/ack and triggers immediate R2 deletion.
+    let sum_a_restage = sync_device_with_options(
+        &store_a,
+        &creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: SyncMode::CloudOnly,
+            retry_policy,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a_restage.staged_blobs, 1);
+    assert!(s3.contains("lomus-test", &key));
+
+    // Simulate a pulled Track Tombstone delta on Device B so Phase 5 autonomously emits
+    // `not_needed` via POST /blobs/ack and triggers immediate R2 deletion.
+    let mut tomb_track = track.clone();
+    tomb_track.deleted_at = Some(Utc::now());
+    tomb_track.deleted_by = Some(init_a.device_id);
+    store_b
+        .apply_deltas_and_advance_seq(
+            &[CatalogDeltaEntry {
+                seq: 10,
+                entity_type: CatalogEntityType::Track,
+                entity_id: tomb_track.track_id.to_string(),
+                op: MutationOp::Tombstone,
+                payload: serde_json::to_value(&tomb_track).unwrap(),
+                origin_device_id: init_a.device_id,
+                created_at: Utc::now(),
+            }],
+            10,
+        )
+        .unwrap();
+
+    let sum_b = sync_device_with_options(
+        &store_b,
+        &creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: SyncMode::CloudOnly,
+            retry_policy,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b.downloaded_tracks, 0);
+    assert_eq!(sum_b.acked_blobs, 1);
+    assert!(!s3.contains("lomus-test", &key));
 }

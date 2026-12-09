@@ -277,16 +277,15 @@ pub(crate) async fn transfer_missing_blobs(
     };
 
     for (art_hash, (mime_type, referencing_tracks)) in missing_cover_arts {
-        let pending_entry = pending_sources.get(&(BlobKind::CoverArt, art_hash.clone()));
-        let holder_ids = pending_entry
-            .map(|e| e.holder_device_ids.as_slice())
-            .unwrap_or(&[]);
-        let staged_in_r2 = r2_enabled && pending_entry.is_some_and(|e| e.staged_in_r2);
-        let candidates = if net.sync_mode == SyncMode::CloudOnly {
-            Vec::new()
-        } else {
-            build_device_endpoints(holder_ids, &remote_devices, &discovered_devices)
-        };
+        let (candidates, staged_in_r2) = resolve_download_sources(
+            &pending_sources,
+            BlobKind::CoverArt,
+            &art_hash,
+            r2_enabled,
+            net.sync_mode,
+            &remote_devices,
+            &discovered_devices,
+        );
 
         let part_path = ctx
             .library_root
@@ -358,16 +357,15 @@ pub(crate) async fn transfer_missing_blobs(
 
     for (track, target_playlists) in tracks_needing_download {
         let track_id_str = track.track_id.to_string();
-        let pending_entry = pending_sources.get(&(BlobKind::Track, track_id_str.clone()));
-        let holder_ids = pending_entry
-            .map(|e| e.holder_device_ids.as_slice())
-            .unwrap_or(&[]);
-        let staged_in_r2 = r2_enabled && pending_entry.is_some_and(|e| e.staged_in_r2);
-        let candidates = if net.sync_mode == SyncMode::CloudOnly {
-            Vec::new()
-        } else {
-            build_device_endpoints(holder_ids, &remote_devices, &discovered_devices)
-        };
+        let (candidates, staged_in_r2) = resolve_download_sources(
+            &pending_sources,
+            BlobKind::Track,
+            &track_id_str,
+            r2_enabled,
+            net.sync_mode,
+            &remote_devices,
+            &discovered_devices,
+        );
 
         let part_path = ctx
             .library_root
@@ -802,6 +800,28 @@ async fn post_blobs_ack(
         &BlobsAckRequest { acks },
     )
     .await
+}
+
+fn resolve_download_sources(
+    pending_sources: &HashMap<(BlobKind, String), PendingBlobSource>,
+    kind: BlobKind,
+    blob_id: &str,
+    r2_enabled: bool,
+    sync_mode: SyncMode,
+    remote_devices: &HashMap<Uuid, DeviceInfo>,
+    discovered_devices: &[DiscoveredDevice],
+) -> (Vec<DeviceEndpoint>, bool) {
+    let pending_entry = pending_sources.get(&(kind, blob_id.to_string()));
+    let holder_ids = pending_entry
+        .map(|e| e.holder_device_ids.as_slice())
+        .unwrap_or(&[]);
+    let staged_in_r2 = r2_enabled && pending_entry.is_some_and(|e| e.staged_in_r2);
+    let candidates = if sync_mode == SyncMode::CloudOnly {
+        Vec::new()
+    } else {
+        build_device_endpoints(holder_ids, remote_devices, discovered_devices)
+    };
+    (candidates, staged_in_r2)
 }
 
 fn build_device_endpoints(
