@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT me.blob_kind,\n                    me.blob_id,\n                    COALESCE(t.byte_size, c.byte_size) AS \"byte_size!\"\n             FROM blob_deliveries me\n             LEFT JOIN tracks t\n               ON me.blob_kind = 'track'\n              AND t.track_id::text = me.blob_id\n              AND t.deleted_at IS NULL\n             LEFT JOIN cover_art_blobs c\n               ON me.blob_kind = 'cover_art'\n              AND c.art_hash = me.blob_id\n              AND EXISTS (\n                  SELECT 1\n                  FROM track_tags tt\n                  JOIN tracks lt ON lt.track_id = tt.track_id\n                  WHERE tt.field_name = 'cover_art_hash'\n                    AND tt.field_value = c.art_hash\n                    AND lt.deleted_at IS NULL\n              )\n             WHERE me.device_id = $1\n               AND me.state = 'delivered'\n               AND (t.track_id IS NOT NULL OR c.art_hash IS NOT NULL)\n               AND EXISTS (\n                   SELECT 1\n                   FROM blob_deliveries rem\n                   JOIN devices rd ON rd.device_id = rem.device_id\n                   WHERE rem.blob_kind = me.blob_kind\n                     AND rem.blob_id = me.blob_id\n                     AND rem.device_id <> me.device_id\n                     AND rem.state = 'pending'\n                     AND rd.revoked_at IS NULL\n               )\n               AND NOT EXISTS (\n                   SELECT 1\n                   FROM r2_staged_blobs s\n                   WHERE s.blob_kind = me.blob_kind\n                     AND s.blob_id = me.blob_id\n               )\n             ORDER BY me.blob_kind ASC, me.blob_id ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blob_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "blob_deliveries",
+            "name": "blob_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "blob_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "blob_deliveries",
+            "name": "blob_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "byte_size!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d9bb50a6cc87dab70ed86ccb63ec0bee8e8d543848d17ebfab54fdf43d294862"
+}

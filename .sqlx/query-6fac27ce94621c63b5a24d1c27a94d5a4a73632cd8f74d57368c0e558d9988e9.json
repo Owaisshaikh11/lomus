@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tracks\n                     SET blob_state = 'delivered'\n                     WHERE track_id = $1 AND blob_state <> 'delivered'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6fac27ce94621c63b5a24d1c27a94d5a4a73632cd8f74d57368c0e558d9988e9"
+}

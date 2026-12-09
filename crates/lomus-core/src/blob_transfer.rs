@@ -1,8 +1,8 @@
-use crate::audio::inspect_audio_file_with_ext;
+use crate::audio::{AudioInspection, inspect_audio_file_with_ext};
 use crate::credentials::CredentialStore;
 use crate::domain::{
     BlobDeliveryState, BlobKind, LocalFileRecord, PendingDownload, Playlist, PlaylistMembership,
-    Track,
+    SyncMode, Track,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, retry_on_sharing_violation};
@@ -12,13 +12,18 @@ use crate::p2p::{
 };
 use crate::protocol::{
     BlobAckItem, BlobsAckRequest, BlobsAckResponse, DeviceInfo, DevicesListResponse,
-    PendingBlobsResponse, UpdateDeviceEndpointRequest,
+    PendingBlobSource, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
+    PresignUploadResponse, PresignUploadStatus, StageCompleteRequest, StageCompleteResponse,
+    StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 use crate::store::LocalStore;
-use crate::sync::{SyncDiskContext, materialize_track_tags_on_disk, parse_http_error};
+use crate::sync::{
+    SyncDiskContext, TransferRetryPolicy, materialize_track_tags_on_disk, parse_http_error,
+};
 use chrono::Utc;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, RANGE};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -31,6 +36,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Default)]
 pub(crate) struct BlobTransferStats {
+    pub staged_blobs: usize,
     pub downloaded_tracks: usize,
     pub downloaded_cover_arts: usize,
     pub resumed_downloads: usize,
@@ -52,6 +58,21 @@ struct BlobDownloadSpec<'a> {
     part_path: &'a Path,
 }
 
+#[derive(Clone, Copy)]
+enum TransferSource {
+    P2pDevice(Uuid),
+    R2,
+}
+
+impl TransferSource {
+    fn into_error(self, message: String) -> CoreError {
+        match self {
+            Self::P2pDevice(_) => CoreError::P2p(message),
+            Self::R2 => CoreError::R2Transfer(message),
+        }
+    }
+}
+
 pub(crate) struct BlobTransferContext<'a> {
     pub client: &'a reqwest::Client,
     pub credentials: &'a dyn CredentialStore,
@@ -60,6 +81,8 @@ pub(crate) struct BlobTransferContext<'a> {
     pub token: &'a str,
     pub discovery: &'a dyn DeviceDiscovery,
     pub discovery_timeout: Duration,
+    pub sync_mode: SyncMode,
+    pub retry_policy: TransferRetryPolicy,
 }
 
 pub(crate) async fn transfer_missing_blobs(
@@ -88,9 +111,16 @@ pub(crate) async fn transfer_missing_blobs(
 
     let pending_resp: PendingBlobsResponse =
         get_json(client, &format!("{server_url}/blobs/pending"), token).await?;
-    let mut pending_holders: HashMap<(BlobKind, String), Vec<Uuid>> = HashMap::new();
+    let r2_enabled = pending_resp.r2_enabled;
+    let uploads_needed = pending_resp.uploads_needed;
+    let mut pending_sources: HashMap<(BlobKind, String), PendingBlobSource> = HashMap::new();
     for entry in pending_resp.pending {
-        pending_holders.insert((entry.blob_kind, entry.blob_id), entry.holder_device_ids);
+        pending_sources.insert((entry.blob_kind, entry.blob_id.clone()), entry);
+    }
+
+    // Stage locally-held blobs needed by offline remote Devices to R2 when enabled.
+    if r2_enabled && net.sync_mode != SyncMode::LocalOnly && !uploads_needed.is_empty() {
+        stage_needed_blobs_to_r2(ctx, net, &uploads_needed, &mut stats).await?;
     }
 
     let mut acks_to_send: Vec<BlobAckItem> = Vec::new();
@@ -161,7 +191,7 @@ pub(crate) async fn transfer_missing_blobs(
                 &existing_path,
                 target_playlists,
             )?;
-            if pending_holders.contains_key(&(BlobKind::Track, id_str.clone())) {
+            if pending_sources.contains_key(&(BlobKind::Track, id_str.clone())) {
                 push_ack(BlobKind::Track, id_str, BlobDeliveryState::Delivered);
             }
         } else {
@@ -189,7 +219,7 @@ pub(crate) async fn transfer_missing_blobs(
                 .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
                 .is_some()
             {
-                if pending_holders.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
+                if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
                     push_ack(BlobKind::CoverArt, art_hash, BlobDeliveryState::Delivered);
                 }
             } else {
@@ -206,7 +236,7 @@ pub(crate) async fn transfer_missing_blobs(
     }
 
     // Acknowledge unreferenced or tombstoned pending blobs as `not_needed`.
-    for (kind, blob_id) in pending_holders.keys() {
+    for (kind, blob_id) in pending_sources.keys() {
         match kind {
             BlobKind::Track if !needed_track_ids.contains(blob_id) => {
                 push_ack(
@@ -238,25 +268,24 @@ pub(crate) async fn transfer_missing_blobs(
         }
     }
 
-    let needs_network = !missing_cover_arts.is_empty() || !tracks_needing_download.is_empty();
-    let discovered_devices = if needs_network {
+    let needs_p2p_discovery = net.sync_mode != SyncMode::CloudOnly
+        && (!missing_cover_arts.is_empty() || !tracks_needing_download.is_empty());
+    let discovered_devices = if needs_p2p_discovery {
         discovery.discover(device_id, discovery_timeout)?
     } else {
         Vec::new()
     };
 
     for (art_hash, (mime_type, referencing_tracks)) in missing_cover_arts {
-        let holder_ids = pending_holders
-            .get(&(BlobKind::CoverArt, art_hash.clone()))
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let candidates = build_device_endpoints(holder_ids, &remote_devices, &discovered_devices);
-        if candidates.is_empty() {
-            ctx.warnings.push(format!(
-                "No reachable Device with registered TLS fingerprint for Cover Art {art_hash}"
-            ));
-            continue;
-        }
+        let (candidates, staged_in_r2) = resolve_download_sources(
+            &pending_sources,
+            BlobKind::CoverArt,
+            &art_hash,
+            r2_enabled,
+            net.sync_mode,
+            &remote_devices,
+            &discovered_devices,
+        );
 
         let part_path = ctx
             .library_root
@@ -271,8 +300,31 @@ pub(crate) async fn transfer_missing_blobs(
             part_path: &part_path,
         };
 
-        let resumed = match download_with_candidates(ctx, &spec, &candidates).await {
-            Ok(r) => r,
+        let expected_hash = art_hash.clone();
+        let art_id = art_hash.clone();
+        let outcome =
+            download_p2p_or_r2_verified(ctx, net, &spec, &candidates, staged_in_r2, |path| {
+                let actual_hash = sha256_file_hex(path)?;
+                if actual_hash != expected_hash {
+                    return Err(CoreError::BlobHashMismatch {
+                        blob_kind: BlobKind::CoverArt,
+                        blob_id: art_id.clone(),
+                        expected: expected_hash.clone(),
+                        actual: actual_hash,
+                    });
+                }
+                Ok(())
+            })
+            .await;
+
+        let resumed = match outcome {
+            Ok(Some((r, ()))) => r,
+            Ok(None) => {
+                ctx.warnings.push(format!(
+                    "No reachable Device or R2 staging for Cover Art {art_hash}"
+                ));
+                continue;
+            }
             Err(err) => {
                 flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
                 return Err(err);
@@ -280,20 +332,6 @@ pub(crate) async fn transfer_missing_blobs(
         };
         if resumed {
             stats.resumed_downloads += 1;
-        }
-
-        let actual_hash = sha256_file_hex(&part_path)?;
-        if actual_hash != art_hash {
-            let _ = fs::remove_file(&part_path);
-            ctx.store
-                .remove_pending_download(BlobKind::CoverArt, &art_hash)?;
-            flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
-            return Err(CoreError::BlobHashMismatch {
-                blob_kind: BlobKind::CoverArt,
-                blob_id: art_hash.clone(),
-                expected: art_hash,
-                actual: actual_hash,
-            });
         }
 
         let art_dir = ctx.library_root.join(".lomus").join("art");
@@ -319,18 +357,15 @@ pub(crate) async fn transfer_missing_blobs(
 
     for (track, target_playlists) in tracks_needing_download {
         let track_id_str = track.track_id.to_string();
-        let holder_ids = pending_holders
-            .get(&(BlobKind::Track, track_id_str.clone()))
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let candidates = build_device_endpoints(holder_ids, &remote_devices, &discovered_devices);
-        if candidates.is_empty() {
-            ctx.warnings.push(format!(
-                "No reachable Device with registered TLS fingerprint for Track {} ({})",
-                track.canonical_filename, track.track_id
-            ));
-            continue;
-        }
+        let (candidates, staged_in_r2) = resolve_download_sources(
+            &pending_sources,
+            BlobKind::Track,
+            &track_id_str,
+            r2_enabled,
+            net.sync_mode,
+            &remote_devices,
+            &discovered_devices,
+        );
 
         let part_path = ctx
             .library_root
@@ -345,8 +380,47 @@ pub(crate) async fn transfer_missing_blobs(
             part_path: &part_path,
         };
 
-        let resumed = match download_with_candidates(ctx, &spec, &candidates).await {
-            Ok(r) => r,
+        let ext_hint = Path::new(&track.canonical_filename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| track.codec.clone());
+        let expected_codec = track.codec.clone();
+        let expected_stream_hash = track.stream_hash.clone();
+        let tid_err = track_id_str.clone();
+
+        let outcome = download_p2p_or_r2_verified(
+            ctx,
+            net,
+            &spec,
+            &candidates,
+            staged_in_r2,
+            |path| -> Result<AudioInspection, CoreError> {
+                let inspected = inspect_audio_file_with_ext(path, Some(&ext_hint))?;
+                if inspected.codec != expected_codec
+                    || inspected.stream_hash != expected_stream_hash
+                {
+                    return Err(CoreError::BlobHashMismatch {
+                        blob_kind: BlobKind::Track,
+                        blob_id: tid_err.clone(),
+                        expected: format!("{expected_codec}:{expected_stream_hash}"),
+                        actual: format!("{}:{}", inspected.codec, inspected.stream_hash),
+                    });
+                }
+                Ok(inspected)
+            },
+        )
+        .await;
+
+        let (resumed, inspected) = match outcome {
+            Ok(Some(res)) => res,
+            Ok(None) => {
+                ctx.warnings.push(format!(
+                    "No reachable Device or R2 staging for Track {} ({})",
+                    track.canonical_filename, track.track_id
+                ));
+                continue;
+            }
             Err(err) => {
                 flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
                 return Err(err);
@@ -354,24 +428,6 @@ pub(crate) async fn transfer_missing_blobs(
         };
         if resumed {
             stats.resumed_downloads += 1;
-        }
-
-        let ext_hint = Path::new(&track.canonical_filename)
-            .extension()
-            .and_then(|e| e.to_str())
-            .or(Some(track.codec.as_str()));
-        let inspected = inspect_audio_file_with_ext(&part_path, ext_hint)?;
-        if inspected.codec != track.codec || inspected.stream_hash != track.stream_hash {
-            let _ = fs::remove_file(&part_path);
-            ctx.store
-                .remove_pending_download(BlobKind::Track, &track_id_str)?;
-            flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
-            return Err(CoreError::BlobHashMismatch {
-                blob_kind: BlobKind::Track,
-                blob_id: track_id_str,
-                expected: format!("{}:{}", track.codec, track.stream_hash),
-                actual: format!("{}:{}", inspected.codec, inspected.stream_hash),
-            });
         }
 
         place_downloaded_track_into_playlists(
@@ -395,6 +451,264 @@ pub(crate) async fn transfer_missing_blobs(
     }
 
     Ok(stats)
+}
+
+async fn stage_needed_blobs_to_r2(
+    ctx: &mut SyncDiskContext<'_>,
+    net: &BlobTransferContext<'_>,
+    uploads_needed: &[StagingNeededBlob],
+    stats: &mut BlobTransferStats,
+) -> Result<(), CoreError> {
+    let max_attempts = net.retry_policy.max_attempts.max(1);
+
+    for item in uploads_needed {
+        let local_path = match item.blob_kind {
+            BlobKind::Track => ctx
+                .store
+                .resolve_local_track_path(ctx.library_root, &item.blob_id)?
+                .map(|(p, _)| p),
+            BlobKind::CoverArt => ctx
+                .store
+                .resolve_local_cover_art_path(ctx.library_root, &item.blob_id)?
+                .map(|(p, _)| p),
+        };
+        let Some(local_path) = local_path else {
+            ctx.warnings.push(format!(
+                "Skipping R2 staging for {} {}: local file missing",
+                item.blob_kind.as_str(),
+                item.blob_id
+            ));
+            continue;
+        };
+
+        let mut last_err: Option<CoreError> = None;
+        let mut staged_ok = false;
+
+        for attempt in 0..max_attempts {
+            let presign: PresignUploadResponse = match post_json(
+                net.client,
+                &format!("{}/blobs/presign-upload", net.server_url),
+                net.token,
+                &PresignBlobRequest {
+                    blob_kind: item.blob_kind,
+                    blob_id: item.blob_id.clone(),
+                },
+            )
+            .await
+            {
+                Ok(resp) => resp,
+                Err(CoreError::ServerError { status: 429, body }) => {
+                    ctx.warnings.push(format!(
+                        "R2 presign-upload rate-limited (429), deferring remaining staging: {body}"
+                    ));
+                    return Ok(());
+                }
+                Err(err) => return Err(err),
+            };
+
+            match presign.status {
+                PresignUploadStatus::AlreadyStaged | PresignUploadStatus::NotNeeded => {
+                    staged_ok = true;
+                    break;
+                }
+                PresignUploadStatus::UploadRequired => {}
+            }
+
+            let Some(upload_url) = presign.upload_url else {
+                return Err(CoreError::R2Transfer(
+                    "server returned upload_required without upload_url".to_string(),
+                ));
+            };
+            let Some(r2_key) = presign.r2_key else {
+                return Err(CoreError::R2Transfer(
+                    "server returned upload_required without r2_key".to_string(),
+                ));
+            };
+
+            match upload_file_to_presigned_url(net.client, &upload_url, &local_path).await {
+                Ok(()) => {
+                    let complete: StageCompleteResponse = post_json(
+                        net.client,
+                        &format!("{}/blobs/stage-complete", net.server_url),
+                        net.token,
+                        &StageCompleteRequest {
+                            blob_kind: item.blob_kind,
+                            blob_id: item.blob_id.clone(),
+                            r2_key,
+                        },
+                    )
+                    .await?;
+                    if complete.staged {
+                        stats.staged_blobs += 1;
+                    }
+                    staged_ok = true;
+                    break;
+                }
+                Err(err) => {
+                    last_err = Some(err);
+                    if attempt + 1 < max_attempts {
+                        tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                    }
+                }
+            }
+        }
+
+        if !staged_ok {
+            return Err(last_err.unwrap_or_else(|| {
+                CoreError::R2Transfer(format!(
+                    "failed staging {} {} after {max_attempts} attempts",
+                    item.blob_kind.as_str(),
+                    item.blob_id
+                ))
+            }));
+        }
+    }
+
+    Ok(())
+}
+
+async fn upload_file_to_presigned_url(
+    client: &reqwest::Client,
+    upload_url: &str,
+    local_path: &Path,
+) -> Result<(), CoreError> {
+    let file = tokio::fs::File::open(local_path).await?;
+    let file_len = file.metadata().await?.len();
+    let resp = client
+        .put(upload_url)
+        .header(CONTENT_LENGTH, file_len)
+        .body(reqwest::Body::from(file))
+        .send()
+        .await?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(CoreError::R2Transfer(format!(
+            "presigned PUT returned HTTP {}: {body}",
+            status.as_u16()
+        )));
+    }
+    Ok(())
+}
+
+async fn download_p2p_or_r2_verified<T, F>(
+    ctx: &mut SyncDiskContext<'_>,
+    net: &BlobTransferContext<'_>,
+    spec: &BlobDownloadSpec<'_>,
+    candidates: &[DeviceEndpoint],
+    staged_in_r2: bool,
+    mut verify: F,
+) -> Result<Option<(bool, T)>, CoreError>
+where
+    F: FnMut(&Path) -> Result<T, CoreError>,
+{
+    if let Some(parent) = spec.part_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let mut last_p2p_err: Option<CoreError> = None;
+    if !candidates.is_empty() {
+        match download_with_candidates(ctx, spec, candidates).await {
+            Ok(resumed) => match verify(spec.part_path) {
+                Ok(verified) => return Ok(Some((resumed, verified))),
+                Err(err) => {
+                    let _ = fs::remove_file(spec.part_path);
+                    let _ = ctx.store.remove_pending_download(spec.kind, spec.id);
+                    return Err(err);
+                }
+            },
+            Err(err) => {
+                last_p2p_err = Some(err);
+            }
+        }
+    }
+
+    if net.sync_mode == SyncMode::LocalOnly || !staged_in_r2 {
+        if let Some(err) = last_p2p_err {
+            return Err(err);
+        }
+        return Ok(None);
+    }
+
+    let res = download_and_verify_from_r2(ctx, net, spec, &mut verify).await?;
+    Ok(Some(res))
+}
+
+async fn download_and_verify_from_r2<T, F>(
+    ctx: &mut SyncDiskContext<'_>,
+    net: &BlobTransferContext<'_>,
+    spec: &BlobDownloadSpec<'_>,
+    verify: &mut F,
+) -> Result<(bool, T), CoreError>
+where
+    F: FnMut(&Path) -> Result<T, CoreError>,
+{
+    let max_attempts = net.retry_policy.max_attempts.max(1);
+    let mut last_err: Option<CoreError> = None;
+
+    for attempt in 0..max_attempts {
+        let presign: PresignDownloadResponse = match post_json(
+            net.client,
+            &format!("{}/blobs/presign-download", net.server_url),
+            net.token,
+            &PresignBlobRequest {
+                blob_kind: spec.kind,
+                blob_id: spec.id.to_string(),
+            },
+        )
+        .await
+        {
+            Ok(resp) => resp,
+            Err(err @ CoreError::ServerError { status: 429, .. }) => return Err(err),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt + 1 < max_attempts {
+                    tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                    continue;
+                }
+                break;
+            }
+        };
+
+        match download_url_resumable(
+            ctx,
+            spec,
+            net.client,
+            &presign.download_url,
+            TransferSource::R2,
+        )
+        .await
+        {
+            Ok(resumed) => match verify(spec.part_path) {
+                Ok(verified) => return Ok((resumed, verified)),
+                Err(err @ (CoreError::BlobHashMismatch { .. } | CoreError::AudioParse { .. })) => {
+                    let _ = fs::remove_file(spec.part_path);
+                    let _ = ctx.store.remove_pending_download(spec.kind, spec.id);
+                    last_err = Some(err);
+                    if attempt + 1 < max_attempts {
+                        tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                        continue;
+                    }
+                    break;
+                }
+                Err(err) => return Err(err),
+            },
+            Err(err) => {
+                last_err = Some(err);
+                if attempt + 1 < max_attempts {
+                    tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                }
+            }
+        }
+    }
+
+    Err(last_err.unwrap_or_else(|| {
+        CoreError::R2Transfer(format!(
+            "R2 download failed for {} {} after {max_attempts} attempts",
+            spec.kind.as_str(),
+            spec.id
+        ))
+    }))
 }
 
 async fn flush_pending_acks(
@@ -433,6 +747,21 @@ async fn get_json<T: DeserializeOwned>(
     parse_json_response(resp).await
 }
 
+async fn post_json<Req: Serialize, Resp: DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    body: &Req,
+) -> Result<Resp, CoreError> {
+    let resp = client
+        .post(url)
+        .bearer_auth(token)
+        .json(body)
+        .send()
+        .await?;
+    parse_json_response(resp).await
+}
+
 async fn ensure_registered_tls_identity(
     client: &reqwest::Client,
     credentials: &dyn CredentialStore,
@@ -464,13 +793,35 @@ async fn post_blobs_ack(
     token: &str,
     acks: Vec<BlobAckItem>,
 ) -> Result<BlobsAckResponse, CoreError> {
-    let resp = client
-        .post(format!("{server_url}/blobs/ack"))
-        .bearer_auth(token)
-        .json(&BlobsAckRequest { acks })
-        .send()
-        .await?;
-    parse_json_response(resp).await
+    post_json(
+        client,
+        &format!("{server_url}/blobs/ack"),
+        token,
+        &BlobsAckRequest { acks },
+    )
+    .await
+}
+
+fn resolve_download_sources(
+    pending_sources: &HashMap<(BlobKind, String), PendingBlobSource>,
+    kind: BlobKind,
+    blob_id: &str,
+    r2_enabled: bool,
+    sync_mode: SyncMode,
+    remote_devices: &HashMap<Uuid, DeviceInfo>,
+    discovered_devices: &[DiscoveredDevice],
+) -> (Vec<DeviceEndpoint>, bool) {
+    let pending_entry = pending_sources.get(&(kind, blob_id.to_string()));
+    let holder_ids = pending_entry
+        .map(|e| e.holder_device_ids.as_slice())
+        .unwrap_or(&[]);
+    let staged_in_r2 = r2_enabled && pending_entry.is_some_and(|e| e.staged_in_r2);
+    let candidates = if sync_mode == SyncMode::CloudOnly {
+        Vec::new()
+    } else {
+        build_device_endpoints(holder_ids, remote_devices, discovered_devices)
+    };
+    (candidates, staged_in_r2)
 }
 
 fn build_device_endpoints(
@@ -541,10 +892,6 @@ async fn download_with_candidates(
     spec: &BlobDownloadSpec<'_>,
     candidates: &[DeviceEndpoint],
 ) -> Result<bool, CoreError> {
-    if let Some(parent) = spec.part_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
     let mut last_err: Option<CoreError> = None;
     for candidate in candidates {
         match download_from_device_resumable(ctx, spec, candidate).await {
@@ -580,7 +927,23 @@ async fn download_from_device_resumable(
         spec.kind.as_str(),
         spec.id
     );
+    download_url_resumable(
+        ctx,
+        spec,
+        &client,
+        &url,
+        TransferSource::P2pDevice(endpoint.device_id),
+    )
+    .await
+}
 
+async fn download_url_resumable(
+    ctx: &SyncDiskContext<'_>,
+    spec: &BlobDownloadSpec<'_>,
+    client: &reqwest::Client,
+    url: &str,
+    source: TransferSource,
+) -> Result<bool, CoreError> {
     let mut attempt_from_zero = false;
     loop {
         let existing_bytes = if attempt_from_zero {
@@ -591,7 +954,7 @@ async fn download_from_device_resumable(
         let resumed = existing_bytes > 0;
         persist_pending_download(ctx, spec, None, existing_bytes, None)?;
 
-        let mut req = client.get(&url);
+        let mut req = client.get(url);
         if existing_bytes > 0 {
             req = req.header(RANGE, format!("bytes={existing_bytes}-"));
         }
@@ -627,17 +990,22 @@ async fn download_from_device_resumable(
         }
 
         if !status.is_success() {
-            let msg = format!(
-                "remote Device {} returned HTTP {} for {}",
-                endpoint.device_id,
-                status.as_u16(),
-                url
-            );
+            let msg = match source {
+                TransferSource::P2pDevice(device_id) => format!(
+                    "remote Device {device_id} returned HTTP {} for {url}",
+                    status.as_u16()
+                ),
+                TransferSource::R2 => format!(
+                    "presigned R2 GET returned HTTP {} for {}",
+                    status.as_u16(),
+                    spec.id
+                ),
+            };
             let _ = persist_pending_download(ctx, spec, None, existing_bytes, Some(&msg));
-            return Err(CoreError::P2p(msg));
+            return Err(source.into_error(msg));
         }
 
-        return stream_response_to_part(ctx, spec, resp, existing_bytes).await;
+        return stream_response_to_part(ctx, spec, resp, existing_bytes, source).await;
     }
 }
 
@@ -646,6 +1014,7 @@ async fn stream_response_to_part(
     spec: &BlobDownloadSpec<'_>,
     mut resp: reqwest::Response,
     existing_bytes: u64,
+    source: TransferSource,
 ) -> Result<bool, CoreError> {
     let status = resp.status();
     let expected_chunk_len = resp
@@ -658,7 +1027,7 @@ async fn stream_response_to_part(
         == StatusCode::PARTIAL_CONTENT
     {
         let Some((start, _end, total)) = parse_content_range(resp.headers()) else {
-            let err = CoreError::P2p(format!(
+            let err = source.into_error(format!(
                 "missing or invalid Content-Range in 206 response for {}",
                 spec.id
             ));
@@ -667,10 +1036,10 @@ async fn stream_response_to_part(
             return Err(err);
         };
         if start != existing_bytes {
-            let err = CoreError::P2p(format!(
-                "Content-Range start {start} did not match requested offset {existing_bytes} for {}",
-                spec.id
-            ));
+            let err = source.into_error(format!(
+                    "Content-Range start {start} did not match requested offset {existing_bytes} for {}",
+                    spec.id
+                ));
             let _ = persist_pending_download(
                 ctx,
                 spec,
@@ -727,7 +1096,7 @@ async fn stream_response_to_part(
     if let Some(expected_len) = expected_chunk_len
         && received_this_attempt < expected_len
     {
-        let err = CoreError::P2p(format!(
+        let err = source.into_error(format!(
             "truncated download for {}: got {received_this_attempt} of {expected_len} bytes",
             spec.id
         ));

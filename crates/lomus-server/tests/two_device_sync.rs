@@ -20,6 +20,7 @@ async fn spawn_test_server(pool: PgPool, bootstrap_secret: &str) -> String {
         pool,
         ServerConfig {
             bootstrap_secret: bootstrap_secret.to_string(),
+            r2: None,
         },
     );
     tokio::spawn(async move {

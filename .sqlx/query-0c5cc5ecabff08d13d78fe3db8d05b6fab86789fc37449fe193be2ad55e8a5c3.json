@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT blob_kind, blob_id, r2_key, byte_size\n             FROM r2_staged_blobs\n             WHERE NOT (blob_kind = $1 AND blob_id = $2)\n             ORDER BY last_accessed_at ASC, staged_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blob_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "r2_staged_blobs",
+            "name": "blob_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "blob_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "r2_staged_blobs",
+            "name": "blob_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "r2_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "r2_staged_blobs",
+            "name": "r2_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "byte_size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "r2_staged_blobs",
+            "name": "byte_size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0c5cc5ecabff08d13d78fe3db8d05b6fab86789fc37449fe193be2ad55e8a5c3"
+}

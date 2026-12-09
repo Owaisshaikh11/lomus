@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use lomus_core::{
     CoreError, CredentialStore, InitOptions, LocalStore, MdnsDeviceDiscovery, ServeOptions,
-    TlsIdentity, init_device, start_serve_session, sync_device,
+    SyncMode, SyncOptions, TlsIdentity, init_device, start_serve_session, sync_device_with_options,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::HashMap;
@@ -47,7 +47,11 @@ pub enum Command {
         bootstrap_secret: String,
     },
     /// Scan local audio files, push outbox mutations, pull Catalog deltas, and transfer missing blobs.
-    Sync,
+    Sync {
+        /// Blob transport policy for Phase 5 (`auto`, `local-only`, or `cloud-only`).
+        #[arg(long, value_enum, default_value_t = CliSyncMode::Auto)]
+        mode: CliSyncMode,
+    },
     /// Start trigger-first LAN P2P HTTPS blob serving with mDNS and optional Tailscale fallback.
     Serve {
         /// Socket address to bind the LAN HTTPS server (default `0.0.0.0:0`).
@@ -66,6 +70,23 @@ pub enum Command {
         #[arg(long)]
         no_tailscale_fallback: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliSyncMode {
+    Auto,
+    LocalOnly,
+    CloudOnly,
+}
+
+impl From<CliSyncMode> for SyncMode {
+    fn from(mode: CliSyncMode) -> Self {
+        match mode {
+            CliSyncMode::Auto => Self::Auto,
+            CliSyncMode::LocalOnly => Self::LocalOnly,
+            CliSyncMode::CloudOnly => Self::CloudOnly,
+        }
+    }
 }
 
 /// File-backed [`CredentialStore`] storing bearer tokens and TLS identities with `0600` permissions on Unix.
@@ -197,15 +218,24 @@ pub async fn run(cli: Cli) -> Result<String> {
                 resp.catalog_seq
             ))
         }
-        Command::Sync => {
-            let summary = sync_device(&store, &credentials).await?;
+        Command::Sync { mode } => {
+            let summary = sync_device_with_options(
+                &store,
+                &credentials,
+                SyncOptions {
+                    sync_mode: mode.into(),
+                    ..SyncOptions::default()
+                },
+            )
+            .await?;
             let mut out = format!(
-                "Sync complete: scanned={} hashed={} skipped={} pushed={} pulled={} downloaded_tracks={} downloaded_art={} resumed={} acked={} seq={}",
+                "Sync complete: scanned={} hashed={} skipped={} pushed={} pulled={} staged={} downloaded_tracks={} downloaded_art={} resumed={} acked={} seq={}",
                 summary.scan.scanned_files,
                 summary.scan.hashed_files,
                 summary.scan.skipped_cached,
                 summary.pushed_mutations,
                 summary.pulled_deltas,
+                summary.staged_blobs,
                 summary.downloaded_tracks,
                 summary.downloaded_cover_arts,
                 summary.resumed_downloads,

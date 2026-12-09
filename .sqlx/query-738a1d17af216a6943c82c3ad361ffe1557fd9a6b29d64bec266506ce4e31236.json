@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tracks\n                     SET blob_state = CASE WHEN blob_state = 'staged_r2' THEN 'pending' ELSE blob_state END\n                     WHERE track_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "738a1d17af216a6943c82c3ad361ffe1557fd9a6b29d64bec266506ce4e31236"
+}

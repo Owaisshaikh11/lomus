@@ -6,7 +6,7 @@ use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
 use crate::domain::{
     CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOp, PendingFsOpPayload, Playlist,
-    ScanSummary, Track, TrackTag, validate_track_tag_field,
+    ScanSummary, SyncMode, Track, TrackTag, validate_track_tag_field,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps, retry_on_sharing_violation};
@@ -37,11 +37,41 @@ pub struct InitOptions<'a> {
     pub library_root: &'a Path,
 }
 
+/// Bounded retry/backoff policy for R2 presigned `PUT`/`GET` transfers in Phase 5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransferRetryPolicy {
+    pub max_attempts: usize,
+    pub initial_backoff: Duration,
+    pub max_backoff: Duration,
+}
+
+impl Default for TransferRetryPolicy {
+    fn default() -> Self {
+        Self {
+            max_attempts: 3,
+            initial_backoff: Duration::from_millis(250),
+            max_backoff: Duration::from_secs(4),
+        }
+    }
+}
+
+impl TransferRetryPolicy {
+    pub fn backoff_for_retry(&self, retry_index: usize) -> Duration {
+        let shift = retry_index.min(10) as u32;
+        let scaled = self
+            .initial_backoff
+            .saturating_mul(1u32.checked_shl(shift).unwrap_or(u32::MAX));
+        scaled.min(self.max_backoff)
+    }
+}
+
 /// Optional OS/network edge adapters for [`sync_device_with_options`].
 pub struct SyncOptions<'a> {
     pub fs_ops: &'a dyn FsOps,
     pub discovery: &'a dyn DeviceDiscovery,
     pub discovery_timeout: Duration,
+    pub sync_mode: SyncMode,
+    pub retry_policy: TransferRetryPolicy,
 }
 
 impl Default for SyncOptions<'static> {
@@ -52,6 +82,8 @@ impl Default for SyncOptions<'static> {
             fs_ops: &DEFAULT_FS,
             discovery: &DEFAULT_MDNS,
             discovery_timeout: Duration::from_millis(500),
+            sync_mode: SyncMode::Auto,
+            retry_policy: TransferRetryPolicy::default(),
         }
     }
 }
@@ -65,6 +97,7 @@ pub struct SyncSummary {
     pub last_pulled_seq: i64,
     pub drained_fs_ops: usize,
     pub deferred_fs_ops: usize,
+    pub staged_blobs: usize,
     pub downloaded_tracks: usize,
     pub downloaded_cover_arts: usize,
     pub resumed_downloads: usize,
@@ -291,6 +324,8 @@ pub async fn sync_device_with_fs(
             fs_ops,
             discovery: defaults.discovery,
             discovery_timeout: defaults.discovery_timeout,
+            sync_mode: defaults.sync_mode,
+            retry_policy: defaults.retry_policy,
         },
     )
     .await
@@ -426,8 +461,8 @@ pub async fn sync_device_with_options(
         materialize_pulled_deltas(&mut ctx, &post_push)?;
     }
 
-    // 5. Download missing audio and Cover Art blobs via LAN P2P, verify hashes,
-    //    place into all target Playlist folders, and ack via POST /blobs/ack.
+    // 5. Stage pending blobs to R2 (when enabled), download missing audio and Cover Art blobs
+    //    via LAN P2P or R2 presigned fallback, verify hashes, place into Playlists, and ack.
     let phase5 = transfer_missing_blobs(
         &mut ctx,
         &BlobTransferContext {
@@ -438,6 +473,8 @@ pub async fn sync_device_with_options(
             token: &token,
             discovery: opts.discovery,
             discovery_timeout: opts.discovery_timeout,
+            sync_mode: opts.sync_mode,
+            retry_policy: opts.retry_policy,
         },
     )
     .await?;
@@ -450,6 +487,7 @@ pub async fn sync_device_with_options(
         last_pulled_seq,
         drained_fs_ops,
         deferred_fs_ops: ctx.deferred_count,
+        staged_blobs: phase5.staged_blobs,
         downloaded_tracks: phase5.downloaded_tracks,
         downloaded_cover_arts: phase5.downloaded_cover_arts,
         resumed_downloads: phase5.resumed_downloads,

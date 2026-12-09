@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n            SELECT 1\n            FROM devices d\n            LEFT JOIN blob_deliveries bd\n              ON bd.blob_kind = $1\n             AND bd.blob_id = $2\n             AND bd.device_id = d.device_id\n            WHERE d.revoked_at IS NULL\n              AND COALESCE(bd.state, 'pending') = 'pending'\n        ) AS \"still_pending!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "still_pending!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1a268007f7b2743f477785ea378c2bbab6db8a56cf442ce83cfbc6af6f401b73"
+}

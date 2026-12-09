@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO r2_staged_blobs (blob_kind, blob_id, r2_key, byte_size, staged_by)\n         VALUES ($1, $2, $3, $4, $5)\n         ON CONFLICT (blob_kind, blob_id) DO UPDATE SET\n            r2_key = excluded.r2_key,\n            byte_size = excluded.byte_size,\n            staged_by = excluded.staged_by,\n            last_accessed_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8db08bdba2d8fe6f978ed2c78c4d8ba932bbb9c125d1a8f53da6fb20be51449f"
+}

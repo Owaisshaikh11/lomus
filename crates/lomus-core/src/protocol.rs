@@ -115,12 +115,80 @@ pub struct PendingBlobSource {
     pub blob_kind: BlobKind,
     pub blob_id: String,
     pub holder_device_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub staged_in_r2: bool,
+}
+
+/// A locally-held blob that active remote **Devices** still need and that is not yet staged in R2.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StagingNeededBlob {
+    pub blob_kind: BlobKind,
+    pub blob_id: String,
+    pub byte_size: i64,
 }
 
 /// Response body for `GET /blobs/pending`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingBlobsResponse {
     pub pending: Vec<PendingBlobSource>,
+    #[serde(default)]
+    pub r2_enabled: bool,
+    #[serde(default)]
+    pub uploads_needed: Vec<StagingNeededBlob>,
+}
+
+/// Request body for `POST /blobs/presign-upload` and `POST /blobs/presign-download`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresignBlobRequest {
+    pub blob_kind: BlobKind,
+    pub blob_id: String,
+}
+
+/// Outcome of `POST /blobs/presign-upload`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PresignUploadStatus {
+    UploadRequired,
+    AlreadyStaged,
+    NotNeeded,
+}
+
+/// Response body for `POST /blobs/presign-upload`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresignUploadResponse {
+    pub status: PresignUploadStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r2_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_secs: Option<u64>,
+}
+
+/// Request body for `POST /blobs/stage-complete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageCompleteRequest {
+    pub blob_kind: BlobKind,
+    pub blob_id: String,
+    pub r2_key: String,
+}
+
+/// Response body for `POST /blobs/stage-complete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageCompleteResponse {
+    pub staged: bool,
+    pub r2_key: String,
+    pub byte_size: i64,
+    pub evicted_count: usize,
+}
+
+/// Response body for `POST /blobs/presign-download`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresignDownloadResponse {
+    pub download_url: String,
+    pub r2_key: String,
+    pub byte_size: i64,
+    pub expires_in_secs: u64,
 }
 
 /// Active **Device** summary returned by `GET /devices`.
