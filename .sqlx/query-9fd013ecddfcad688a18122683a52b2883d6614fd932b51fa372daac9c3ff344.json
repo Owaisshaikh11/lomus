@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE cover_art_blobs SET r2_key = $2 WHERE art_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9fd013ecddfcad688a18122683a52b2883d6614fd932b51fa372daac9c3ff344"
+}

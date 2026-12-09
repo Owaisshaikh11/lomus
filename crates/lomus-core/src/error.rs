@@ -50,6 +50,9 @@ pub enum CoreError {
     #[error("P2P transfer error: {0}")]
     P2p(String),
 
+    #[error("R2 cloud transfer error: {0}")]
+    R2Transfer(String),
+
     #[error("device discovery error: {0}")]
     Discovery(String),
 

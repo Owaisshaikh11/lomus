@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n            SELECT 1\n            FROM blob_deliveries\n            WHERE blob_kind = $1\n              AND blob_id = $2\n              AND device_id = $3\n              AND state = 'delivered'\n        ) AS \"held!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "19fb99e421a9e92a47827f4829e0ec7db25d6e12da0a3d1baae22bd2ce3728bb"
+}

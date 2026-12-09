@@ -25,6 +25,7 @@ async fn spawn_test_server(pool: PgPool, bootstrap_secret: &str) -> String {
         pool,
         ServerConfig {
             bootstrap_secret: bootstrap_secret.to_string(),
+            r2: None,
         },
     );
     tokio::spawn(async move {
@@ -119,6 +120,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(50),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -152,6 +154,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(50),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -198,6 +201,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(200),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -307,6 +311,7 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(50),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -341,6 +346,7 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(100),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -414,6 +420,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(50),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -462,6 +469,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(100),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -509,6 +517,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(100),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -581,6 +590,7 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
             fs_ops: &RealFsOps,
             discovery: &empty_discovery,
             discovery_timeout: Duration::from_millis(20),
+            ..SyncOptions::default()
         },
     )
     .await
@@ -613,6 +623,7 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
             fs_ops: &RealFsOps,
             discovery: &empty_discovery,
             discovery_timeout: Duration::from_millis(20),
+            ..SyncOptions::default()
         },
     )
     .await

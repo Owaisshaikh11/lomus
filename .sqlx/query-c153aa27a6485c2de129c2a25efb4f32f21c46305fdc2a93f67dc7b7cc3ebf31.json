@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT me.blob_kind,\n                me.blob_id,\n                holder_dev.device_id AS \"holder_device_id?\",\n                (staged.r2_key IS NOT NULL) AS \"staged_in_r2!\"\n         FROM blob_deliveries me\n         LEFT JOIN blob_deliveries holder\n           ON holder.blob_kind = me.blob_kind\n          AND holder.blob_id = me.blob_id\n          AND holder.state = 'delivered'\n          AND holder.device_id <> me.device_id\n         LEFT JOIN devices holder_dev\n           ON holder_dev.device_id = holder.device_id\n          AND holder_dev.revoked_at IS NULL\n         LEFT JOIN r2_staged_blobs staged\n           ON staged.blob_kind = me.blob_kind\n          AND staged.blob_id = me.blob_id\n         WHERE me.device_id = $1\n           AND me.state = 'pending'\n         ORDER BY me.blob_kind ASC, me.blob_id ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blob_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "blob_deliveries",
+            "name": "blob_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "blob_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "blob_deliveries",
+            "name": "blob_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "holder_device_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "staged_in_r2!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c153aa27a6485c2de129c2a25efb4f32f21c46305fdc2a93f67dc7b7cc3ebf31"
+}

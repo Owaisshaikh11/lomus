@@ -110,7 +110,39 @@ pub enum CatalogEntityType {
     CoverArt,
 }
 
-/// Blob kind transferred over LAN P2P and tracked in `blob_deliveries` / `pending_downloads`.
+/// User-selectable blob transport policy during Phase 5 sync (ADR-0002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SyncMode {
+    /// Try LAN P2P first, falling back to Cloudflare R2 presigned staging when holders are offline.
+    #[default]
+    Auto,
+    /// Only transfer blobs over LAN P2P / Tailscale; never upload to or download from R2.
+    LocalOnly,
+    /// Only stage to and download from R2 presigned URLs; skip LAN P2P discovery and transfers.
+    CloudOnly,
+}
+
+impl SyncMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::LocalOnly => "local-only",
+            Self::CloudOnly => "cloud-only",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "local-only" | "local_only" => Some(Self::LocalOnly),
+            "cloud-only" | "cloud_only" => Some(Self::CloudOnly),
+            _ => None,
+        }
+    }
+}
+
+/// Blob kind transferred over LAN P2P or R2 staging and tracked in `blob_deliveries` / `pending_downloads`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlobKind {

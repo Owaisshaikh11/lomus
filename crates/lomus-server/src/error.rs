@@ -20,6 +20,25 @@ pub enum ServerError {
         collision: Option<CollisionErrorDetails>,
     },
 
+    #[error("{message}")]
+    NotFound { code: String, message: String },
+
+    #[error("{message}")]
+    TooManyRequests {
+        code: String,
+        message: String,
+        retry_after_secs: u64,
+    },
+
+    #[error("{message}")]
+    Upstream { code: String, message: String },
+
+    #[error("{message}")]
+    Config { code: String, message: String },
+
+    #[error("{message}")]
+    ServiceUnavailable { code: String, message: String },
+
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 
@@ -50,6 +69,46 @@ impl ServerError {
         }
     }
 
+    pub fn not_found(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::NotFound {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn too_many_requests(
+        code: impl Into<String>,
+        message: impl Into<String>,
+        retry_after_secs: u64,
+    ) -> Self {
+        Self::TooManyRequests {
+            code: code.into(),
+            message: message.into(),
+            retry_after_secs,
+        }
+    }
+
+    pub fn upstream(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::Upstream {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn config(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::Config {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn service_unavailable(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::ServiceUnavailable {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
     pub fn case_collision(
         entity_type: CatalogEntityType,
         entity_id: impl Into<String>,
@@ -70,6 +129,12 @@ impl ServerError {
 
 impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
+        let retry_after = match &self {
+            Self::TooManyRequests {
+                retry_after_secs, ..
+            } => Some(*retry_after_secs),
+            _ => None,
+        };
         let (status, code, message, collision) = match self {
             Self::BadRequest { code, message } => (StatusCode::BAD_REQUEST, code, message, None),
             Self::Unauthorized { code, message } => (StatusCode::UNAUTHORIZED, code, message, None),
@@ -78,6 +143,17 @@ impl IntoResponse for ServerError {
                 message,
                 collision,
             } => (StatusCode::CONFLICT, code, message, collision),
+            Self::NotFound { code, message } => (StatusCode::NOT_FOUND, code, message, None),
+            Self::TooManyRequests { code, message, .. } => {
+                (StatusCode::TOO_MANY_REQUESTS, code, message, None)
+            }
+            Self::Upstream { code, message } => (StatusCode::BAD_GATEWAY, code, message, None),
+            Self::Config { code, message } => {
+                (StatusCode::INTERNAL_SERVER_ERROR, code, message, None)
+            }
+            Self::ServiceUnavailable { code, message } => {
+                (StatusCode::SERVICE_UNAVAILABLE, code, message, None)
+            }
             Self::Database(err) => {
                 if let Some(db_err) = err.as_database_error()
                     && db_err.code().as_deref() == Some("23505")
@@ -121,7 +197,7 @@ impl IntoResponse for ServerError {
             ),
         };
 
-        (
+        let mut resp = (
             status,
             Json(ApiErrorBody {
                 code,
@@ -129,6 +205,13 @@ impl IntoResponse for ServerError {
                 collision,
             }),
         )
-            .into_response()
+            .into_response();
+        if let Some(secs) = retry_after
+            && let Ok(val) = secs.to_string().parse()
+        {
+            resp.headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, val);
+        }
+        resp
     }
 }

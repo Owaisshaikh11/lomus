@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(SUM(byte_size), 0)::BIGINT AS \"total!\" FROM r2_staged_blobs",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c298b9c8a6b333c94be08d9cba2d5bf89d8a1ae21284428cc55359db3a86e6a3"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM r2_staged_blobs WHERE blob_kind = $1 AND blob_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "634904d06fef4587723b72370c495dab6207537f59000463358de584a0f5ec82"
+}

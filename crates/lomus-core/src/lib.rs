@@ -21,7 +21,7 @@ pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{
     ALL_TRACK_TAG_FIELDS, BlobDeliveryState, BlobKind, CatalogEntityType, CoverArtBlob,
     LocalFileRecord, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload,
-    Playlist, PlaylistMembership, ScanSummary, SyncOutboxItem, Track, TrackTag,
+    Playlist, PlaylistMembership, ScanSummary, SyncMode, SyncOutboxItem, Track, TrackTag,
     validate_track_tag_field,
 };
 pub use error::CoreError;
@@ -38,8 +38,9 @@ pub use protocol::{
     ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,
     CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest, CatalogMutationsResponse,
     CollisionErrorDetails, DeviceInfo, DevicesListResponse, InitDeviceRequest, InitDeviceResponse,
-    MutationItem, P2pHealthResponse, PendingBlobSource, PendingBlobsResponse,
-    UpdateDeviceEndpointRequest,
+    MutationItem, P2pHealthResponse, PendingBlobSource, PendingBlobsResponse, PresignBlobRequest,
+    PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus, StageCompleteRequest,
+    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,
@@ -48,6 +49,6 @@ pub use sanitize::{
 pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
-    InitOptions, SyncOptions, SyncSummary, init_device, sync_device, sync_device_with_fs,
-    sync_device_with_options, update_track_tags,
+    InitOptions, SyncOptions, SyncSummary, TransferRetryPolicy, init_device, sync_device,
+    sync_device_with_fs, sync_device_with_options, update_track_tags,
 };
