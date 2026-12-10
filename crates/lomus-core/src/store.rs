@@ -1,8 +1,8 @@
 use crate::audio::CoverArtData;
 use crate::domain::{
     BlobKind, CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PendingDownload,
-    PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist, PlaylistMembership, SyncOutboxItem,
-    Track, TrackTag,
+    PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist, PlaylistMembership, SyncMode,
+    SyncOutboxItem, Track, TrackTag,
 };
 use crate::error::CoreError;
 use crate::protocol::CatalogDeltaEntry;
@@ -91,6 +91,9 @@ impl LocalStore {
             if get_kv(&conn, "last_pulled_seq")?.is_none() {
                 set_kv(&conn, "last_pulled_seq", "0")?;
             }
+            if get_kv(&conn, "sync_mode")?.is_none() {
+                set_kv(&conn, "sync_mode", SyncMode::Auto.as_str())?;
+            }
             Ok(())
         })();
         finish_tx(&conn, res)
@@ -120,6 +123,24 @@ impl LocalStore {
             Some(raw) => Ok(raw.parse::<i64>().unwrap_or(0)),
             None => Ok(0),
         }
+    }
+
+    pub fn get_sync_mode(&self) -> Result<SyncMode, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        match get_kv(&conn, "sync_mode")? {
+            Some(raw) => SyncMode::parse(&raw).ok_or_else(|| {
+                CoreError::Sqlite(rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    format!("unknown sync_mode: {raw}").into(),
+                ))
+            }),
+            None => Ok(SyncMode::Auto),
+        }
+    }
+
+    pub fn set_sync_mode(&self, mode: SyncMode) -> Result<(), CoreError> {
+        self.with_tx(|conn| set_kv(conn, "sync_mode", mode.as_str()))
     }
 
     pub fn pending_outbox(&self) -> Result<Vec<SyncOutboxItem>, CoreError> {

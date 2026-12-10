@@ -1,6 +1,6 @@
 use clap::Parser;
 use lomus_cli::{Cli, Command, run_from};
-use lomus_core::LocalStore;
+use lomus_core::{LocalStore, SyncMode};
 use lomus_server::{ServerConfig, router};
 use sqlx::PgPool;
 use std::fs;
@@ -148,4 +148,85 @@ async fn cli_init_and_sync_round_trip_two_devices(pool: PgPool) {
     assert_eq!(store_b.list_tracks().unwrap().len(), 1);
     assert_eq!(store_b.list_playlists().unwrap().len(), 1);
     assert_eq!(store_b.list_playlist_memberships().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn cli_persists_sync_mode_in_local_state_and_allows_sync_mode_override(pool: PgPool) {
+    let base_url = spawn_test_server(pool, "cli-mode-secret").await;
+    let tmp = TempDir::new().unwrap();
+    let data_dir = tmp.path().join("data");
+    let lib_root = tmp.path().join("lib");
+    fs::create_dir_all(&lib_root).unwrap();
+
+    run_from([
+        "lomus",
+        "--data-dir",
+        data_dir.to_str().unwrap(),
+        "init",
+        "--server-url",
+        &base_url,
+        "--name",
+        "linux-pc",
+        "--platform",
+        "linux",
+        "--library-root",
+        lib_root.to_str().unwrap(),
+        "--bootstrap-secret",
+        "cli-mode-secret",
+    ])
+    .await
+    .unwrap();
+
+    // Defaults to Auto in local_state.
+    let default_out = run_from([
+        "lomus",
+        "--data-dir",
+        data_dir.to_str().unwrap(),
+        "config",
+        "sync-mode",
+    ])
+    .await
+    .unwrap();
+    assert!(default_out.contains("auto"), "got: {default_out}");
+    let store = LocalStore::open(data_dir.join("lomus.db")).unwrap();
+    assert_eq!(store.get_sync_mode().unwrap(), SyncMode::Auto);
+
+    // Persistent Device config switches to Local-Only and survives `lomus sync` without `--mode`.
+    let set_out = run_from([
+        "lomus",
+        "--data-dir",
+        data_dir.to_str().unwrap(),
+        "config",
+        "sync-mode",
+        "local-only",
+    ])
+    .await
+    .unwrap();
+    assert!(set_out.contains("local-only"), "got: {set_out}");
+    assert_eq!(store.get_sync_mode().unwrap(), SyncMode::LocalOnly);
+
+    let sync_persisted = run_from(["lomus", "--data-dir", data_dir.to_str().unwrap(), "sync"])
+        .await
+        .unwrap();
+    assert!(
+        sync_persisted.contains("mode=local-only"),
+        "got: {sync_persisted}"
+    );
+
+    // Explicit `lomus sync --mode cloud-only` overrides for that invocation without clobbering config.
+    let sync_override = run_from([
+        "lomus",
+        "--data-dir",
+        data_dir.to_str().unwrap(),
+        "sync",
+        "--mode",
+        "cloud-only",
+    ])
+    .await
+    .unwrap();
+    assert!(
+        sync_override.contains("mode=cloud-only"),
+        "got: {sync_override}"
+    );
+    assert_eq!(store.get_sync_mode().unwrap(), SyncMode::LocalOnly);
 }
