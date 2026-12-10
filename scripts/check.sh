@@ -25,12 +25,17 @@ run_static_checks() {
   fi
 }
 
+tcp_reachable() {
+  local port="$1"
+  (echo > "/dev/tcp/127.0.0.1/${port}") >/dev/null 2>&1
+}
+
 ensure_service() {
   local name="$1"
   local container="$2"
   local port="$3"
 
-  if ! (echo > "/dev/tcp/127.0.0.1/${port}") >/dev/null 2>&1; then
+  if ! tcp_reachable "$port"; then
     if command -v podman >/dev/null 2>&1 && podman container exists "$container" >/dev/null 2>&1; then
       echo "==> starting $container container"
       podman start "$container" >/dev/null
@@ -38,27 +43,47 @@ ensure_service() {
     fi
   fi
 
-  if ! (echo > "/dev/tcp/127.0.0.1/${port}") >/dev/null 2>&1; then
+  if ! tcp_reachable "$port"; then
     echo "ERROR: $name is not reachable at 127.0.0.1:$port (start $container with: podman start $container)" >&2
     exit 1
   fi
 }
 
-has_r2_env() {
-  if [ -n "${LOMUS_R2_ENDPOINT:-}" ] && [ -n "${LOMUS_R2_BUCKET:-}" ] \
-    && [ -n "${LOMUS_R2_ACCESS_KEY_ID:-}" ] && [ -n "${LOMUS_R2_SECRET_ACCESS_KEY:-}" ]; then
+ensure_r2_env() {
+  local required_vars=(
+    LOMUS_R2_ENDPOINT
+    LOMUS_R2_BUCKET
+    LOMUS_R2_ACCESS_KEY_ID
+    LOMUS_R2_SECRET_ACCESS_KEY
+  )
+  local missing_env=0
+  local var
+
+  for var in "${required_vars[@]}"; do
+    if [ -z "${!var:-}" ]; then
+      missing_env=1
+      break
+    fi
+  done
+  if [ "$missing_env" -eq 0 ]; then
     return 0
   fi
 
-  if [ -f .env ] \
-    && grep -Eq '^[[:space:]]*LOMUS_R2_ENDPOINT=' .env \
-    && grep -Eq '^[[:space:]]*LOMUS_R2_BUCKET=' .env \
-    && grep -Eq '^[[:space:]]*LOMUS_R2_ACCESS_KEY_ID=' .env \
-    && grep -Eq '^[[:space:]]*LOMUS_R2_SECRET_ACCESS_KEY=' .env; then
-    return 0
+  if [ -f .env ]; then
+    local missing_dotenv=0
+    for var in "${required_vars[@]}"; do
+      if ! grep -Eq "^[[:space:]]*${var}=[^[:space:]#]+" .env; then
+        missing_dotenv=1
+        break
+      fi
+    done
+    if [ "$missing_dotenv" -eq 0 ]; then
+      return 0
+    fi
   fi
 
-  return 1
+  echo "ERROR: .env or LOMUS_R2_* env vars (${required_vars[*]}) are required for cargo test --workspace" >&2
+  exit 1
 }
 
 if [ "${1:-}" = "--pre-commit" ]; then
@@ -83,10 +108,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "==> cargo sqlx prepare --check"
 cargo sqlx prepare --check --workspace -- --all-targets
 
-if ! has_r2_env; then
-  echo "ERROR: .env or LOMUS_R2_* env vars (LOMUS_R2_ENDPOINT, LOMUS_R2_BUCKET, LOMUS_R2_ACCESS_KEY_ID, LOMUS_R2_SECRET_ACCESS_KEY) are required for cargo test --workspace" >&2
-  exit 1
-fi
+ensure_r2_env
 
 echo "==> cargo test --workspace"
 cargo test --workspace

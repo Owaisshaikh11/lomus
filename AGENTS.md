@@ -6,7 +6,7 @@ Issues and specs live in GitHub Issues (`Owaisshaikh11/lomus`), managed via `gh`
 
 ### Triage labels
 
-When triaging issues or applying labels, map canonical triage roles to repo labels via `docs/agents/triage-labels.md`.
+Triage issues and map canonical roles to repo labels via `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
