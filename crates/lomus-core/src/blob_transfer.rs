@@ -235,6 +235,36 @@ pub(crate) async fn transfer_missing_blobs(
         }
     }
 
+    // Protect and retain Cover Art referenced by any unresolved Sync Conflict (for Revert).
+    for conflict in ctx.store.list_sync_conflicts(false)? {
+        if conflict.field_name != "cover_art_hash" {
+            continue;
+        }
+        for art_hash in [conflict.winning_value, conflict.losing_value]
+            .into_iter()
+            .flatten()
+        {
+            referenced_art_hashes.insert(art_hash.clone());
+            if ctx
+                .store
+                .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
+                .is_some()
+            {
+                if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
+                    push_ack(BlobKind::CoverArt, art_hash, BlobDeliveryState::Delivered);
+                }
+            } else {
+                let mime = cover_art_meta
+                    .get(&art_hash)
+                    .cloned()
+                    .unwrap_or_else(|| "application/octet-stream".to_string());
+                missing_cover_arts
+                    .entry(art_hash)
+                    .or_insert_with(|| (mime, Vec::new()));
+            }
+        }
+    }
+
     // Acknowledge unreferenced or tombstoned pending blobs as `not_needed`.
     for (kind, blob_id) in pending_sources.keys() {
         match kind {

@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO track_tags (track_id, field_name, field_value, edited_at, edited_by, version)\n                 VALUES ($1, $2, $3, $4, $5, 1)\n                 ON CONFLICT (track_id, field_name) DO UPDATE SET\n                    field_value = EXCLUDED.field_value,\n                    edited_at = EXCLUDED.edited_at,\n                    edited_by = EXCLUDED.edited_by,\n                    version = track_tags.version + 1\n                 RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "field_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "field_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_value"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "edited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "edited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "edited_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "edited_by"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "aa35aa7d9f102fc28e01ff8aacdd38bec446fad3ea6234dc9588ea9db21661c3"
+}

@@ -85,7 +85,7 @@ fn make_lww_conflict(
     }
 }
 
-async fn append_changelog(
+pub(crate) async fn append_changelog(
     tx: &mut Transaction<'_, Postgres>,
     entity_type: CatalogEntityType,
     entity_id: &str,
@@ -1336,7 +1336,7 @@ async fn record_blob_deliveries_for_upsert(
     Ok(())
 }
 
-fn map_case_collision(
+pub(crate) fn map_case_collision(
     err: sqlx::Error,
     entity_type: CatalogEntityType,
     entity_id: &str,

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.art_hash, c.r2_key\n         FROM cover_art_blobs c\n         WHERE NOT EXISTS (\n             SELECT 1\n             FROM track_tags tt\n             JOIN tracks t ON t.track_id = tt.track_id\n             WHERE tt.field_name = 'cover_art_hash'\n               AND tt.field_value = c.art_hash\n               AND t.deleted_at IS NULL\n         )\n         AND NOT EXISTS (\n             SELECT 1\n             FROM sync_conflicts sc\n             WHERE sc.field_name = 'cover_art_hash'\n               AND sc.resolved_at IS NULL\n               AND (sc.winning_value = c.art_hash OR sc.losing_value = c.art_hash)\n         )\n         ORDER BY c.art_hash ASC\n         FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "art_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cover_art_blobs",
+            "name": "art_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "r2_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cover_art_blobs",
+            "name": "r2_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "555d58e4e11a423b9b7a6a4d260a026c2dc46c6fe00ed90c50809041b9c3f71b"
+}

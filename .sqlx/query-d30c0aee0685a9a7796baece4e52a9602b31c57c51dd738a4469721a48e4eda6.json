@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM cover_art_blobs WHERE art_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d30c0aee0685a9a7796baece4e52a9602b31c57c51dd738a4469721a48e4eda6"
+}

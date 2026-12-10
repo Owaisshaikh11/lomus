@@ -51,6 +51,6 @@ pub use sanitize::{
 pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
-    InitOptions, SyncOptions, SyncSummary, TransferRetryPolicy, init_device, sync_device,
-    sync_device_with_fs, sync_device_with_options, update_track_tags,
+    InitOptions, SyncOptions, SyncSummary, TransferRetryPolicy, init_device, resolve_conflict,
+    sync_device, sync_device_with_fs, sync_device_with_options, update_track_tags,
 };
