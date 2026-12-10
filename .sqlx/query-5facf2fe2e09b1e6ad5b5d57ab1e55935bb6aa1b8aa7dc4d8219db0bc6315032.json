@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM blob_deliveries\n             WHERE blob_kind = 'cover_art' AND blob_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5facf2fe2e09b1e6ad5b5d57ab1e55935bb6aa1b8aa7dc4d8219db0bc6315032"
+}

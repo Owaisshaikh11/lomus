@@ -99,6 +99,12 @@ pub struct LocalFileRecord {
     pub last_seen_scan_id: i64,
 }
 
+/// Default maximum server-time clock-skew window (seconds) for clamping incoming `edited_at`.
+pub const DEFAULT_MAX_CLOCK_SKEW_SECS: i64 = 300;
+
+/// Retention period (days) for resolved `sync_conflicts` entries before pruning.
+pub const CONFLICT_PRUNE_DAYS: i64 = 30;
+
 /// Entity kind carried by `sync_outbox` and `catalog_changelog`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,6 +114,7 @@ pub enum CatalogEntityType {
     PlaylistMembership,
     TrackTag,
     CoverArt,
+    SyncConflict,
 }
 
 /// User-selectable blob transport policy during Phase 5 sync (ADR-0002).
@@ -217,6 +224,7 @@ impl CatalogEntityType {
             Self::PlaylistMembership => "playlist_membership",
             Self::TrackTag => "track_tag",
             Self::CoverArt => "cover_art",
+            Self::SyncConflict => "sync_conflict",
         }
     }
 
@@ -227,9 +235,82 @@ impl CatalogEntityType {
             "playlist_membership" => Some(Self::PlaylistMembership),
             "track_tag" => Some(Self::TrackTag),
             "cover_art" => Some(Self::CoverArt),
+            "sync_conflict" => Some(Self::SyncConflict),
             _ => None,
         }
     }
+}
+
+/// Origin kind for a logged **Sync Conflict** (`sync_conflicts.conflict_kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictKind {
+    LwwCollision,
+    InitialDivergence,
+}
+
+impl ConflictKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::LwwCollision => "lww_collision",
+            Self::InitialDivergence => "initial_divergence",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "lww_collision" => Some(Self::LwwCollision),
+            "initial_divergence" => Some(Self::InitialDivergence),
+            _ => None,
+        }
+    }
+}
+
+/// User-selected resolution action for a **Sync Conflict**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictResolution {
+    AcceptWinner,
+    RevertToOverwritten,
+}
+
+impl ConflictResolution {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AcceptWinner => "accept_winner",
+            Self::RevertToOverwritten => "revert_to_overwritten",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "accept_winner" => Some(Self::AcceptWinner),
+            "revert_to_overwritten" => Some(Self::RevertToOverwritten),
+            _ => None,
+        }
+    }
+}
+
+/// Audit record for an LWW overwrite or initial multi-copy tag divergence (`sync_conflicts`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncConflict {
+    pub conflict_id: Uuid,
+    pub conflict_kind: ConflictKind,
+    pub entity_type: CatalogEntityType,
+    pub entity_id: String,
+    pub track_id: Option<Uuid>,
+    pub playlist_id: Option<Uuid>,
+    pub field_name: String,
+    pub winning_value: Option<String>,
+    pub winning_edited_at: Option<DateTime<Utc>>,
+    pub winning_device_id: Option<Uuid>,
+    pub losing_value: Option<String>,
+    pub losing_edited_at: Option<DateTime<Utc>>,
+    pub losing_device_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolution: Option<ConflictResolution>,
+    pub resolved_by: Option<Uuid>,
 }
 
 /// Mutation operation kind in `sync_outbox` and `catalog_changelog`.
@@ -369,4 +450,16 @@ pub fn validate_track_tag_field(field_name: &str, field_value: Option<&str>) -> 
         }
     }
     Ok(())
+}
+
+/// Truncates a UTC timestamp to Postgres `TIMESTAMPTZ` microsecond precision.
+pub fn truncate_utc_micros(dt: DateTime<Utc>) -> DateTime<Utc> {
+    DateTime::from_timestamp_micros(dt.timestamp_micros()).unwrap_or(dt)
+}
+
+/// Explicit winner selection for deterministic `initial_divergence` resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DivergenceWinner {
+    Existing,
+    Incoming,
 }

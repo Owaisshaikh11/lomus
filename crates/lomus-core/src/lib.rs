@@ -19,10 +19,11 @@ pub use audio::{
 
 pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{
-    ALL_TRACK_TAG_FIELDS, BlobDeliveryState, BlobKind, CatalogEntityType, CoverArtBlob,
-    LocalFileRecord, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload,
-    Playlist, PlaylistMembership, ScanSummary, SyncMode, SyncOutboxItem, Track, TrackTag,
-    validate_track_tag_field,
+    ALL_TRACK_TAG_FIELDS, BlobDeliveryState, BlobKind, CONFLICT_PRUNE_DAYS, CatalogEntityType,
+    ConflictKind, ConflictResolution, CoverArtBlob, DEFAULT_MAX_CLOCK_SKEW_SECS, LocalFileRecord,
+    MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist,
+    PlaylistMembership, ScanSummary, SyncConflict, SyncMode, SyncOutboxItem, Track, TrackTag,
+    truncate_utc_micros, validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};
@@ -37,9 +38,10 @@ pub use p2p::{
 pub use protocol::{
     ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,
     CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest, CatalogMutationsResponse,
-    CollisionErrorDetails, DeviceInfo, DevicesListResponse, InitDeviceRequest, InitDeviceResponse,
-    MutationItem, P2pHealthResponse, PendingBlobSource, PendingBlobsResponse, PresignBlobRequest,
-    PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus, StageCompleteRequest,
+    CollisionErrorDetails, CoverArtGcResponse, DeviceInfo, DevicesListResponse, InitDeviceRequest,
+    InitDeviceResponse, MutationItem, P2pHealthResponse, PendingBlobSource, PendingBlobsResponse,
+    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
+    PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse, StageCompleteRequest,
     StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 pub use sanitize::{
@@ -49,6 +51,7 @@ pub use sanitize::{
 pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
-    InitOptions, SyncOptions, SyncSummary, TransferRetryPolicy, init_device, sync_device,
-    sync_device_with_fs, sync_device_with_options, update_track_tags,
+    InitOptions, SyncOptions, SyncSummary, TransferRetryPolicy, init_device, resolve_conflict,
+    sync_device, sync_device_with_fs, sync_device_with_options, update_canonical_filename,
+    update_track_tags,
 };

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE playlists\n             SET name = $2,\n                 name_edited_at = $3,\n                 name_edited_by = $4,\n                 version = version + 1,\n                 deleted_at = NULL,\n                 deleted_by = NULL\n             WHERE playlist_id = $1 AND version = $5\n             RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
+  "query": "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by\n             FROM playlist_memberships\n             WHERE playlist_id = $1 AND track_id = $2\n             FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -9,41 +9,41 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "playlists",
+            "table": "playlist_memberships",
             "name": "playlist_id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "name",
-        "type_info": "Text",
+        "name": "track_id",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "playlists",
-            "name": "name"
+            "table": "playlist_memberships",
+            "name": "track_id"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "name_edited_at",
+        "name": "added_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "playlists",
-            "name": "name_edited_at"
+            "table": "playlist_memberships",
+            "name": "added_at"
           }
         }
       },
       {
         "ordinal": 3,
-        "name": "name_edited_by",
+        "name": "added_by",
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "playlists",
-            "name": "name_edited_by"
+            "table": "playlist_memberships",
+            "name": "added_by"
           }
         }
       },
@@ -53,7 +53,7 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "playlists",
+            "table": "playlist_memberships",
             "name": "version"
           }
         }
@@ -64,7 +64,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "playlists",
+            "table": "playlist_memberships",
             "name": "deleted_at"
           }
         }
@@ -75,7 +75,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "playlists",
+            "table": "playlist_memberships",
             "name": "deleted_by"
           }
         }
@@ -84,10 +84,7 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Text",
-        "Timestamptz",
-        "Uuid",
-        "Int8"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -100,5 +97,5 @@
       true
     ]
   },
-  "hash": "1bcece2498ad936928b8307dd3df189d20e66c1499f4ae49573737b1443ad007"
+  "hash": "c78a5b18520c0d1bd4559104ee38e110e6a345e0bebe03912202139fe1cddabe"
 }

@@ -2,18 +2,19 @@ use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, is_supported_audio_file,
 };
 use crate::domain::{
-    CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOpKind, PendingFsOpPayload, Playlist,
-    PlaylistMembership, ScanSummary, Track, TrackTag,
+    CatalogEntityType, ConflictKind, CoverArtBlob, DivergenceWinner, MutationOp, PendingFsOpKind,
+    PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary, SyncConflict, Track, TrackTag,
+    truncate_utc_micros,
 };
 use crate::error::CoreError;
-use crate::fs_ops::{FsOps, RealFsOps, retry_on_sharing_violation};
+use crate::fs_ops::{FsOps, RealFsOps, can_rename_target, rename_path_with_retry};
 use crate::sanitize::{
     disambiguate_canonical_filename, disambiguate_playlist_name, sanitize_canonical_filename,
     sanitize_playlist_name,
 };
 use crate::store::{
     LocalStore, cache_cover_art_tx, enqueue_pending_fs_op_tx, get_kv, read_pending_outbox, set_kv,
-    upsert_local_cover_art,
+    upsert_local_cover_art, upsert_local_sync_conflict,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -31,13 +32,23 @@ struct TrackIdentityEntry {
 
 type TrackIdentityMap = HashMap<(String, String), TrackIdentityEntry>;
 
+#[derive(Clone)]
+struct TrackTagState {
+    value: Option<String>,
+    version: i64,
+    timestamp_ns: i64,
+    edited_at: DateTime<Utc>,
+    edited_by: Uuid,
+}
+
 struct KnownCatalogState {
     playlist_ids: HashMap<String, (Uuid, String)>,
     outbox_colliding_playlists_ci: HashSet<String>,
     track_ids: TrackIdentityMap,
     active_filenames_ci: HashSet<String>,
     membership_keys: HashSet<(Uuid, Uuid)>,
-    track_tags: HashMap<(Uuid, String), (Option<String>, i64)>,
+    track_tags: HashMap<(Uuid, String), TrackTagState>,
+    track_fallback_mtime_ns: HashMap<Uuid, i64>,
     cover_arts: HashSet<String>,
 }
 
@@ -80,7 +91,19 @@ pub fn scan_library_with_fs(
     library_root: &Path,
     fs_ops: &dyn FsOps,
 ) -> Result<ScanSummary, CoreError> {
-    let (summary, _) = scan_library_internal(store, library_root, fs_ops)?;
+    let (summary, _, diverged_tracks) = scan_library_internal(store, library_root, fs_ops)?;
+    if !diverged_tracks.is_empty() {
+        let mut ctx = crate::sync::SyncDiskContext {
+            store,
+            library_root,
+            fs_ops,
+            deferred_count: 0,
+            warnings: Vec::new(),
+        };
+        for track_id in diverged_tracks {
+            crate::sync::materialize_track_tags_on_disk(&mut ctx, track_id)?;
+        }
+    }
     Ok(summary)
 }
 
@@ -88,7 +111,7 @@ pub(crate) fn scan_library_internal(
     store: &LocalStore,
     library_root: &Path,
     fs_ops: &dyn FsOps,
-) -> Result<(ScanSummary, Vec<Uuid>), CoreError> {
+) -> Result<(ScanSummary, Vec<Uuid>, Vec<Uuid>), CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
 
     store.with_tx(|conn| {
@@ -102,6 +125,7 @@ pub(crate) fn scan_library_internal(
         let locked = load_locked_paths(conn)?;
         let mut summary = ScanSummary::default();
         let mut tracks_needing_catalog_tags = Vec::new();
+        let mut diverged_tracks = Vec::new();
 
         let entries = collect_and_sanitize_entries(
             conn,
@@ -174,7 +198,7 @@ pub(crate) fn scan_library_internal(
                 let target_name = existing.canonical_filename.clone();
                 if entry.filename != target_name {
                     let target_path = library_root.join(&entry.playlist_name).join(&target_name);
-                    if !target_path.exists() {
+                    if can_rename_target(&entry.file_path, &target_path) {
                         if matches!(
                             rename_file_or_defer(
                                 conn,
@@ -277,6 +301,7 @@ pub(crate) fn scan_library_internal(
                         in_catalog: false,
                     },
                 );
+                known.track_fallback_mtime_ns.insert(id, entry.mtime_ns);
                 summary.enqueued_mutations += 1;
 
                 let mut ctx = TagDiffContext {
@@ -287,7 +312,7 @@ pub(crate) fn scan_library_internal(
                     known: &mut known,
                     summary: &mut summary,
                 };
-                enqueue_tag_diffs(&mut ctx, id, &info.tags, false)?;
+                enqueue_tag_diffs(&mut ctx, id, &info.tags, entry.mtime_ns, false)?;
 
                 (id, false)
             };
@@ -305,14 +330,38 @@ pub(crate) fn scan_library_internal(
                     known: &mut known,
                     summary: &mut summary,
                 };
-                let adopted = enqueue_tag_diffs(&mut ctx, track_id, &info.tags, true)?;
+                let adopted =
+                    enqueue_tag_diffs(&mut ctx, track_id, &info.tags, entry.mtime_ns, true)?;
                 summary.adopted_tag_edits += adopted;
-            } else if track_in_catalog
-                && prev_local_digest.is_none()
-                && catalog_has_embedded_tags(&known.track_tags, track_id)
-            {
-                // Newly scanned local file matches an existing Catalog Track that already has tags.
-                tracks_needing_catalog_tags.push(track_id);
+            } else if prev_local_digest.is_none() {
+                let mut ctx = TagDiffContext {
+                    conn,
+                    library_root,
+                    device_id,
+                    now,
+                    known: &mut known,
+                    summary: &mut summary,
+                };
+                let diverged = reconcile_overlapping_track_divergence(
+                    &mut ctx,
+                    track_id,
+                    &info.tags,
+                    entry.mtime_ns,
+                )?;
+                if diverged {
+                    if !diverged_tracks.contains(&track_id) {
+                        diverged_tracks.push(track_id);
+                    }
+                    if !tracks_needing_catalog_tags.contains(&track_id) {
+                        tracks_needing_catalog_tags.push(track_id);
+                    }
+                } else if track_in_catalog
+                    && catalog_has_embedded_tags(&known.track_tags, track_id)
+                    && !tracks_needing_catalog_tags.contains(&track_id)
+                {
+                    // Newly scanned local file matches an existing Catalog Track that already has tags.
+                    tracks_needing_catalog_tags.push(track_id);
+                }
             }
 
             if known.membership_keys.insert((playlist_id, track_id)) {
@@ -368,18 +417,18 @@ pub(crate) fn scan_library_internal(
             )?;
         }
 
-        Ok((summary, tracks_needing_catalog_tags))
+        Ok((summary, tracks_needing_catalog_tags, diverged_tracks))
     })
 }
 
 fn catalog_has_embedded_tags(
-    track_tags: &HashMap<(Uuid, String), (Option<String>, i64)>,
+    track_tags: &HashMap<(Uuid, String), TrackTagState>,
     track_id: Uuid,
 ) -> bool {
     EMBEDDED_TAG_FIELDS.iter().any(|&field| {
         track_tags
             .get(&(track_id, field.to_string()))
-            .is_some_and(|(val, _)| val.is_some())
+            .is_some_and(|st| st.value.is_some())
     })
 }
 
@@ -450,8 +499,7 @@ fn collect_and_sanitize_entries(
 
         if target_name != dir_name {
             let target_path = library_root.join(&target_name);
-            let (res, attempts) =
-                retry_on_sharing_violation(fs_ops, || fs_ops.rename_dir(&dir_path, &target_path));
+            let (res, attempts) = rename_path_with_retry(fs_ops, &dir_path, &target_path, true);
             match res {
                 Ok(()) => {
                     update_local_files_for_dir_rename(conn, &dir_name, &target_name)?;
@@ -539,8 +587,7 @@ fn rename_file_or_defer(
     summary: &mut ScanSummary,
 ) -> Result<RenameOutcome, CoreError> {
     let to_rel = format!("{}/{}", entry.playlist_name, target_filename);
-    let (res, attempts) =
-        retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&entry.file_path, target_path));
+    let (res, attempts) = rename_path_with_retry(fs_ops, &entry.file_path, target_path, false);
     match res {
         Ok(()) => {
             conn.execute(
@@ -576,14 +623,131 @@ fn rename_file_or_defer(
     }
 }
 
-fn enqueue_tag_diffs(
-    ctx: &mut TagDiffContext<'_>,
-    track_id: Uuid,
-    tags: &EmbeddedTags,
-    adopt_clears: bool,
-) -> Result<usize, CoreError> {
-    let mut enqueued = 0usize;
+pub(crate) fn mtime_ns_to_utc(mtime_ns: i64, fallback: DateTime<Utc>) -> DateTime<Utc> {
+    if mtime_ns > 0
+        && let Some(dt) = DateTime::from_timestamp_micros(mtime_ns.div_euclid(1_000))
+    {
+        return dt;
+    }
+    truncate_utc_micros(fallback)
+}
 
+pub(crate) struct DivergenceCandidate<'a> {
+    pub value: Option<&'a str>,
+    pub timestamp_ns: i64,
+    pub edited_at: DateTime<Utc>,
+    pub device_id: Uuid,
+}
+
+pub(crate) fn normalize_divergence_value(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Picks the deterministic `initial_divergence` winner:
+/// non-empty value preferred, then newest timestamp (`mtime_ns`), then device/value tie-break.
+pub(crate) fn resolve_initial_divergence_winner(
+    existing: &DivergenceCandidate<'_>,
+    incoming: &DivergenceCandidate<'_>,
+) -> DivergenceWinner {
+    let ex_val = normalize_divergence_value(existing.value);
+    let in_val = normalize_divergence_value(incoming.value);
+    if in_val.is_some() != ex_val.is_some() {
+        return if in_val.is_some() {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
+    }
+    if incoming.timestamp_ns != existing.timestamp_ns {
+        return if incoming.timestamp_ns > existing.timestamp_ns {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
+    }
+    if incoming.edited_at != existing.edited_at {
+        return if incoming.edited_at > existing.edited_at {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
+    }
+    let in_dev = incoming.device_id.to_string();
+    let ex_dev = existing.device_id.to_string();
+    if in_dev != ex_dev {
+        return if in_dev > ex_dev {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
+    }
+    if in_val.unwrap_or("") > ex_val.unwrap_or("") {
+        DivergenceWinner::Incoming
+    } else {
+        DivergenceWinner::Existing
+    }
+}
+
+pub(crate) fn build_initial_divergence_conflict(
+    track_id: Uuid,
+    field_name: &str,
+    winner: &DivergenceCandidate<'_>,
+    loser: &DivergenceCandidate<'_>,
+    created_at: DateTime<Utc>,
+) -> SyncConflict {
+    SyncConflict {
+        conflict_id: Uuid::new_v4(),
+        conflict_kind: ConflictKind::InitialDivergence,
+        entity_type: CatalogEntityType::TrackTag,
+        entity_id: format!("{track_id}:{field_name}"),
+        track_id: Some(track_id),
+        playlist_id: None,
+        field_name: field_name.to_string(),
+        winning_value: normalize_divergence_value(winner.value).map(str::to_string),
+        winning_edited_at: Some(truncate_utc_micros(winner.edited_at)),
+        winning_device_id: Some(winner.device_id),
+        losing_value: normalize_divergence_value(loser.value).map(str::to_string),
+        losing_edited_at: Some(truncate_utc_micros(loser.edited_at)),
+        losing_device_id: Some(loser.device_id),
+        created_at: truncate_utc_micros(created_at),
+        resolved_at: None,
+        resolution: None,
+        resolved_by: None,
+    }
+}
+
+pub(crate) fn coalesce_track_tag_outbox(
+    conn: &Connection,
+    tag: &TrackTag,
+    base_version: i64,
+    now: DateTime<Utc>,
+) -> Result<(), CoreError> {
+    let entity_id = format!("{}:{}", tag.track_id, tag.field_name);
+    let payload_json = serde_json::to_string(tag)?;
+    let updated = conn.execute(
+        "UPDATE sync_outbox
+         SET payload_json = ?2, created_at = ?3
+         WHERE entity_type = 'track_tag' AND entity_id = ?1",
+        params![entity_id, payload_json, now.to_rfc3339()],
+    )?;
+    if updated == 0 {
+        enqueue_outbox(
+            conn,
+            CatalogEntityType::TrackTag,
+            &entity_id,
+            MutationOp::Upsert,
+            base_version,
+            serde_json::to_value(tag)?,
+            now,
+        )?;
+    }
+    Ok(())
+}
+
+fn cache_and_enqueue_cover_art(
+    ctx: &mut TagDiffContext<'_>,
+    tags: &EmbeddedTags,
+) -> Result<(), CoreError> {
     if let Some(art) = &tags.cover_art
         && ctx.known.cover_arts.insert(art.art_hash.clone())
     {
@@ -606,12 +770,26 @@ fn enqueue_tag_diffs(
         )?;
         ctx.summary.enqueued_mutations += 1;
     }
+    Ok(())
+}
+
+fn enqueue_tag_diffs(
+    ctx: &mut TagDiffContext<'_>,
+    track_id: Uuid,
+    tags: &EmbeddedTags,
+    entry_mtime_ns: i64,
+    adopt_clears: bool,
+) -> Result<usize, CoreError> {
+    let mut enqueued = 0usize;
+    cache_and_enqueue_cover_art(ctx, tags)?;
 
     for (field_name, new_val) in tags.to_field_pairs() {
         debug_assert!(EMBEDDED_TAG_FIELDS.contains(&field_name));
         let key = (track_id, field_name.to_string());
         let existing = ctx.known.track_tags.get(&key).cloned();
-        let (existing_val, base_version) = existing.unwrap_or((None, 0));
+        let (existing_val, base_version) = existing
+            .map(|st| (st.value, st.version))
+            .unwrap_or((None, 0));
 
         if existing_val == new_val {
             continue;
@@ -628,21 +806,135 @@ fn enqueue_tag_diffs(
             edited_by: ctx.device_id,
             version: base_version,
         };
-        enqueue_outbox(
-            ctx.conn,
-            CatalogEntityType::TrackTag,
-            &format!("{track_id}:{field_name}"),
-            MutationOp::Upsert,
-            base_version,
-            serde_json::to_value(&payload)?,
-            ctx.now,
-        )?;
-        ctx.known.track_tags.insert(key, (new_val, base_version));
+        coalesce_track_tag_outbox(ctx.conn, &payload, base_version, ctx.now)?;
+        ctx.known.track_tags.insert(
+            key,
+            TrackTagState {
+                value: new_val,
+                version: base_version,
+                timestamp_ns: entry_mtime_ns,
+                edited_at: ctx.now,
+                edited_by: ctx.device_id,
+            },
+        );
         ctx.summary.enqueued_mutations += 1;
         enqueued += 1;
     }
 
     Ok(enqueued)
+}
+
+fn reconcile_overlapping_track_divergence(
+    ctx: &mut TagDiffContext<'_>,
+    track_id: Uuid,
+    tags: &EmbeddedTags,
+    entry_mtime_ns: i64,
+) -> Result<bool, CoreError> {
+    // Ensure Cover Art from every Playlist entry (even losing) is cached & staged so Revert stays possible.
+    cache_and_enqueue_cover_art(ctx, tags)?;
+
+    let fallback_ts = ctx
+        .known
+        .track_fallback_mtime_ns
+        .get(&track_id)
+        .copied()
+        .unwrap_or(0);
+    let incoming_edited_at = mtime_ns_to_utc(entry_mtime_ns, ctx.now);
+    let mut any_diverged = false;
+
+    for (field_name, incoming_val) in tags.to_field_pairs() {
+        let key = (track_id, field_name.to_string());
+        let existing = ctx
+            .known
+            .track_tags
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| TrackTagState {
+                value: None,
+                version: 0,
+                timestamp_ns: fallback_ts,
+                edited_at: mtime_ns_to_utc(fallback_ts, ctx.now),
+                edited_by: ctx.device_id,
+            });
+
+        let ex_norm = normalize_divergence_value(existing.value.as_deref()).map(str::to_string);
+        let in_norm = normalize_divergence_value(incoming_val.as_deref()).map(str::to_string);
+        if ex_norm == in_norm {
+            continue;
+        }
+
+        any_diverged = true;
+        let existing_cand = DivergenceCandidate {
+            value: ex_norm.as_deref(),
+            timestamp_ns: existing.timestamp_ns,
+            edited_at: existing.edited_at,
+            device_id: existing.edited_by,
+        };
+        let incoming_cand = DivergenceCandidate {
+            value: in_norm.as_deref(),
+            timestamp_ns: entry_mtime_ns,
+            edited_at: incoming_edited_at,
+            device_id: ctx.device_id,
+        };
+
+        let winner = resolve_initial_divergence_winner(&existing_cand, &incoming_cand);
+        let conflict = match winner {
+            DivergenceWinner::Incoming => build_initial_divergence_conflict(
+                track_id,
+                field_name,
+                &incoming_cand,
+                &existing_cand,
+                ctx.now,
+            ),
+            DivergenceWinner::Existing => build_initial_divergence_conflict(
+                track_id,
+                field_name,
+                &existing_cand,
+                &incoming_cand,
+                ctx.now,
+            ),
+        };
+        upsert_local_sync_conflict(ctx.conn, &conflict)?;
+        enqueue_outbox(
+            ctx.conn,
+            CatalogEntityType::SyncConflict,
+            &conflict.conflict_id.to_string(),
+            MutationOp::Upsert,
+            0,
+            serde_json::to_value(&conflict)?,
+            ctx.now,
+        )?;
+        ctx.summary.enqueued_mutations += 1;
+
+        if winner == DivergenceWinner::Incoming {
+            let tag = TrackTag {
+                track_id,
+                field_name: field_name.to_string(),
+                field_value: in_norm.clone(),
+                edited_at: ctx.now,
+                edited_by: ctx.device_id,
+                version: existing.version,
+            };
+            coalesce_track_tag_outbox(ctx.conn, &tag, existing.version, ctx.now)?;
+            if existing.version > 0 {
+                // Keep local Catalog mirror consistent until next sync pulls server bump.
+                crate::store::upsert_local_track_tag(ctx.conn, &tag)?;
+            }
+            ctx.known.track_tags.insert(
+                key,
+                TrackTagState {
+                    value: in_norm,
+                    version: existing.version,
+                    timestamp_ns: entry_mtime_ns,
+                    edited_at: ctx.now,
+                    edited_by: ctx.device_id,
+                },
+            );
+            ctx.summary.enqueued_mutations += 1;
+        }
+    }
+
+    Ok(any_diverged)
 }
 
 pub(crate) fn update_local_files_for_dir_rename(
@@ -799,19 +1091,56 @@ fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {
     }
 
     let mut track_tags = HashMap::new();
-    let mut stmt =
-        conn.prepare("SELECT track_id, field_name, field_value, version FROM track_tags")?;
+    let mut track_fallback_mtime_ns = HashMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT track_id, field_name, field_value, edited_at, edited_by, version FROM track_tags",
+    )?;
     let rows = stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, Option<String>>(2)?,
-            row.get::<_, i64>(3)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, i64>(5)?,
         ))
     })?;
     for row in rows {
-        let (tid, field_name, field_value, version) = row?;
-        track_tags.insert((Uuid::parse_str(&tid)?, field_name), (field_value, version));
+        let (tid, field_name, field_value, edited_at_raw, edited_by_raw, version) = row?;
+        let tid_uuid = Uuid::parse_str(&tid)?;
+        let edited_at = DateTime::parse_from_rfc3339(&edited_at_raw)
+            .map(|dt| dt.with_timezone(&Utc))
+            .unwrap_or_else(|_| Utc::now());
+        let edited_by = Uuid::parse_str(&edited_by_raw)?;
+        let ts_ns = edited_at
+            .timestamp_nanos_opt()
+            .unwrap_or_else(|| edited_at.timestamp_micros().saturating_mul(1_000));
+        track_tags.insert(
+            (tid_uuid, field_name),
+            TrackTagState {
+                value: field_value,
+                version,
+                timestamp_ns: ts_ns,
+                edited_at,
+                edited_by,
+            },
+        );
+    }
+
+    let mut local_mtime_by_stream: HashMap<(String, String), i64> = HashMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT codec, stream_hash, MAX(mtime_ns) FROM local_files GROUP BY codec, stream_hash",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (codec, hash, mtime_ns) = row?;
+        local_mtime_by_stream.insert((codec, hash), mtime_ns);
     }
 
     let mut cover_arts = HashSet::new();
@@ -844,6 +1173,11 @@ fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {
                     if t.deleted_at.is_none() {
                         active_filenames_ci.insert(t.canonical_filename.to_lowercase());
                     }
+                    if let Some(&mtime_ns) =
+                        local_mtime_by_stream.get(&(t.codec.clone(), t.stream_hash.clone()))
+                    {
+                        track_fallback_mtime_ns.insert(t.track_id, mtime_ns);
+                    }
                     track_ids
                         .entry((t.codec, t.stream_hash))
                         .or_insert(TrackIdentityEntry {
@@ -860,9 +1194,23 @@ fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {
             }
             CatalogEntityType::TrackTag => {
                 if let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload) {
+                    let ts_ns = track_fallback_mtime_ns
+                        .get(&tag.track_id)
+                        .copied()
+                        .unwrap_or_else(|| {
+                            tag.edited_at.timestamp_nanos_opt().unwrap_or_else(|| {
+                                tag.edited_at.timestamp_micros().saturating_mul(1_000)
+                            })
+                        });
                     track_tags.insert(
                         (tag.track_id, tag.field_name),
-                        (tag.field_value, item.base_version),
+                        TrackTagState {
+                            value: tag.field_value,
+                            version: item.base_version,
+                            timestamp_ns: ts_ns,
+                            edited_at: tag.edited_at,
+                            edited_by: tag.edited_by,
+                        },
                     );
                 }
             }
@@ -872,6 +1220,7 @@ fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {
                     cover_arts.insert(art.art_hash);
                 }
             }
+            CatalogEntityType::SyncConflict => {}
         }
     }
 
@@ -882,6 +1231,7 @@ fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {
         active_filenames_ci,
         membership_keys,
         track_tags,
+        track_fallback_mtime_ns,
         cover_arts,
     })
 }

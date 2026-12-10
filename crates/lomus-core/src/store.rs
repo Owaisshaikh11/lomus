@@ -1,12 +1,13 @@
 use crate::audio::CoverArtData;
 use crate::domain::{
-    BlobKind, CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, PendingDownload,
-    PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist, PlaylistMembership, SyncMode,
-    SyncOutboxItem, Track, TrackTag,
+    BlobKind, CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictKind, ConflictResolution,
+    CoverArtBlob, LocalFileRecord, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind,
+    PendingFsOpPayload, Playlist, PlaylistMembership, SyncConflict, SyncMode, SyncOutboxItem,
+    Track, TrackTag,
 };
 use crate::error::CoreError;
 use crate::protocol::CatalogDeltaEntry;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (
         3,
         include_str!("../migrations/sqlite/0003_p2p_and_pending_downloads.sql"),
+    ),
+    (
+        4,
+        include_str!("../migrations/sqlite/0004_sync_conflicts.sql"),
     ),
 ];
 
@@ -556,6 +561,10 @@ impl LocalStore {
                         let art: CoverArtBlob = serde_json::from_value(delta.payload.clone())?;
                         upsert_local_cover_art(conn, &art)?;
                     }
+                    CatalogEntityType::SyncConflict => {
+                        let conflict: SyncConflict = serde_json::from_value(delta.payload.clone())?;
+                        upsert_local_sync_conflict(conn, &conflict)?;
+                    }
                 }
             }
 
@@ -567,6 +576,129 @@ impl LocalStore {
             set_kv(conn, "last_pulled_seq", &target_seq.to_string())?;
             Ok(target_seq)
         })
+    }
+
+    pub fn record_sync_conflict(&self, conflict: &SyncConflict) -> Result<(), CoreError> {
+        self.with_tx(|conn| upsert_local_sync_conflict(conn, conflict))
+    }
+
+    pub fn get_sync_conflict(&self, conflict_id: Uuid) -> Result<Option<SyncConflict>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+                    field_name, winning_value, winning_edited_at, winning_device_id,
+                    losing_value, losing_edited_at, losing_device_id,
+                    created_at, resolved_at, resolution, resolved_by
+             FROM sync_conflicts
+             WHERE conflict_id = ?1",
+        )?;
+        stmt.query_row(params![conflict_id.to_string()], map_sync_conflict_row)
+            .optional()
+            .map_err(CoreError::from)
+    }
+
+    pub fn list_sync_conflicts(
+        &self,
+        include_resolved: bool,
+    ) -> Result<Vec<SyncConflict>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let sql = if include_resolved {
+            "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+                    field_name, winning_value, winning_edited_at, winning_device_id,
+                    losing_value, losing_edited_at, losing_device_id,
+                    created_at, resolved_at, resolution, resolved_by
+             FROM sync_conflicts
+             ORDER BY created_at DESC, conflict_id ASC"
+        } else {
+            "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+                    field_name, winning_value, winning_edited_at, winning_device_id,
+                    losing_value, losing_edited_at, losing_device_id,
+                    created_at, resolved_at, resolution, resolved_by
+             FROM sync_conflicts
+             WHERE resolved_at IS NULL
+             ORDER BY created_at DESC, conflict_id ASC"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt.query_map([], map_sync_conflict_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Prunes resolved `sync_conflicts` entries whose `resolved_at` is older than 30 days.
+    pub fn prune_resolved_conflicts(&self, now: DateTime<Utc>) -> Result<usize, CoreError> {
+        let cutoff = (now - Duration::days(CONFLICT_PRUNE_DAYS)).to_rfc3339();
+        self.with_tx(|conn| {
+            let deleted = conn.execute(
+                "DELETE FROM sync_conflicts
+                 WHERE resolved_at IS NOT NULL AND resolved_at < ?1",
+                params![cutoff],
+            )?;
+            Ok(deleted)
+        })
+    }
+
+    /// Deletes unreferenced local **Cover Art** cache files and rows, retaining any hash
+    /// referenced by live `track_tags` OR any unresolved `sync_conflicts`.
+    pub fn gc_local_cover_art(&self, library_root: &Path) -> Result<Vec<String>, CoreError> {
+        let candidates = self.with_tx(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT c.art_hash, c.local_cached_path
+                 FROM cover_art_blobs c
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM track_tags tt
+                     JOIN tracks t ON t.track_id = tt.track_id
+                     WHERE tt.field_name = 'cover_art_hash'
+                       AND tt.field_value = c.art_hash
+                       AND t.deleted_at IS NULL
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM sync_conflicts sc
+                     WHERE sc.field_name = 'cover_art_hash'
+                       AND sc.resolved_at IS NULL
+                       AND (sc.winning_value = c.art_hash OR sc.losing_value = c.art_hash)
+                 )
+                 ORDER BY c.art_hash ASC",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })?;
+            let mut to_delete = Vec::new();
+            for row in rows {
+                to_delete.push(row?);
+            }
+            for (art_hash, _) in &to_delete {
+                conn.execute(
+                    "DELETE FROM cover_art_blobs WHERE art_hash = ?1",
+                    params![art_hash],
+                )?;
+            }
+            Ok(to_delete)
+        })?;
+
+        let mut deleted = Vec::with_capacity(candidates.len());
+        let art_dir = library_root.join(".lomus").join("art");
+        for (art_hash, cached_path) in candidates {
+            let mut paths = Vec::new();
+            if let Some(p) = cached_path {
+                paths.push(PathBuf::from(p));
+            }
+            let canonical_path = art_dir.join(&art_hash);
+            if !paths.contains(&canonical_path) {
+                paths.push(canonical_path);
+            }
+            for path in paths {
+                if let Err(err) = fs::remove_file(&path)
+                    && err.kind() != std::io::ErrorKind::NotFound
+                {
+                    return Err(CoreError::Io(err));
+                }
+            }
+            deleted.push(art_hash);
+        }
+        Ok(deleted)
     }
 
     pub fn remove_outbox_items(&self, outbox_ids: &[i64]) -> Result<(), CoreError> {
@@ -858,7 +990,45 @@ impl LocalStore {
     }
 }
 
+fn free_ci_slot_for_incoming(
+    conn: &Connection,
+    table: &str,
+    id_col: &str,
+    name_col: &str,
+    incoming_name: &str,
+    incoming_id: Uuid,
+) -> Result<(), CoreError> {
+    let select_sql = format!(
+        "SELECT {id_col} FROM {table}
+         WHERE deleted_at IS NULL AND LOWER({name_col}) = LOWER(?1) AND {id_col} != ?2"
+    );
+    if let Some(other_id) = conn
+        .query_row(
+            &select_sql,
+            params![incoming_name, incoming_id.to_string()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    {
+        // Authoritative Catalog delta wins the CI slot; pending outbox will disambiguate on push.
+        let placeholder = format!(".__conflict__{other_id}__{incoming_name}");
+        let update_sql = format!("UPDATE {table} SET {name_col} = ?2 WHERE {id_col} = ?1");
+        conn.execute(&update_sql, params![other_id, placeholder])?;
+    }
+    Ok(())
+}
+
 fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreError> {
+    if p.deleted_at.is_none() {
+        free_ci_slot_for_incoming(
+            conn,
+            "playlists",
+            "playlist_id",
+            "name",
+            &p.name,
+            p.playlist_id,
+        )?;
+    }
     conn.execute(
         "INSERT INTO playlists (
             playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
@@ -884,6 +1054,16 @@ fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreErro
 }
 
 fn upsert_local_track(conn: &Connection, t: &Track) -> Result<(), CoreError> {
+    if t.deleted_at.is_none() {
+        free_ci_slot_for_incoming(
+            conn,
+            "tracks",
+            "track_id",
+            "canonical_filename",
+            &t.canonical_filename,
+            t.track_id,
+        )?;
+    }
     conn.execute(
         "INSERT INTO tracks (
             track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
@@ -994,6 +1174,149 @@ pub(crate) fn upsert_local_cover_art(
         params![art.art_hash, art.mime_type, art.byte_size],
     )?;
     Ok(())
+}
+
+pub(crate) fn upsert_local_sync_conflict(
+    conn: &Connection,
+    conflict: &SyncConflict,
+) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO sync_conflicts (
+            conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+            field_name, winning_value, winning_edited_at, winning_device_id,
+            losing_value, losing_edited_at, losing_device_id,
+            created_at, resolved_at, resolution, resolved_by
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+         ON CONFLICT(conflict_id) DO UPDATE SET
+            conflict_kind = excluded.conflict_kind,
+            entity_type = excluded.entity_type,
+            entity_id = excluded.entity_id,
+            track_id = excluded.track_id,
+            playlist_id = excluded.playlist_id,
+            field_name = excluded.field_name,
+            winning_value = excluded.winning_value,
+            winning_edited_at = excluded.winning_edited_at,
+            winning_device_id = excluded.winning_device_id,
+            losing_value = excluded.losing_value,
+            losing_edited_at = excluded.losing_edited_at,
+            losing_device_id = excluded.losing_device_id,
+            resolved_at = COALESCE(excluded.resolved_at, sync_conflicts.resolved_at),
+            resolution = COALESCE(excluded.resolution, sync_conflicts.resolution),
+            resolved_by = COALESCE(excluded.resolved_by, sync_conflicts.resolved_by)",
+        params![
+            conflict.conflict_id.to_string(),
+            conflict.conflict_kind.as_str(),
+            conflict.entity_type.as_str(),
+            conflict.entity_id,
+            conflict.track_id.map(|id| id.to_string()),
+            conflict.playlist_id.map(|id| id.to_string()),
+            conflict.field_name,
+            conflict.winning_value,
+            conflict.winning_edited_at.map(|dt| dt.to_rfc3339()),
+            conflict.winning_device_id.map(|id| id.to_string()),
+            conflict.losing_value,
+            conflict.losing_edited_at.map(|dt| dt.to_rfc3339()),
+            conflict.losing_device_id.map(|id| id.to_string()),
+            conflict.created_at.to_rfc3339(),
+            conflict.resolved_at.map(|dt| dt.to_rfc3339()),
+            conflict.resolution.map(|r| r.as_str().to_string()),
+            conflict.resolved_by.map(|id| id.to_string()),
+        ],
+    )?;
+    Ok(())
+}
+
+fn map_sync_conflict_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SyncConflict> {
+    let parse_uuid_col = |idx: usize, raw: String| -> rusqlite::Result<Uuid> {
+        Uuid::parse_str(&raw).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(
+                idx,
+                rusqlite::types::Type::Text,
+                Box::new(err),
+            )
+        })
+    };
+    let parse_opt_uuid = |idx: usize, raw: Option<String>| -> rusqlite::Result<Option<Uuid>> {
+        raw.map(|v| parse_uuid_col(idx, v)).transpose()
+    };
+    let parse_dt_col = |idx: usize, raw: String| -> rusqlite::Result<DateTime<Utc>> {
+        DateTime::parse_from_rfc3339(&raw)
+            .map(|dt| dt.with_timezone(&Utc))
+            .map_err(|err| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    idx,
+                    rusqlite::types::Type::Text,
+                    Box::new(err),
+                )
+            })
+    };
+    let parse_opt_dt =
+        |idx: usize, raw: Option<String>| -> rusqlite::Result<Option<DateTime<Utc>>> {
+            raw.map(|v| parse_dt_col(idx, v)).transpose()
+        };
+
+    let conflict_id = parse_uuid_col(0, row.get::<_, String>(0)?)?;
+    let kind_raw = row.get::<_, String>(1)?;
+    let conflict_kind = ConflictKind::parse(&kind_raw).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            1,
+            rusqlite::types::Type::Text,
+            format!("unknown conflict_kind: {kind_raw}").into(),
+        )
+    })?;
+    let entity_raw = row.get::<_, String>(2)?;
+    let entity_type = CatalogEntityType::parse(&entity_raw).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            2,
+            rusqlite::types::Type::Text,
+            format!("unknown entity_type: {entity_raw}").into(),
+        )
+    })?;
+    let entity_id = row.get::<_, String>(3)?;
+    let track_id = parse_opt_uuid(4, row.get::<_, Option<String>>(4)?)?;
+    let playlist_id = parse_opt_uuid(5, row.get::<_, Option<String>>(5)?)?;
+    let field_name = row.get::<_, String>(6)?;
+    let winning_value = row.get::<_, Option<String>>(7)?;
+    let winning_edited_at = parse_opt_dt(8, row.get::<_, Option<String>>(8)?)?;
+    let winning_device_id = parse_opt_uuid(9, row.get::<_, Option<String>>(9)?)?;
+    let losing_value = row.get::<_, Option<String>>(10)?;
+    let losing_edited_at = parse_opt_dt(11, row.get::<_, Option<String>>(11)?)?;
+    let losing_device_id = parse_opt_uuid(12, row.get::<_, Option<String>>(12)?)?;
+    let created_at = parse_dt_col(13, row.get::<_, String>(13)?)?;
+    let resolved_at = parse_opt_dt(14, row.get::<_, Option<String>>(14)?)?;
+    let resolution = row
+        .get::<_, Option<String>>(15)?
+        .map(|raw| {
+            ConflictResolution::parse(&raw).ok_or_else(|| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    15,
+                    rusqlite::types::Type::Text,
+                    format!("unknown resolution: {raw}").into(),
+                )
+            })
+        })
+        .transpose()?;
+    let resolved_by = parse_opt_uuid(16, row.get::<_, Option<String>>(16)?)?;
+
+    Ok(SyncConflict {
+        conflict_id,
+        conflict_kind,
+        entity_type,
+        entity_id,
+        track_id,
+        playlist_id,
+        field_name,
+        winning_value,
+        winning_edited_at,
+        winning_device_id,
+        losing_value,
+        losing_edited_at,
+        losing_device_id,
+        created_at,
+        resolved_at,
+        resolution,
+        resolved_by,
+    })
 }
 
 pub(crate) fn cache_cover_art_tx(

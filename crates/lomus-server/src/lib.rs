@@ -46,7 +46,19 @@ pub fn try_router(pool: PgPool, config: ServerConfig) -> Result<Router, ServerEr
         .route("/devices/endpoint", post(routes::devices::update_endpoint))
         .route("/catalog/mutations", post(routes::catalog::post_mutations))
         .route("/catalog/deltas", get(routes::catalog::get_deltas))
+        .route(
+            "/conflicts/{id}/resolve",
+            post(routes::conflicts::post_resolve_conflict),
+        )
+        .route(
+            "/conflicts/prune",
+            post(routes::conflicts::post_prune_conflicts),
+        )
         .route("/blobs/pending", get(routes::blobs::get_pending_blobs))
+        .route(
+            "/blobs/gc-cover-art",
+            post(routes::blobs::post_gc_cover_art),
+        )
         .route(
             "/blobs/presign-upload",
             post(routes::blobs::post_presign_upload),

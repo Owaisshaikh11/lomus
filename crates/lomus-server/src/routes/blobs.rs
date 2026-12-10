@@ -6,9 +6,10 @@ use axum::Json;
 use axum::extract::State;
 use chrono::Utc;
 use lomus_core::{
-    BlobDeliveryState, BlobKind, BlobsAckRequest, BlobsAckResponse, PendingBlobSource,
-    PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse,
-    PresignUploadStatus, StageCompleteRequest, StageCompleteResponse, StagingNeededBlob,
+    BlobDeliveryState, BlobKind, BlobsAckRequest, BlobsAckResponse, CoverArtGcResponse,
+    PendingBlobSource, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
+    PresignUploadResponse, PresignUploadStatus, StageCompleteRequest, StageCompleteResponse,
+    StagingNeededBlob,
 };
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeMap;
@@ -125,13 +126,22 @@ pub async fn get_pending_blobs(
              LEFT JOIN cover_art_blobs c
                ON me.blob_kind = 'cover_art'
               AND c.art_hash = me.blob_id
-              AND EXISTS (
-                  SELECT 1
-                  FROM track_tags tt
-                  JOIN tracks lt ON lt.track_id = tt.track_id
-                  WHERE tt.field_name = 'cover_art_hash'
-                    AND tt.field_value = c.art_hash
-                    AND lt.deleted_at IS NULL
+              AND (
+                  EXISTS (
+                      SELECT 1
+                      FROM track_tags tt
+                      JOIN tracks lt ON lt.track_id = tt.track_id
+                      WHERE tt.field_name = 'cover_art_hash'
+                        AND tt.field_value = c.art_hash
+                        AND lt.deleted_at IS NULL
+                  )
+                  OR EXISTS (
+                      SELECT 1
+                      FROM sync_conflicts sc
+                      WHERE sc.field_name = 'cover_art_hash'
+                        AND sc.resolved_at IS NULL
+                        AND (sc.winning_value = c.art_hash OR sc.losing_value = c.art_hash)
+                  )
               )
              WHERE me.device_id = $1
                AND me.state = 'delivered'
@@ -498,6 +508,87 @@ pub async fn post_blobs_ack(
     Ok(Json(BlobsAckResponse { updated }))
 }
 
+/// `POST /blobs/gc-cover-art` — deletes unreferenced **Cover Art** metadata, staged R2
+/// tracking rows, and R2/RustFS objects while protecting any `cover_art_hash` referenced by
+/// live `track_tags` or any unresolved `sync_conflicts` row.
+pub async fn post_gc_cover_art(
+    State(state): State<AppState>,
+    _device: AuthenticatedDevice,
+) -> Result<Json<CoverArtGcResponse>, ServerError> {
+    let mut tx = state.pool.begin().await?;
+
+    let unreferenced = sqlx::query!(
+        "SELECT c.art_hash, c.r2_key
+         FROM cover_art_blobs c
+         WHERE NOT EXISTS (
+             SELECT 1
+             FROM track_tags tt
+             JOIN tracks t ON t.track_id = tt.track_id
+             WHERE tt.field_name = 'cover_art_hash'
+               AND tt.field_value = c.art_hash
+               AND t.deleted_at IS NULL
+         )
+         AND NOT EXISTS (
+             SELECT 1
+             FROM sync_conflicts sc
+             WHERE sc.field_name = 'cover_art_hash'
+               AND sc.resolved_at IS NULL
+               AND (sc.winning_value = c.art_hash OR sc.losing_value = c.art_hash)
+         )
+         ORDER BY c.art_hash ASC
+         FOR UPDATE",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let mut deleted_art_hashes = Vec::with_capacity(unreferenced.len());
+    let mut r2_keys_to_delete = Vec::new();
+
+    for row in unreferenced {
+        if let Some(staged_key) = sqlx::query_scalar!(
+            "DELETE FROM r2_staged_blobs
+             WHERE blob_kind = 'cover_art' AND blob_id = $1
+             RETURNING r2_key",
+            row.art_hash,
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            r2_keys_to_delete.push(staged_key);
+        } else if let Some(r2_key) = row.r2_key {
+            r2_keys_to_delete.push(r2_key);
+        }
+
+        sqlx::query!(
+            "DELETE FROM blob_deliveries
+             WHERE blob_kind = 'cover_art' AND blob_id = $1",
+            row.art_hash,
+        )
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query!(
+            "DELETE FROM cover_art_blobs WHERE art_hash = $1",
+            row.art_hash,
+        )
+        .execute(&mut *tx)
+        .await?;
+
+        deleted_art_hashes.push(row.art_hash);
+    }
+
+    tx.commit().await?;
+
+    if let Some(r2) = &state.r2 {
+        delete_r2_objects(r2, &r2_keys_to_delete).await;
+    }
+
+    Ok(Json(CoverArtGcResponse {
+        deleted_art_hashes,
+        deleted_r2_keys: r2_keys_to_delete,
+    }))
+}
+
 fn require_r2(state: &AppState) -> Result<&R2Client, ServerError> {
     state.r2.as_ref().ok_or_else(|| {
         ServerError::service_unavailable(
@@ -552,13 +643,22 @@ async fn load_live_blob_meta(
         BlobKind::CoverArt => {
             let row = sqlx::query!(
                 "SELECT c.byte_size,
-                        EXISTS (
-                            SELECT 1
-                            FROM track_tags tt
-                            JOIN tracks t ON t.track_id = tt.track_id
-                            WHERE tt.field_name = 'cover_art_hash'
-                              AND tt.field_value = c.art_hash
-                              AND t.deleted_at IS NULL
+                        (
+                            EXISTS (
+                                SELECT 1
+                                FROM track_tags tt
+                                JOIN tracks t ON t.track_id = tt.track_id
+                                WHERE tt.field_name = 'cover_art_hash'
+                                  AND tt.field_value = c.art_hash
+                                  AND t.deleted_at IS NULL
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM sync_conflicts sc
+                                WHERE sc.field_name = 'cover_art_hash'
+                                  AND sc.resolved_at IS NULL
+                                  AND (sc.winning_value = c.art_hash OR sc.losing_value = c.art_hash)
+                            )
                         ) AS \"live_ref!\"
                  FROM cover_art_blobs c
                  WHERE c.art_hash = $1",
@@ -570,7 +670,7 @@ async fn load_live_blob_meta(
             if !row.live_ref {
                 return Err(ServerError::conflict(
                     "cover_art_unreferenced",
-                    "cover art is not referenced by any live Track",
+                    "cover art is not referenced by any live Track or unresolved Sync Conflict",
                 ));
             }
             Ok(LiveBlobMeta {

@@ -235,6 +235,36 @@ pub(crate) async fn transfer_missing_blobs(
         }
     }
 
+    // Protect and retain Cover Art referenced by any unresolved Sync Conflict (for Revert).
+    for conflict in ctx.store.list_sync_conflicts(false)? {
+        if conflict.field_name != "cover_art_hash" {
+            continue;
+        }
+        for art_hash in [conflict.winning_value, conflict.losing_value]
+            .into_iter()
+            .flatten()
+        {
+            referenced_art_hashes.insert(art_hash.clone());
+            if ctx
+                .store
+                .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
+                .is_some()
+            {
+                if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
+                    push_ack(BlobKind::CoverArt, art_hash, BlobDeliveryState::Delivered);
+                }
+            } else {
+                let mime = cover_art_meta
+                    .get(&art_hash)
+                    .cloned()
+                    .unwrap_or_else(|| "application/octet-stream".to_string());
+                missing_cover_arts
+                    .entry(art_hash)
+                    .or_insert_with(|| (mime, Vec::new()));
+            }
+        }
+    }
+
     // Acknowledge unreferenced or tombstoned pending blobs as `not_needed`.
     for (kind, blob_id) in pending_sources.keys() {
         match kind {
@@ -1243,15 +1273,21 @@ fn place_existing_track_into_missing_playlists(
     let tmp_dir = ctx.library_root.join(".lomus").join("tmp");
     fs::create_dir_all(&tmp_dir)?;
 
-    let existing_digest = ctx
-        .store
-        .list_local_files()?
-        .into_iter()
+    let local_files = ctx.store.list_local_files()?;
+    let existing_digest = local_files
+        .iter()
         .find(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
-        .map(|lf| lf.last_tags_digest)
+        .map(|lf| lf.last_tags_digest.clone())
         .unwrap_or_default();
 
     for playlist_name in target_playlists {
+        if local_files.iter().any(|lf| {
+            lf.playlist_name == *playlist_name
+                && lf.codec == track.codec
+                && lf.stream_hash == track.stream_hash
+        }) {
+            continue;
+        }
         let playlist_dir = ctx.library_root.join(playlist_name);
         fs::create_dir_all(&playlist_dir)?;
         let rel_path = format!("{playlist_name}/{}", track.canonical_filename);

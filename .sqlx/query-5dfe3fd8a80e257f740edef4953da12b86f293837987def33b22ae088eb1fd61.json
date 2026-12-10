@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE track_tags\n             SET field_value = $3,\n                 edited_at = $4,\n                 edited_by = $5,\n                 version = version + 1\n             WHERE track_id = $1 AND field_name = $2 AND version = $6\n             RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
+  "query": "SELECT track_id, field_name, field_value, edited_at, edited_by, version\n         FROM track_tags\n         WHERE track_id = $1 AND field_name = $2\n         FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -73,11 +73,7 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Text",
-        "Text",
-        "Timestamptz",
-        "Uuid",
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
@@ -89,5 +85,5 @@
       false
     ]
   },
-  "hash": "f937d3fe04717becda5db410747168e105feab4a3e5732e5a0e528084caa54a9"
+  "hash": "5dfe3fd8a80e257f740edef4953da12b86f293837987def33b22ae088eb1fd61"
 }

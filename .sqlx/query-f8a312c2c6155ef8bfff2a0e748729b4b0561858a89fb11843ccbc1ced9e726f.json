@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.byte_size,\n                        (\n                            EXISTS (\n                                SELECT 1\n                                FROM track_tags tt\n                                JOIN tracks t ON t.track_id = tt.track_id\n                                WHERE tt.field_name = 'cover_art_hash'\n                                  AND tt.field_value = c.art_hash\n                                  AND t.deleted_at IS NULL\n                            )\n                            OR EXISTS (\n                                SELECT 1\n                                FROM sync_conflicts sc\n                                WHERE sc.field_name = 'cover_art_hash'\n                                  AND sc.resolved_at IS NULL\n                                  AND (sc.winning_value = c.art_hash OR sc.losing_value = c.art_hash)\n                            )\n                        ) AS \"live_ref!\"\n                 FROM cover_art_blobs c\n                 WHERE c.art_hash = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "byte_size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cover_art_blobs",
+            "name": "byte_size"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "live_ref!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "f8a312c2c6155ef8bfff2a0e748729b4b0561858a89fb11843ccbc1ced9e726f"
+}

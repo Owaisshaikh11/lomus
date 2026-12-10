@@ -327,7 +327,8 @@ async fn mutations_enforce_idempotency_optimistic_concurrency_and_uniqueness(poo
     assert_eq!(update_body.batch_seq, 2);
     assert_eq!(update_body.applied[0].new_version, 2);
 
-    // Stale base_version = 1 is rejected with 409 Conflict.
+    // Stale base_version = 1 on an LWW entity with identical value converges idempotently,
+    // while stale base_version on a missing entity is rejected with 409 version_conflict.
     let stale_resp = client
         .post(format!("{base_url}/catalog/mutations"))
         .bearer_auth(&init_a.bearer_token)
@@ -344,8 +345,29 @@ async fn mutations_enforce_idempotency_optimistic_concurrency_and_uniqueness(poo
         .send()
         .await
         .unwrap();
-    assert_eq!(stale_resp.status(), StatusCode::CONFLICT);
-    let stale_err: ApiErrorBody = stale_resp.json().await.unwrap();
+    assert_eq!(stale_resp.status(), StatusCode::OK);
+
+    let missing_playlist_id = Uuid::new_v4();
+    let mut missing_playlist = updated_playlist.clone();
+    missing_playlist.playlist_id = missing_playlist_id;
+    let missing_resp = client
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&init_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![MutationItem {
+                entity_type: CatalogEntityType::Playlist,
+                entity_id: missing_playlist_id.to_string(),
+                op: MutationOp::Upsert,
+                base_version: 1,
+                payload: serde_json::to_value(&missing_playlist).unwrap(),
+            }],
+        })
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_resp.status(), StatusCode::CONFLICT);
+    let stale_err: ApiErrorBody = missing_resp.json().await.unwrap();
     assert_eq!(stale_err.code, "version_conflict");
 
     // Case-insensitive Playlist collision is rejected with 409 Conflict.
