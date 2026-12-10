@@ -7,12 +7,13 @@ use axum::routing::put;
 use chrono::{DateTime, Utc};
 use lomus_core::{
     BlobAckItem, BlobDeliveryState, BlobKind, BlobsAckRequest, CatalogDeltaEntry,
-    CatalogEntityType, CatalogMutationsRequest, CoverArtData, InitDeviceRequest,
+    CatalogEntityType, CatalogMutationsRequest, CoreError, CoverArtData, DeviceAnnouncement,
+    DeviceDiscovery, DiscoveredDevice, DiscoveryRegistration, InitDeviceRequest,
     InitDeviceResponse, InitOptions, LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery,
     MutationItem, MutationOp, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
-    PresignUploadResponse, PresignUploadStatus, RealFsOps, StageCompleteRequest,
+    PresignUploadResponse, PresignUploadStatus, RealFsOps, ServeOptions, StageCompleteRequest,
     StageCompleteResponse, SyncMode, SyncOptions, Track, TransferRetryPolicy, init_device,
-    inspect_audio_file, sync_device_with_options, update_track_tags,
+    inspect_audio_file, start_serve_session, sync_device_with_options, update_track_tags,
 };
 use lomus_server::ServerConfig;
 use lomus_server::r2::{
@@ -24,7 +25,9 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use std::fs;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
@@ -67,6 +70,7 @@ struct TestS3State {
     force_403_next_puts: usize,
     force_403_next_gets: usize,
     drop_after_bytes: Option<usize>,
+    drop_path_contains: Option<String>,
     corrupt_next_gets: usize,
 }
 
@@ -176,6 +180,7 @@ async fn spawn_s3_double(s3: TestS3Double) -> String {
                 *first ^= 0xff;
             }
         }
+        let add_conn_close = st.drop_after_bytes.is_some();
         drop(st);
 
         let total = data.len();
@@ -206,6 +211,9 @@ async fn spawn_s3_double(s3: TestS3Double) -> String {
         let mut builder = Response::builder()
             .status(status)
             .header(axum::http::header::CONTENT_LENGTH, expected_len.to_string());
+        if add_conn_close {
+            builder = builder.header(axum::http::header::CONNECTION, "close");
+        }
         if status == StatusCode::PARTIAL_CONTENT {
             builder = builder.header(
                 axum::http::header::CONTENT_RANGE,
@@ -298,8 +306,20 @@ async fn spawn_s3_double(s3: TestS3Double) -> String {
                     return;
                 }
                 let is_get = first_buf[..n].starts_with(b"GET ");
+                let req_head = String::from_utf8_lossy(&first_buf[..n]);
+                let req_line = req_head.lines().next().unwrap_or("");
                 let drop_limit = if is_get {
-                    s3_state.inner.lock().unwrap().drop_after_bytes.take()
+                    let mut st = s3_state.inner.lock().unwrap();
+                    let matches_target = st
+                        .drop_path_contains
+                        .as_deref()
+                        .is_none_or(|pat| req_line.contains(pat));
+                    if matches_target {
+                        st.drop_path_contains = None;
+                        st.drop_after_bytes.take()
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
@@ -320,11 +340,28 @@ async fn spawn_s3_double(s3: TestS3Double) -> String {
                             .windows(4)
                             .position(|w| w == b"\r\n\r\n")
                             .map(|p| p + 4)
-                            && resp_buf.len() >= hdr_end + limit
                         {
-                            let _ = client_stream.write_all(&resp_buf[..hdr_end + limit]).await;
-                            let _ = client_stream.flush().await;
-                            return;
+                            let headers_str = String::from_utf8_lossy(&resp_buf[..hdr_end]);
+                            let content_len = headers_str.lines().find_map(|line| {
+                                let (name, val) = line.split_once(':')?;
+                                if name.trim().eq_ignore_ascii_case("content-length") {
+                                    val.trim().parse::<usize>().ok()
+                                } else {
+                                    None
+                                }
+                            });
+                            if resp_buf.len() >= hdr_end + limit {
+                                let _ = client_stream.write_all(&resp_buf[..hdr_end + limit]).await;
+                                let _ = client_stream.flush().await;
+                                return;
+                            }
+                            if let Some(cl) = content_len
+                                && resp_buf.len() >= hdr_end + cl
+                            {
+                                let _ = client_stream.write_all(&resp_buf).await;
+                                let _ = client_stream.flush().await;
+                                return;
+                            }
                         }
                     }
                     let _ = client_stream.write_all(&resp_buf).await;
@@ -1294,4 +1331,559 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
     assert_eq!(sum_b.downloaded_tracks, 0);
     assert_eq!(sum_b.acked_blobs, 1);
     assert!(!s3.contains("lomus-test", &key));
+}
+
+struct RecordingDiscovery {
+    inner: MemoryDeviceDiscovery,
+    discover_calls: AtomicUsize,
+}
+
+impl RecordingDiscovery {
+    fn new() -> Self {
+        Self {
+            inner: MemoryDeviceDiscovery::new(),
+            discover_calls: AtomicUsize::new(0),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.discover_calls.load(Ordering::SeqCst)
+    }
+}
+
+impl DeviceDiscovery for RecordingDiscovery {
+    fn register(
+        &self,
+        announcement: &DeviceAnnouncement,
+    ) -> Result<Box<dyn DiscoveryRegistration>, CoreError> {
+        self.inner.register(announcement)
+    }
+
+    fn discover(
+        &self,
+        local_device_id: Uuid,
+        timeout: Duration,
+    ) -> Result<Vec<DiscoveredDevice>, CoreError> {
+        self.discover_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.discover(local_device_id, timeout)
+    }
+}
+
+struct SyncModeHarness {
+    s3: TestS3Double,
+    _tmp: TempDir,
+    creds: MemoryCredentialStore,
+    stores: Vec<LocalStore>,
+    libs: Vec<PathBuf>,
+    device_ids: Vec<Uuid>,
+}
+
+async fn setup_sync_mode_harness(pool: PgPool, device_specs: &[(&str, &str)]) -> SyncModeHarness {
+    let s3 = TestS3Double::new("lomus-test-ak");
+    let s3_url = spawn_s3_double(s3.clone()).await;
+    let base_url = spawn_server(pool, Some(test_r2_config(s3_url))).await;
+
+    let tmp = TempDir::new().unwrap();
+    let creds = MemoryCredentialStore::new();
+    let mut stores = Vec::with_capacity(device_specs.len());
+    let mut libs = Vec::with_capacity(device_specs.len());
+    let mut device_ids = Vec::with_capacity(device_specs.len());
+
+    for (idx, (name, platform)) in device_specs.iter().enumerate() {
+        let lib = tmp.path().join(format!("lib_{idx}"));
+        fs::create_dir_all(&lib).unwrap();
+        let store = LocalStore::open(tmp.path().join(format!("dev_{idx}.db"))).unwrap();
+        let init = init_device(
+            &store,
+            &creds,
+            InitOptions {
+                server_url: &base_url,
+                name,
+                platform,
+                bootstrap_secret: "r2-secret",
+                library_root: &lib,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(store.get_sync_mode().unwrap(), SyncMode::Auto);
+        stores.push(store);
+        libs.push(lib);
+        device_ids.push(init.device_id);
+    }
+
+    SyncModeHarness {
+        s3,
+        _tmp: tmp,
+        creds,
+        stores,
+        libs,
+        device_ids,
+    }
+}
+
+fn attach_sample_cover_art(store: &LocalStore, track_id: Uuid, title: &str) -> CoverArtData {
+    let png = minimal_png_bytes();
+    let art = CoverArtData {
+        art_hash: hex::encode(Sha256::digest(&png)),
+        mime_type: "image/png".to_string(),
+        bytes: png,
+    };
+    update_track_tags(
+        store,
+        track_id,
+        &[
+            ("title", Some(title)),
+            ("cover_art_hash", Some(&art.art_hash)),
+        ],
+        Some(&art),
+        &RealFsOps,
+    )
+    .unwrap();
+    art
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_download_finishes(
+    pool: PgPool,
+) {
+    let h = setup_sync_mode_harness(
+        pool.clone(),
+        &[
+            ("linux-pc", "linux"),
+            ("windows-laptop", "windows"),
+            ("android-phone", "android"),
+        ],
+    )
+    .await;
+    let (store_a, store_b, store_c) = (&h.stores[0], &h.stores[1], &h.stores[2]);
+    let (lib_a, lib_b, lib_c) = (&h.libs[0], &h.libs[1], &h.libs[2]);
+    let discovery = MemoryDeviceDiscovery::new();
+
+    fs::create_dir_all(lib_a.join("Favorites")).unwrap();
+    fs::copy(
+        fixture_path("sample.flac"),
+        lib_a.join("Favorites").join("LanMeet.flac"),
+    )
+    .unwrap();
+
+    let single_attempt = TransferRetryPolicy {
+        max_attempts: 1,
+        initial_backoff: Duration::from_millis(5),
+        max_backoff: Duration::from_millis(10),
+    };
+
+    let sum_a1 = sync_device_with_options(
+        store_a,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            retry_policy: single_attempt,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a1.staged_blobs, 1);
+
+    let track = store_a.list_tracks().unwrap().into_iter().next().unwrap();
+    attach_sample_cover_art(store_a, track.track_id, "LanMeet");
+
+    // Device A syncs in persisted Auto mode while Devices B and C are offline -> stages Cover Art to R2.
+    let sum_a = sync_device_with_options(
+        store_a,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            retry_policy: single_attempt,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a.sync_mode, SyncMode::Auto);
+    assert_eq!(sum_a.staged_blobs, 1);
+    assert_eq!(h.s3.total_objects(), 2);
+
+    // Let 67-byte Cover Art complete from R2, then interrupt the Track GET at 128 bytes.
+    {
+        let mut st = h.s3.inner.lock().unwrap();
+        st.drop_after_bytes = Some(128);
+        st.drop_path_contains = Some("tracks/".to_string());
+    }
+    let err_b1 = sync_device_with_options(
+        store_b,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            retry_policy: single_attempt,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err_b1.to_string().contains("error")
+            || err_b1.to_string().contains("truncated")
+            || err_b1.to_string().contains("body"),
+        "expected mid-stream R2 interruption, got: {err_b1}"
+    );
+    let part_path = lib_b
+        .join(".lomus")
+        .join("tmp")
+        .join(format!("{}.part", track.stream_hash));
+    assert!(part_path.is_file());
+    assert_eq!(fs::metadata(&part_path).unwrap().len(), 128);
+    assert_eq!(h.s3.total_objects(), 2);
+
+    let r2_gets_before_lan = h.s3.inner.lock().unwrap().get_count;
+
+    // Now Device A comes online on LAN before Device B's R2 Track download finishes.
+    let session_a = start_serve_session(
+        store_a,
+        &h.creds,
+        &discovery,
+        ServeOptions {
+            bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+            advertise_addr: None,
+            enable_mdns: true,
+            register_tailscale_fallback: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Device B syncs in Auto mode: switches to LAN P2P (Range resume from byte 128), makes ZERO R2 GETs,
+    // and sends POST /blobs/ack. Device C is still pending, so R2 retains objects until Device C also acks.
+    let sum_b2 = sync_device_with_options(
+        store_b,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(100),
+            sync_mode: None,
+            retry_policy: single_attempt,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b2.downloaded_tracks, 1);
+    assert_eq!(sum_b2.resumed_downloads, 1);
+    assert_eq!(sum_b2.acked_blobs, 1);
+    assert_eq!(h.s3.inner.lock().unwrap().get_count, r2_gets_before_lan);
+    assert_eq!(h.s3.total_objects(), 2);
+
+    session_a.shutdown().await;
+
+    // Device C meets Device B on LAN: prefers LAN P2P over R2, makes ZERO R2 GETs,
+    // and triggers immediate R2 deletion of both Track and Cover Art via POST /blobs/ack.
+    let session_b = start_serve_session(
+        store_b,
+        &h.creds,
+        &discovery,
+        ServeOptions {
+            bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+            advertise_addr: None,
+            enable_mdns: true,
+            register_tailscale_fallback: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    let sum_c = sync_device_with_options(
+        store_c,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(100),
+            sync_mode: None,
+            retry_policy: single_attempt,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_c.downloaded_cover_arts, 1);
+    assert_eq!(sum_c.downloaded_tracks, 1);
+    assert_eq!(sum_c.acked_blobs, 2);
+    assert_eq!(h.s3.inner.lock().unwrap().get_count, r2_gets_before_lan);
+    assert_eq!(h.s3.total_objects(), 0);
+    assert_eq!(h.s3.delete_count(), 2);
+
+    let track_blob_state: String =
+        sqlx::query_scalar("SELECT blob_state FROM tracks WHERE track_id = $1")
+            .bind(track.track_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(track_blob_state, "delivered");
+    assert_eq!(
+        inspect_audio_file(&lib_c.join("Favorites").join("LanMeet.flac"))
+            .unwrap()
+            .stream_hash,
+        track.stream_hash
+    );
+
+    session_b.shutdown().await;
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn local_only_mode_syncs_catalog_immediately_skips_r2_and_transfers_on_lan_meet(
+    pool: PgPool,
+) {
+    let h = setup_sync_mode_harness(
+        pool,
+        &[
+            ("linux-pc", "linux"),
+            ("android-phone", "android"),
+            ("windows-laptop", "windows"),
+        ],
+    )
+    .await;
+    let (store_a, store_b) = (&h.stores[0], &h.stores[1]);
+    let (lib_a, lib_b) = (&h.libs[0], &h.libs[1]);
+    let discovery = MemoryDeviceDiscovery::new();
+
+    store_a.set_sync_mode(SyncMode::LocalOnly).unwrap();
+    store_b.set_sync_mode(SyncMode::LocalOnly).unwrap();
+
+    fs::create_dir_all(lib_a.join("Mix")).unwrap();
+    fs::copy(
+        fixture_path("sample.mp3"),
+        lib_a.join("Mix").join("LocalBeat.mp3"),
+    )
+    .unwrap();
+
+    // Device A (persisted LocalOnly) publishes Catalog immediately while skipping R2 uploads.
+    let sum_a = sync_device_with_options(
+        store_a,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a.sync_mode, SyncMode::LocalOnly);
+    assert_eq!(sum_a.pushed_mutations, 3);
+    assert_eq!(sum_a.staged_blobs, 0);
+    assert_eq!(h.s3.put_count(), 0);
+    assert_eq!(h.s3.total_objects(), 0);
+
+    // Device B (persisted LocalOnly) pulls Catalog metadata immediately while Device A is offline.
+    let sum_b1 = sync_device_with_options(
+        store_b,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b1.sync_mode, SyncMode::LocalOnly);
+    assert_eq!(sum_b1.pulled_deltas, 3);
+    assert_eq!(sum_b1.downloaded_tracks, 0);
+    assert_eq!(store_b.list_tracks().unwrap().len(), 1);
+    assert!(!lib_b.join("Mix").join("LocalBeat.mp3").exists());
+
+    // Even if Device A temporarily overrides `--mode cloud-only` and stages to R2,
+    // Device B in LocalOnly MUST still skip R2 downloads until Devices meet on LAN.
+    sync_device_with_options(
+        store_a,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: Some(SyncMode::CloudOnly),
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(h.s3.total_objects(), 1);
+
+    let sum_b2 = sync_device_with_options(
+        store_b,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b2.downloaded_tracks, 0);
+    assert_eq!(h.s3.inner.lock().unwrap().get_count, 0);
+
+    // Once Device A serves on LAN, Device B downloads via LAN P2P (zero R2 GETs!).
+    let session_a = start_serve_session(
+        store_a,
+        &h.creds,
+        &discovery,
+        ServeOptions {
+            bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+            advertise_addr: None,
+            enable_mdns: true,
+            register_tailscale_fallback: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    let sum_b3 = sync_device_with_options(
+        store_b,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(100),
+            sync_mode: None,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b3.downloaded_tracks, 1);
+    assert_eq!(h.s3.inner.lock().unwrap().get_count, 0);
+    assert!(lib_b.join("Mix").join("LocalBeat.mp3").is_file());
+
+    session_a.shutdown().await;
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn cloud_only_mode_bypasses_lan_p2p_discovery_and_transfers_exclusively_via_r2(pool: PgPool) {
+    let h = setup_sync_mode_harness(
+        pool.clone(),
+        &[("linux-pc", "linux"), ("android-phone", "android")],
+    )
+    .await;
+    let (store_a, store_b) = (&h.stores[0], &h.stores[1]);
+    let (lib_a, lib_b) = (&h.libs[0], &h.libs[1]);
+    let discovery = RecordingDiscovery::new();
+
+    store_a.set_sync_mode(SyncMode::CloudOnly).unwrap();
+    store_b.set_sync_mode(SyncMode::CloudOnly).unwrap();
+
+    fs::create_dir_all(lib_a.join("Cloud")).unwrap();
+    fs::copy(
+        fixture_path("sample.flac"),
+        lib_a.join("Cloud").join("SkyOnly.flac"),
+    )
+    .unwrap();
+    let sum_a1 = sync_device_with_options(
+        store_a,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a1.staged_blobs, 1);
+
+    let track = store_a.list_tracks().unwrap().into_iter().next().unwrap();
+    let art = attach_sample_cover_art(store_a, track.track_id, "SkyOnly");
+
+    let sum_a = sync_device_with_options(
+        store_a,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(10),
+            sync_mode: None,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_a.sync_mode, SyncMode::CloudOnly);
+    assert_eq!(sum_a.staged_blobs, 1);
+    assert_eq!(h.s3.total_objects(), 2);
+
+    // Start Device A's LAN P2P server AND corrupt its server-stored TLS fingerprint so any accidental
+    // P2P attempt would fail TLS pinning — proving CloudOnly bypasses both mDNS discovery and p2p_addr.
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let p2p_addr = probe.local_addr().unwrap();
+    drop(probe);
+    let session_a = start_serve_session(
+        store_a,
+        &h.creds,
+        &discovery,
+        ServeOptions {
+            bind_addr: p2p_addr,
+            advertise_addr: Some(p2p_addr),
+            enable_mdns: true,
+            register_tailscale_fallback: false,
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE devices SET tls_fingerprint = $2 WHERE device_id = $1")
+        .bind(h.device_ids[0])
+        .bind("f".repeat(64))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let sum_b = sync_device_with_options(
+        store_b,
+        &h.creds,
+        SyncOptions {
+            fs_ops: &RealFsOps,
+            discovery: &discovery,
+            discovery_timeout: Duration::from_millis(50),
+            sync_mode: None,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b.sync_mode, SyncMode::CloudOnly);
+    assert_eq!(discovery.calls(), 0);
+    assert_eq!(sum_b.downloaded_cover_arts, 1);
+    assert_eq!(sum_b.downloaded_tracks, 1);
+    assert_eq!(sum_b.acked_blobs, 2);
+    assert_eq!(h.s3.inner.lock().unwrap().get_count, 2);
+    assert_eq!(h.s3.total_objects(), 0);
+    assert_eq!(h.s3.delete_count(), 2);
+
+    let dest = lib_b.join("Cloud").join("SkyOnly.flac");
+    assert!(dest.is_file());
+    let inspected = inspect_audio_file(&dest).unwrap();
+    assert_eq!(inspected.stream_hash, track.stream_hash);
+    assert_eq!(
+        inspected
+            .tags
+            .cover_art
+            .as_ref()
+            .map(|c| c.art_hash.as_str()),
+        Some(art.art_hash.as_str())
+    );
+
+    session_a.shutdown().await;
 }
