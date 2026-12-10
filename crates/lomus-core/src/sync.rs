@@ -5,9 +5,9 @@ use crate::audio::{
 use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
 use crate::domain::{
-    CatalogEntityType, ConflictResolution, CoverArtBlob, MutationOp, PendingFsOp,
+    CatalogEntityType, ConflictResolution, CoverArtBlob, DivergenceWinner, MutationOp, PendingFsOp,
     PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary, SyncConflict, SyncMode, Track,
-    TrackTag, validate_track_tag_field,
+    TrackTag, truncate_utc_micros, validate_track_tag_field,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{
@@ -24,8 +24,8 @@ use crate::sanitize::{
 };
 use crate::scanner::{
     DivergenceCandidate, build_initial_divergence_conflict, coalesce_track_tag_outbox,
-    enqueue_outbox, normalize_divergence_value, resolve_initial_divergence_side,
-    scan_library_internal, truncate_utc_micros, update_local_files_for_dir_rename,
+    enqueue_outbox, normalize_divergence_value, resolve_initial_divergence_winner,
+    scan_library_internal, update_local_files_for_dir_rename,
 };
 use crate::store::{
     LocalStore, enqueue_pending_fs_op_tx, upsert_local_cover_art, upsert_local_sync_conflict,
@@ -249,7 +249,6 @@ pub fn update_track_tags(
                 .optional()?
                 .unwrap_or(0);
 
-            let entity_id = format!("{track_id}:{field_name}");
             let tag = TrackTag {
                 track_id,
                 field_name: field_name.to_string(),
@@ -258,7 +257,6 @@ pub fn update_track_tags(
                 edited_by: device_id,
                 version: existing_version,
             };
-            let _ = &entity_id;
 
             coalesce_track_tag_outbox(conn, &tag, existing_version, now)?;
 
@@ -491,9 +489,21 @@ pub async fn sync_device_with_options(
     // 0. Drain deferred sharing-violation operations before scanning new diffs.
     let drained_fs_ops = drain_pending_fs_ops(&mut ctx)?;
 
+    // Adopt any external edits to already-indexed disk files BEFORE pulling Catalog deltas so
+    // disjoint remote fields cannot look like local tag deletions during scan comparison.
+    let mut pre_pull_tracks_needing_tags = Vec::new();
+    let mut pre_scan_summary = None;
+    if !tracks_with_unscanned_disk_edits(store, &library_root)?.is_empty() {
+        let (pre_scan, pre_tracks, _) = scan_library_internal(store, &library_root, opts.fs_ops)?;
+        ctx.deferred_count += pre_scan.deferred_fs_ops;
+        ctx.warnings.extend(pre_scan.warnings.clone());
+        pre_pull_tracks_needing_tags = pre_tracks;
+        pre_scan_summary = Some(pre_scan);
+    }
+
     let client = reqwest::Client::new();
 
-    // 1. Pull Catalog deltas before scanning so local files match existing Catalog identities,
+    // 1. Pull Catalog deltas before scanning newly added files so they match Catalog identities,
     //    deferring disk writes for entities with pending local outbox edits until after push.
     let initial_deltas = pull_deltas(store, &client, &server_url, &token).await?;
     let mut pulled_deltas = initial_deltas.len();
@@ -506,8 +516,15 @@ pub async fn sync_device_with_options(
     )?;
 
     // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
-    let (scan, tracks_needing_catalog_tags, _) =
+    let (mut scan, mut tracks_needing_catalog_tags, _) =
         scan_library_internal(store, &library_root, opts.fs_ops)?;
+    if let Some(pre) = pre_scan_summary {
+        scan.hashed_files += pre.hashed_files;
+        scan.enqueued_mutations += pre.enqueued_mutations;
+        scan.adopted_tag_edits += pre.adopted_tag_edits;
+        scan.sanitized_renames += pre.sanitized_renames;
+    }
+    tracks_needing_catalog_tags.extend(pre_pull_tracks_needing_tags);
     ctx.deferred_count += scan.deferred_fs_ops;
     ctx.warnings.extend(scan.warnings.clone());
 
@@ -645,6 +662,7 @@ pub async fn sync_device_with_options(
     )
     .await?;
 
+    let _ = store.prune_resolved_conflicts(Utc::now())?;
     let _ = store.gc_local_cover_art(&library_root)?;
 
     let last_pulled_seq = store.get_last_pulled_seq()?;
@@ -712,6 +730,7 @@ pub async fn resolve_conflict(
         warnings: Vec::new(),
     };
     materialize_pulled_deltas(&mut ctx, &deltas)?;
+    let _ = store.prune_resolved_conflicts(Utc::now())?;
     let _ = store.gc_local_cover_art(&library_root)?;
     Ok(body)
 }
@@ -1011,6 +1030,32 @@ fn load_track_from_conn(conn: &Connection, track_id: Uuid) -> Result<Option<Trac
     .map_err(CoreError::from)
 }
 
+fn tracks_with_unscanned_disk_edits(
+    store: &LocalStore,
+    library_root: &Path,
+) -> Result<HashSet<Uuid>, CoreError> {
+    let mut modified = HashSet::new();
+    for lf in store.list_local_files()? {
+        let Some(track_id) = lf.track_id else {
+            continue;
+        };
+        let path = library_root.join(&lf.relative_path);
+        if let Ok(meta) = fs::metadata(&path) {
+            let file_size = meta.len() as i64;
+            let mtime_ns = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos() as i64)
+                .unwrap_or(0);
+            if file_size != lf.file_size || mtime_ns != lf.mtime_ns {
+                modified.insert(track_id);
+            }
+        }
+    }
+    Ok(modified)
+}
+
 fn pending_outbox_entity_sets(
     store: &LocalStore,
 ) -> Result<(HashSet<Uuid>, HashSet<Uuid>), CoreError> {
@@ -1199,23 +1244,22 @@ fn reconcile_outbox_with_catalog(ctx: &mut SyncDiskContext<'_>) -> Result<Vec<Uu
                         device_id: cat_edited_by,
                     };
 
-                    let winner_is_local = resolve_initial_divergence_side(&cat_cand, &local_cand);
-                    let conflict = if winner_is_local {
-                        build_initial_divergence_conflict(
+                    let winner = resolve_initial_divergence_winner(&cat_cand, &local_cand);
+                    let conflict = match winner {
+                        DivergenceWinner::Incoming => build_initial_divergence_conflict(
                             new_tid,
                             &tag.field_name,
                             &local_cand,
                             &cat_cand,
                             now,
-                        )
-                    } else {
-                        build_initial_divergence_conflict(
+                        ),
+                        DivergenceWinner::Existing => build_initial_divergence_conflict(
                             new_tid,
                             &tag.field_name,
                             &cat_cand,
                             &local_cand,
                             now,
-                        )
+                        ),
                     };
                     upsert_local_sync_conflict(conn, &conflict)?;
                     enqueue_outbox(
@@ -1228,7 +1272,7 @@ fn reconcile_outbox_with_catalog(ctx: &mut SyncDiskContext<'_>) -> Result<Vec<Uu
                         now,
                     )?;
 
-                    if winner_is_local {
+                    if winner == DivergenceWinner::Incoming {
                         let base_version = cat_tag.map(|ct| ct.version).unwrap_or(0);
                         tag.track_id = new_tid;
                         tag.version = base_version;

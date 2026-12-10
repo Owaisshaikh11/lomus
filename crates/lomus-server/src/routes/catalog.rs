@@ -7,10 +7,11 @@ use chrono::{DateTime, Duration, Utc};
 use lomus_core::{
     AppliedMutation, BlobKind, CONFLICT_PRUNE_DAYS, CatalogDeltaEntry, CatalogDeltasResponse,
     CatalogEntityType, CatalogMutationsRequest, CatalogMutationsResponse, ConflictKind,
-    CoverArtBlob, DEFAULT_MAX_CLOCK_SKEW_SECS, MutationOp, Playlist, PlaylistMembership,
-    SyncConflict, Track, TrackTag, validate_track_tag_field,
+    ConflictResolution, CoverArtBlob, DEFAULT_MAX_CLOCK_SKEW_SECS, MutationOp, Playlist,
+    PlaylistMembership, SyncConflict, Track, TrackTag, truncate_utc_micros,
+    validate_track_tag_field,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 use std::cmp::Ordering;
 use uuid::Uuid;
@@ -27,13 +28,35 @@ enum LwwOutcome<T> {
     },
 }
 
+impl<T: Serialize> LwwOutcome<T> {
+    fn into_json(self) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
+        match self {
+            Self::Applied {
+                payload,
+                new_version,
+                conflict,
+            } => Ok(LwwOutcome::Applied {
+                payload: serde_json::to_value(&payload)?,
+                new_version,
+                conflict,
+            }),
+            Self::KeptExisting {
+                existing_version,
+                conflict,
+            } => Ok(LwwOutcome::KeptExisting {
+                existing_version,
+                conflict,
+            }),
+        }
+    }
+}
+
 fn clamp_edited_at(incoming: DateTime<Utc>, server_now: DateTime<Utc>) -> DateTime<Utc> {
     let min_ts = server_now - Duration::days(CONFLICT_PRUNE_DAYS);
     let max_ts = server_now + Duration::seconds(DEFAULT_MAX_CLOCK_SKEW_SECS);
-    let clamped = incoming.clamp(min_ts, max_ts);
     // Postgres TIMESTAMPTZ has microsecond precision; truncate before comparing so
     // equal-timestamp tie-breaking is never skewed by sub-microsecond nanoseconds.
-    DateTime::from_timestamp_micros(clamped.timestamp_micros()).unwrap_or(clamped)
+    truncate_utc_micros(incoming.clamp(min_ts, max_ts))
 }
 
 fn lww_incoming_wins(
@@ -49,39 +72,98 @@ fn lww_incoming_wins(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn make_lww_conflict(
+struct LwwConflictSide {
+    value: Option<String>,
+    edited_at: DateTime<Utc>,
+    device_id: Uuid,
+}
+
+struct LwwConflictTarget<'a> {
     entity_type: CatalogEntityType,
     entity_id: String,
     track_id: Option<Uuid>,
     playlist_id: Option<Uuid>,
-    field_name: &str,
-    winning_value: Option<String>,
-    winning_edited_at: DateTime<Utc>,
-    winning_device_id: Uuid,
-    losing_value: Option<String>,
-    losing_edited_at: DateTime<Utc>,
-    losing_device_id: Uuid,
+    field_name: &'a str,
+}
+
+fn make_lww_conflict(
+    target: LwwConflictTarget<'_>,
+    winner: LwwConflictSide,
+    loser: LwwConflictSide,
     created_at: DateTime<Utc>,
 ) -> SyncConflict {
     SyncConflict {
         conflict_id: Uuid::new_v4(),
         conflict_kind: ConflictKind::LwwCollision,
-        entity_type,
-        entity_id,
-        track_id,
-        playlist_id,
-        field_name: field_name.to_string(),
-        winning_value,
-        winning_edited_at: Some(winning_edited_at),
-        winning_device_id: Some(winning_device_id),
-        losing_value,
-        losing_edited_at: Some(losing_edited_at),
-        losing_device_id: Some(losing_device_id),
+        entity_type: target.entity_type,
+        entity_id: target.entity_id,
+        track_id: target.track_id,
+        playlist_id: target.playlist_id,
+        field_name: target.field_name.to_string(),
+        winning_value: winner.value,
+        winning_edited_at: Some(winner.edited_at),
+        winning_device_id: Some(winner.device_id),
+        losing_value: loser.value,
+        losing_edited_at: Some(loser.edited_at),
+        losing_device_id: Some(loser.device_id),
         created_at,
         resolved_at: None,
         resolution: None,
         resolved_by: None,
+    }
+}
+
+pub(crate) struct SyncConflictRow {
+    pub conflict_id: Uuid,
+    pub conflict_kind: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub track_id: Option<Uuid>,
+    pub playlist_id: Option<Uuid>,
+    pub field_name: String,
+    pub winning_value: Option<String>,
+    pub winning_edited_at: Option<DateTime<Utc>>,
+    pub winning_device_id: Option<Uuid>,
+    pub losing_value: Option<String>,
+    pub losing_edited_at: Option<DateTime<Utc>>,
+    pub losing_device_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolution: Option<String>,
+    pub resolved_by: Option<Uuid>,
+}
+
+impl SyncConflictRow {
+    pub(crate) fn into_sync_conflict(self) -> Result<SyncConflict, ServerError> {
+        let conflict_kind = ConflictKind::parse(&self.conflict_kind).ok_or_else(|| {
+            ServerError::bad_request("invalid_conflict", "unknown conflict_kind in catalog")
+        })?;
+        let entity_type = CatalogEntityType::parse(&self.entity_type).ok_or_else(|| {
+            ServerError::bad_request("invalid_conflict", "unknown entity_type in catalog")
+        })?;
+        let resolution = self
+            .resolution
+            .as_deref()
+            .and_then(ConflictResolution::parse);
+        Ok(SyncConflict {
+            conflict_id: self.conflict_id,
+            conflict_kind,
+            entity_type,
+            entity_id: self.entity_id,
+            track_id: self.track_id,
+            playlist_id: self.playlist_id,
+            field_name: self.field_name,
+            winning_value: self.winning_value,
+            winning_edited_at: self.winning_edited_at,
+            winning_device_id: self.winning_device_id,
+            losing_value: self.losing_value,
+            losing_edited_at: self.losing_edited_at,
+            losing_device_id: self.losing_device_id,
+            created_at: self.created_at,
+            resolved_at: self.resolved_at,
+            resolution,
+            resolved_by: self.resolved_by,
+        })
     }
 }
 
@@ -111,8 +193,9 @@ pub(crate) async fn append_changelog(
 pub(crate) async fn insert_or_update_sync_conflict(
     tx: &mut Transaction<'_, Postgres>,
     conflict: &SyncConflict,
-) -> Result<(), ServerError> {
-    sqlx::query!(
+) -> Result<SyncConflict, ServerError> {
+    let row = sqlx::query_as!(
+        SyncConflictRow,
         "INSERT INTO sync_conflicts (
             conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
             field_name, winning_value, winning_edited_at, winning_device_id,
@@ -122,7 +205,11 @@ pub(crate) async fn insert_or_update_sync_conflict(
          ON CONFLICT (conflict_id) DO UPDATE SET
             resolved_at = COALESCE(EXCLUDED.resolved_at, sync_conflicts.resolved_at),
             resolution = COALESCE(EXCLUDED.resolution, sync_conflicts.resolution),
-            resolved_by = COALESCE(EXCLUDED.resolved_by, sync_conflicts.resolved_by)",
+            resolved_by = COALESCE(EXCLUDED.resolved_by, sync_conflicts.resolved_by)
+         RETURNING conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+                   field_name, winning_value, winning_edited_at, winning_device_id,
+                   losing_value, losing_edited_at, losing_device_id,
+                   created_at, resolved_at, resolution, resolved_by",
         conflict.conflict_id,
         conflict.conflict_kind.as_str(),
         conflict.entity_type.as_str(),
@@ -141,9 +228,27 @@ pub(crate) async fn insert_or_update_sync_conflict(
         conflict.resolution.map(|r| r.as_str().to_string()),
         conflict.resolved_by,
     )
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
-    Ok(())
+    row.into_sync_conflict()
+}
+
+async fn persist_conflict_and_changelog(
+    tx: &mut Transaction<'_, Postgres>,
+    conflict: &SyncConflict,
+    origin_device_id: Uuid,
+) -> Result<i64, ServerError> {
+    let persisted = insert_or_update_sync_conflict(tx, conflict).await?;
+    let conflict_payload = serde_json::to_value(&persisted)?;
+    append_changelog(
+        tx,
+        CatalogEntityType::SyncConflict,
+        &persisted.conflict_id.to_string(),
+        MutationOp::Upsert,
+        &conflict_payload,
+        origin_device_id,
+    )
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -204,7 +309,7 @@ pub async fn post_mutations(
                         "playlist entity_id does not match payload.playlist_id",
                     ));
                 }
-                match apply_playlist_upsert(
+                apply_playlist_upsert(
                     &mut tx,
                     device.device_id,
                     item.base_version,
@@ -212,24 +317,7 @@ pub async fn post_mutations(
                     &mut playlist,
                 )
                 .await?
-                {
-                    LwwOutcome::Applied {
-                        payload,
-                        new_version,
-                        conflict,
-                    } => LwwOutcome::Applied {
-                        payload: serde_json::to_value(&payload)?,
-                        new_version,
-                        conflict,
-                    },
-                    LwwOutcome::KeptExisting {
-                        existing_version,
-                        conflict,
-                    } => LwwOutcome::KeptExisting {
-                        existing_version,
-                        conflict,
-                    },
-                }
+                .into_json()?
             }
             CatalogEntityType::Track => {
                 let mut track: Track = serde_json::from_value(item.payload.clone())?;
@@ -239,7 +327,7 @@ pub async fn post_mutations(
                         "track entity_id does not match payload.track_id",
                     ));
                 }
-                match apply_track_upsert(
+                apply_track_upsert(
                     &mut tx,
                     device.device_id,
                     item.base_version,
@@ -247,24 +335,7 @@ pub async fn post_mutations(
                     &mut track,
                 )
                 .await?
-                {
-                    LwwOutcome::Applied {
-                        payload,
-                        new_version,
-                        conflict,
-                    } => LwwOutcome::Applied {
-                        payload: serde_json::to_value(&payload)?,
-                        new_version,
-                        conflict,
-                    },
-                    LwwOutcome::KeptExisting {
-                        existing_version,
-                        conflict,
-                    } => LwwOutcome::KeptExisting {
-                        existing_version,
-                        conflict,
-                    },
-                }
+                .into_json()?
             }
             CatalogEntityType::PlaylistMembership => {
                 let mut membership: PlaylistMembership =
@@ -296,7 +367,7 @@ pub async fn post_mutations(
                 {
                     return Err(ServerError::bad_request("invalid_tag_field", msg));
                 }
-                match apply_track_tag_upsert(
+                apply_track_tag_upsert(
                     &mut tx,
                     device.device_id,
                     item.base_version,
@@ -304,24 +375,7 @@ pub async fn post_mutations(
                     &mut tag,
                 )
                 .await?
-                {
-                    LwwOutcome::Applied {
-                        payload,
-                        new_version,
-                        conflict,
-                    } => LwwOutcome::Applied {
-                        payload: serde_json::to_value(&payload)?,
-                        new_version,
-                        conflict,
-                    },
-                    LwwOutcome::KeptExisting {
-                        existing_version,
-                        conflict,
-                    } => LwwOutcome::KeptExisting {
-                        existing_version,
-                        conflict,
-                    },
-                }
+                .into_json()?
             }
             CatalogEntityType::CoverArt => {
                 let art: CoverArtBlob = serde_json::from_value(item.payload.clone())?;
@@ -352,9 +406,9 @@ pub async fn post_mutations(
                         "sync_conflict entity_id does not match payload.conflict_id",
                     ));
                 }
-                insert_or_update_sync_conflict(&mut tx, &conflict).await?;
+                let persisted = insert_or_update_sync_conflict(&mut tx, &conflict).await?;
                 LwwOutcome::Applied {
-                    payload: serde_json::to_value(&conflict)?,
+                    payload: serde_json::to_value(&persisted)?,
                     new_version: 1,
                     conflict: None,
                 }
@@ -377,17 +431,7 @@ pub async fn post_mutations(
                 )
                 .await?;
                 if let Some(conflict) = conflict {
-                    insert_or_update_sync_conflict(&mut tx, &conflict).await?;
-                    let conflict_payload = serde_json::to_value(&conflict)?;
-                    append_changelog(
-                        &mut tx,
-                        CatalogEntityType::SyncConflict,
-                        &conflict.conflict_id.to_string(),
-                        MutationOp::Upsert,
-                        &conflict_payload,
-                        device.device_id,
-                    )
-                    .await?;
+                    persist_conflict_and_changelog(&mut tx, &conflict, device.device_id).await?;
                 }
                 (seq, new_version)
             }
@@ -396,17 +440,7 @@ pub async fn post_mutations(
                 conflict,
             } => {
                 let seq = if let Some(conflict) = conflict {
-                    insert_or_update_sync_conflict(&mut tx, &conflict).await?;
-                    let conflict_payload = serde_json::to_value(&conflict)?;
-                    append_changelog(
-                        &mut tx,
-                        CatalogEntityType::SyncConflict,
-                        &conflict.conflict_id.to_string(),
-                        MutationOp::Upsert,
-                        &conflict_payload,
-                        device.device_id,
-                    )
-                    .await?
+                    persist_conflict_and_changelog(&mut tx, &conflict, device.device_id).await?
                 } else {
                     sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
                         .fetch_one(&mut *tx)
@@ -665,17 +699,23 @@ async fn apply_playlist_upsert(
         })?;
 
         let conflict = make_lww_conflict(
-            CatalogEntityType::Playlist,
-            playlist.playlist_id.to_string(),
-            None,
-            Some(playlist.playlist_id),
-            "name",
-            Some(row.name.clone()),
-            row.name_edited_at,
-            row.name_edited_by,
-            Some(existing.name),
-            existing.name_edited_at,
-            existing.name_edited_by,
+            LwwConflictTarget {
+                entity_type: CatalogEntityType::Playlist,
+                entity_id: playlist.playlist_id.to_string(),
+                track_id: None,
+                playlist_id: Some(playlist.playlist_id),
+                field_name: "name",
+            },
+            LwwConflictSide {
+                value: Some(row.name.clone()),
+                edited_at: row.name_edited_at,
+                device_id: row.name_edited_by,
+            },
+            LwwConflictSide {
+                value: Some(existing.name),
+                edited_at: existing.name_edited_at,
+                device_id: existing.name_edited_by,
+            },
             server_now,
         );
 
@@ -694,17 +734,23 @@ async fn apply_playlist_upsert(
         })
     } else {
         let conflict = make_lww_conflict(
-            CatalogEntityType::Playlist,
-            playlist.playlist_id.to_string(),
-            None,
-            Some(playlist.playlist_id),
-            "name",
-            Some(existing.name),
-            existing.name_edited_at,
-            existing.name_edited_by,
-            Some(playlist.name.clone()),
-            clamped_ts,
-            device_id,
+            LwwConflictTarget {
+                entity_type: CatalogEntityType::Playlist,
+                entity_id: playlist.playlist_id.to_string(),
+                track_id: None,
+                playlist_id: Some(playlist.playlist_id),
+                field_name: "name",
+            },
+            LwwConflictSide {
+                value: Some(existing.name),
+                edited_at: existing.name_edited_at,
+                device_id: existing.name_edited_by,
+            },
+            LwwConflictSide {
+                value: Some(playlist.name.clone()),
+                edited_at: clamped_ts,
+                device_id,
+            },
             server_now,
         );
 
@@ -951,17 +997,23 @@ async fn apply_track_upsert(
         .await?;
 
         let conflict = make_lww_conflict(
-            CatalogEntityType::Track,
-            out.track_id.to_string(),
-            Some(out.track_id),
-            None,
-            "canonical_filename",
-            Some(out.canonical_filename.clone()),
-            out.filename_edited_at,
-            out.filename_edited_by,
-            Some(existing.canonical_filename),
-            existing.filename_edited_at,
-            existing.filename_edited_by,
+            LwwConflictTarget {
+                entity_type: CatalogEntityType::Track,
+                entity_id: out.track_id.to_string(),
+                track_id: Some(out.track_id),
+                playlist_id: None,
+                field_name: "canonical_filename",
+            },
+            LwwConflictSide {
+                value: Some(out.canonical_filename.clone()),
+                edited_at: out.filename_edited_at,
+                device_id: out.filename_edited_by,
+            },
+            LwwConflictSide {
+                value: Some(existing.canonical_filename),
+                edited_at: existing.filename_edited_at,
+                device_id: existing.filename_edited_by,
+            },
             server_now,
         );
         let new_version = out.version;
@@ -979,17 +1031,23 @@ async fn apply_track_upsert(
         )
         .await?;
         let conflict = make_lww_conflict(
-            CatalogEntityType::Track,
-            existing.track_id.to_string(),
-            Some(existing.track_id),
-            None,
-            "canonical_filename",
-            Some(existing.canonical_filename),
-            existing.filename_edited_at,
-            existing.filename_edited_by,
-            Some(track.canonical_filename.clone()),
-            clamped_ts,
-            device_id,
+            LwwConflictTarget {
+                entity_type: CatalogEntityType::Track,
+                entity_id: existing.track_id.to_string(),
+                track_id: Some(existing.track_id),
+                playlist_id: None,
+                field_name: "canonical_filename",
+            },
+            LwwConflictSide {
+                value: Some(existing.canonical_filename),
+                edited_at: existing.filename_edited_at,
+                device_id: existing.filename_edited_by,
+            },
+            LwwConflictSide {
+                value: Some(track.canonical_filename.clone()),
+                edited_at: clamped_ts,
+                device_id,
+            },
             server_now,
         );
         Ok(LwwOutcome::KeptExisting {
@@ -1227,17 +1285,23 @@ async fn apply_track_tag_upsert(
             version: row.version,
         };
         let conflict = make_lww_conflict(
-            CatalogEntityType::TrackTag,
-            entity_id,
-            Some(out.track_id),
-            None,
-            &out.field_name,
-            out.field_value.clone(),
-            out.edited_at,
-            out.edited_by,
-            existing.field_value,
-            existing.edited_at,
-            existing.edited_by,
+            LwwConflictTarget {
+                entity_type: CatalogEntityType::TrackTag,
+                entity_id,
+                track_id: Some(out.track_id),
+                playlist_id: None,
+                field_name: &out.field_name,
+            },
+            LwwConflictSide {
+                value: out.field_value.clone(),
+                edited_at: out.edited_at,
+                device_id: out.edited_by,
+            },
+            LwwConflictSide {
+                value: existing.field_value,
+                edited_at: existing.edited_at,
+                device_id: existing.edited_by,
+            },
             server_now,
         );
         let new_version = out.version;
@@ -1248,17 +1312,23 @@ async fn apply_track_tag_upsert(
         })
     } else {
         let conflict = make_lww_conflict(
-            CatalogEntityType::TrackTag,
-            entity_id,
-            Some(existing.track_id),
-            None,
-            &existing.field_name,
-            existing.field_value,
-            existing.edited_at,
-            existing.edited_by,
-            tag.field_value.clone(),
-            clamped_ts,
-            device_id,
+            LwwConflictTarget {
+                entity_type: CatalogEntityType::TrackTag,
+                entity_id,
+                track_id: Some(existing.track_id),
+                playlist_id: None,
+                field_name: &existing.field_name,
+            },
+            LwwConflictSide {
+                value: existing.field_value,
+                edited_at: existing.edited_at,
+                device_id: existing.edited_by,
+            },
+            LwwConflictSide {
+                value: tag.field_value.clone(),
+                edited_at: clamped_ts,
+                device_id,
+            },
             server_now,
         );
         Ok(LwwOutcome::KeptExisting {

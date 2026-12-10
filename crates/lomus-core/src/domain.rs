@@ -451,3 +451,15 @@ pub fn validate_track_tag_field(field_name: &str, field_value: Option<&str>) -> 
     }
     Ok(())
 }
+
+/// Truncates a UTC timestamp to Postgres `TIMESTAMPTZ` microsecond precision.
+pub fn truncate_utc_micros(dt: DateTime<Utc>) -> DateTime<Utc> {
+    DateTime::from_timestamp_micros(dt.timestamp_micros()).unwrap_or(dt)
+}
+
+/// Explicit winner selection for deterministic `initial_divergence` resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DivergenceWinner {
+    Existing,
+    Incoming,
+}

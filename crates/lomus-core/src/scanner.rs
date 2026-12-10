@@ -2,8 +2,9 @@ use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, is_supported_audio_file,
 };
 use crate::domain::{
-    CatalogEntityType, ConflictKind, CoverArtBlob, MutationOp, PendingFsOpKind, PendingFsOpPayload,
-    Playlist, PlaylistMembership, ScanSummary, SyncConflict, Track, TrackTag,
+    CatalogEntityType, ConflictKind, CoverArtBlob, DivergenceWinner, MutationOp, PendingFsOpKind,
+    PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary, SyncConflict, Track, TrackTag,
+    truncate_utc_micros,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps, can_rename_target, rename_path_with_retry};
@@ -341,7 +342,7 @@ pub(crate) fn scan_library_internal(
                     known: &mut known,
                     summary: &mut summary,
                 };
-                let diverged = reconcile_incoming_copy_divergence(
+                let diverged = reconcile_overlapping_track_divergence(
                     &mut ctx,
                     track_id,
                     &info.tags,
@@ -622,10 +623,6 @@ fn rename_file_or_defer(
     }
 }
 
-pub(crate) fn truncate_utc_micros(dt: DateTime<Utc>) -> DateTime<Utc> {
-    DateTime::from_timestamp_micros(dt.timestamp_micros()).unwrap_or(dt)
-}
-
 pub(crate) fn mtime_ns_to_utc(mtime_ns: i64, fallback: DateTime<Utc>) -> DateTime<Utc> {
     if mtime_ns > 0
         && let Some(dt) = DateTime::from_timestamp_micros(mtime_ns.div_euclid(1_000))
@@ -648,27 +645,47 @@ pub(crate) fn normalize_divergence_value(raw: Option<&str>) -> Option<&str> {
 
 /// Picks the deterministic `initial_divergence` winner:
 /// non-empty value preferred, then newest timestamp (`mtime_ns`), then device/value tie-break.
-pub(crate) fn resolve_initial_divergence_side(
+pub(crate) fn resolve_initial_divergence_winner(
     existing: &DivergenceCandidate<'_>,
     incoming: &DivergenceCandidate<'_>,
-) -> bool {
+) -> DivergenceWinner {
     let ex_val = normalize_divergence_value(existing.value);
     let in_val = normalize_divergence_value(incoming.value);
     if in_val.is_some() != ex_val.is_some() {
-        return in_val.is_some();
+        return if in_val.is_some() {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
     }
     if incoming.timestamp_ns != existing.timestamp_ns {
-        return incoming.timestamp_ns > existing.timestamp_ns;
+        return if incoming.timestamp_ns > existing.timestamp_ns {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
     }
     if incoming.edited_at != existing.edited_at {
-        return incoming.edited_at > existing.edited_at;
+        return if incoming.edited_at > existing.edited_at {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
     }
     let in_dev = incoming.device_id.to_string();
     let ex_dev = existing.device_id.to_string();
     if in_dev != ex_dev {
-        return in_dev > ex_dev;
+        return if in_dev > ex_dev {
+            DivergenceWinner::Incoming
+        } else {
+            DivergenceWinner::Existing
+        };
     }
-    in_val.unwrap_or("") > ex_val.unwrap_or("")
+    if in_val.unwrap_or("") > ex_val.unwrap_or("") {
+        DivergenceWinner::Incoming
+    } else {
+        DivergenceWinner::Existing
+    }
 }
 
 pub(crate) fn build_initial_divergence_conflict(
@@ -807,13 +824,13 @@ fn enqueue_tag_diffs(
     Ok(enqueued)
 }
 
-fn reconcile_incoming_copy_divergence(
+fn reconcile_overlapping_track_divergence(
     ctx: &mut TagDiffContext<'_>,
     track_id: Uuid,
     tags: &EmbeddedTags,
     entry_mtime_ns: i64,
 ) -> Result<bool, CoreError> {
-    // Ensure Cover Art from any copy (even losing) is cached & staged so Revert remains possible.
+    // Ensure Cover Art from every Playlist entry (even losing) is cached & staged so Revert stays possible.
     cache_and_enqueue_cover_art(ctx, tags)?;
 
     let fallback_ts = ctx
@@ -860,23 +877,22 @@ fn reconcile_incoming_copy_divergence(
             device_id: ctx.device_id,
         };
 
-        let winner_is_incoming = resolve_initial_divergence_side(&existing_cand, &incoming_cand);
-        let conflict = if winner_is_incoming {
-            build_initial_divergence_conflict(
+        let winner = resolve_initial_divergence_winner(&existing_cand, &incoming_cand);
+        let conflict = match winner {
+            DivergenceWinner::Incoming => build_initial_divergence_conflict(
                 track_id,
                 field_name,
                 &incoming_cand,
                 &existing_cand,
                 ctx.now,
-            )
-        } else {
-            build_initial_divergence_conflict(
+            ),
+            DivergenceWinner::Existing => build_initial_divergence_conflict(
                 track_id,
                 field_name,
                 &existing_cand,
                 &incoming_cand,
                 ctx.now,
-            )
+            ),
         };
         upsert_local_sync_conflict(ctx.conn, &conflict)?;
         enqueue_outbox(
@@ -890,7 +906,7 @@ fn reconcile_incoming_copy_divergence(
         )?;
         ctx.summary.enqueued_mutations += 1;
 
-        if winner_is_incoming {
+        if winner == DivergenceWinner::Incoming {
             let tag = TrackTag {
                 track_id,
                 field_name: field_name.to_string(),

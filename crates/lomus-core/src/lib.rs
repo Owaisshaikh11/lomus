@@ -23,7 +23,7 @@ pub use domain::{
     ConflictKind, ConflictResolution, CoverArtBlob, DEFAULT_MAX_CLOCK_SKEW_SECS, LocalFileRecord,
     MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist,
     PlaylistMembership, ScanSummary, SyncConflict, SyncMode, SyncOutboxItem, Track, TrackTag,
-    validate_track_tag_field,
+    truncate_utc_micros, validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};

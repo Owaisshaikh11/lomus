@@ -1323,6 +1323,76 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
         );
     }
 
+    // Part C: Unscanned external disk edit is preserved across Phase 1 pull,
+    // and `sync_device` automatically prunes resolved local Sync Conflicts older than 30 days.
+    let stale_conflict = SyncConflict {
+        conflict_id: Uuid::new_v4(),
+        conflict_kind: ConflictKind::LwwCollision,
+        entity_type: CatalogEntityType::TrackTag,
+        entity_id: format!("{track_id}:year"),
+        track_id: Some(track_id),
+        playlist_id: None,
+        field_name: "year".to_string(),
+        winning_value: Some("2020".to_string()),
+        winning_edited_at: Some(Utc::now() - Duration::days(35)),
+        winning_device_id: None,
+        losing_value: Some("2019".to_string()),
+        losing_edited_at: Some(Utc::now() - Duration::days(36)),
+        losing_device_id: None,
+        created_at: Utc::now() - Duration::days(35),
+        resolved_at: Some(Utc::now() - Duration::days(31)),
+        resolution: Some(ConflictResolution::AcceptWinner),
+        resolved_by: None,
+    };
+    store_b.record_sync_conflict(&stale_conflict).unwrap();
+    assert!(
+        store_b
+            .get_sync_conflict(stale_conflict.conflict_id)
+            .unwrap()
+            .is_some()
+    );
+
+    update_track_tags(
+        &store_a,
+        track_id,
+        &[("year", Some("2020")), ("artist", Some("Catalog Artist"))],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device(&store_a, &creds).await.unwrap();
+
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    {
+        let mut tf = Probe::open(&path_b)
+            .unwrap()
+            .guess_file_type()
+            .unwrap()
+            .read()
+            .unwrap();
+        let ptype = tf.primary_tag_type();
+        let tag = tf.tag_mut(ptype).unwrap();
+        tag.set_artist("Disk Offline Artist".to_string());
+        tf.save_to_path(&path_b, WriteOptions::default()).unwrap();
+    }
+
+    sync_device(&store_b, &creds).await.unwrap();
+    sync_device(&store_a, &creds).await.unwrap();
+
+    // Unscanned external edit won LWW while disjoint `year` merged and stale conflict pruned.
+    assert!(
+        store_b
+            .get_sync_conflict(stale_conflict.conflict_id)
+            .unwrap()
+            .is_none()
+    );
+    let final_a = inspect_audio_file(&path_a).unwrap();
+    let final_b = inspect_audio_file(&path_b).unwrap();
+    assert_eq!(final_a.tags.artist.as_deref(), Some("Disk Offline Artist"));
+    assert_eq!(final_b.tags.artist.as_deref(), Some("Disk Offline Artist"));
+    assert_eq!(final_a.tags.year.as_deref(), Some("2020"));
+    assert_eq!(final_b.tags.year.as_deref(), Some("2020"));
+
     let _ = r2_client
         .delete_object(&blob_r2_key(lomus_core::BlobKind::CoverArt, &art_a_hash))
         .await;

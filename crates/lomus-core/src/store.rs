@@ -990,21 +990,43 @@ impl LocalStore {
     }
 }
 
-fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreError> {
-    if p.deleted_at.is_none()
-        && let Some(other_id) = conn
-            .query_row(
-                "SELECT playlist_id FROM playlists
-                 WHERE deleted_at IS NULL AND LOWER(name) = LOWER(?1) AND playlist_id != ?2",
-                params![p.name, p.playlist_id.to_string()],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
+fn free_ci_slot_for_incoming(
+    conn: &Connection,
+    table: &str,
+    id_col: &str,
+    name_col: &str,
+    incoming_name: &str,
+    incoming_id: Uuid,
+) -> Result<(), CoreError> {
+    let select_sql = format!(
+        "SELECT {id_col} FROM {table}
+         WHERE deleted_at IS NULL AND LOWER({name_col}) = LOWER(?1) AND {id_col} != ?2"
+    );
+    if let Some(other_id) = conn
+        .query_row(
+            &select_sql,
+            params![incoming_name, incoming_id.to_string()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
     {
-        let placeholder = format!(".__conflict__{other_id}__{}", p.name);
-        conn.execute(
-            "UPDATE playlists SET name = ?2 WHERE playlist_id = ?1",
-            params![other_id, placeholder],
+        // Authoritative Catalog delta wins the CI slot; pending outbox will disambiguate on push.
+        let placeholder = format!(".__conflict__{other_id}__{incoming_name}");
+        let update_sql = format!("UPDATE {table} SET {name_col} = ?2 WHERE {id_col} = ?1");
+        conn.execute(&update_sql, params![other_id, placeholder])?;
+    }
+    Ok(())
+}
+
+fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreError> {
+    if p.deleted_at.is_none() {
+        free_ci_slot_for_incoming(
+            conn,
+            "playlists",
+            "playlist_id",
+            "name",
+            &p.name,
+            p.playlist_id,
         )?;
     }
     conn.execute(
@@ -1032,21 +1054,14 @@ fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreErro
 }
 
 fn upsert_local_track(conn: &Connection, t: &Track) -> Result<(), CoreError> {
-    if t.deleted_at.is_none()
-        && let Some(other_id) = conn
-            .query_row(
-                "SELECT track_id FROM tracks
-                 WHERE deleted_at IS NULL AND LOWER(canonical_filename) = LOWER(?1) AND track_id != ?2",
-                params![t.canonical_filename, t.track_id.to_string()],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-    {
-        // Authoritative Catalog delta wins the CI slot; pending outbox will disambiguate on push.
-        let placeholder = format!(".__conflict__{other_id}__{}", t.canonical_filename);
-        conn.execute(
-            "UPDATE tracks SET canonical_filename = ?2 WHERE track_id = ?1",
-            params![other_id, placeholder],
+    if t.deleted_at.is_none() {
+        free_ci_slot_for_incoming(
+            conn,
+            "tracks",
+            "track_id",
+            "canonical_filename",
+            &t.canonical_filename,
+            t.track_id,
         )?;
     }
     conn.execute(

@@ -1,21 +1,17 @@
 use crate::AppState;
 use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
-use crate::routes::catalog::{append_changelog, map_case_collision};
+use crate::routes::catalog::{SyncConflictRow, append_changelog, map_case_collision};
 use axum::Json;
 use axum::extract::{Path, State};
 use chrono::{DateTime, Duration, Utc};
 use lomus_core::{
-    AppliedMutation, CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictKind, ConflictResolution,
-    MutationOp, Playlist, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
-    SyncConflict, Track, TrackTag, validate_track_tag_field,
+    AppliedMutation, CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictResolution, MutationOp,
+    Playlist, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
+    SyncConflict, Track, TrackTag, truncate_utc_micros, validate_track_tag_field,
 };
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
-
-fn truncate_micros(dt: DateTime<Utc>) -> DateTime<Utc> {
-    DateTime::from_timestamp_micros(dt.timestamp_micros()).unwrap_or(dt)
-}
 
 async fn prune_resolved_tx(
     tx: &mut Transaction<'_, Postgres>,
@@ -41,10 +37,11 @@ pub async fn post_resolve_conflict(
     Path(conflict_id): Path<Uuid>,
     Json(req): Json<ResolveConflictRequest>,
 ) -> Result<Json<ResolveConflictResponse>, ServerError> {
-    let server_now = truncate_micros(Utc::now());
+    let server_now = truncate_utc_micros(Utc::now());
     let mut tx = state.pool.begin().await?;
 
-    let row = sqlx::query!(
+    let existing = sqlx::query_as!(
+        SyncConflictRow,
         "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
                 field_name, winning_value, winning_edited_at, winning_device_id,
                 losing_value, losing_edited_at, losing_device_id,
@@ -56,43 +53,15 @@ pub async fn post_resolve_conflict(
     )
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| ServerError::not_found("conflict_not_found", "sync conflict not found"))?;
+    .ok_or_else(|| ServerError::not_found("conflict_not_found", "sync conflict not found"))?
+    .into_sync_conflict()?;
 
-    let conflict_kind = ConflictKind::parse(&row.conflict_kind).ok_or_else(|| {
-        ServerError::bad_request("invalid_conflict", "unknown conflict_kind in database")
-    })?;
-    let entity_type = CatalogEntityType::parse(&row.entity_type).ok_or_else(|| {
-        ServerError::bad_request("invalid_conflict", "unknown entity_type in database")
-    })?;
-    let existing_resolution = row
-        .resolution
-        .as_deref()
-        .and_then(ConflictResolution::parse);
-
-    if row.resolved_at.is_some() {
-        if existing_resolution == Some(req.action) {
+    if existing.resolved_at.is_some() {
+        if existing.resolution == Some(req.action) {
             let pruned_count = prune_resolved_tx(&mut tx, server_now).await?;
             tx.commit().await?;
             return Ok(Json(ResolveConflictResponse {
-                conflict: SyncConflict {
-                    conflict_id: row.conflict_id,
-                    conflict_kind,
-                    entity_type,
-                    entity_id: row.entity_id,
-                    track_id: row.track_id,
-                    playlist_id: row.playlist_id,
-                    field_name: row.field_name,
-                    winning_value: row.winning_value,
-                    winning_edited_at: row.winning_edited_at,
-                    winning_device_id: row.winning_device_id,
-                    losing_value: row.losing_value,
-                    losing_edited_at: row.losing_edited_at,
-                    losing_device_id: row.losing_device_id,
-                    created_at: row.created_at,
-                    resolved_at: row.resolved_at,
-                    resolution: existing_resolution,
-                    resolved_by: row.resolved_by,
-                },
+                conflict: existing,
                 applied_mutation: None,
                 pruned_count,
             }));
@@ -105,23 +74,13 @@ pub async fn post_resolve_conflict(
 
     let applied_mutation = match req.action {
         ConflictResolution::AcceptWinner => None,
-        ConflictResolution::RevertToOverwritten => Some(
-            publish_reverted_value(
-                &mut tx,
-                device.device_id,
-                server_now,
-                entity_type,
-                &row.entity_id,
-                row.track_id,
-                row.playlist_id,
-                &row.field_name,
-                row.losing_value.as_deref(),
-            )
-            .await?,
-        ),
+        ConflictResolution::RevertToOverwritten => {
+            Some(publish_reverted_value(&mut tx, device.device_id, server_now, &existing).await?)
+        }
     };
 
-    let updated = sqlx::query!(
+    let conflict = sqlx::query_as!(
+        SyncConflictRow,
         "UPDATE sync_conflicts
          SET resolved_at = $2,
              resolution = $3,
@@ -137,30 +96,8 @@ pub async fn post_resolve_conflict(
         device.device_id,
     )
     .fetch_one(&mut *tx)
-    .await?;
-
-    let conflict = SyncConflict {
-        conflict_id: updated.conflict_id,
-        conflict_kind,
-        entity_type,
-        entity_id: updated.entity_id,
-        track_id: updated.track_id,
-        playlist_id: updated.playlist_id,
-        field_name: updated.field_name,
-        winning_value: updated.winning_value,
-        winning_edited_at: updated.winning_edited_at,
-        winning_device_id: updated.winning_device_id,
-        losing_value: updated.losing_value,
-        losing_edited_at: updated.losing_edited_at,
-        losing_device_id: updated.losing_device_id,
-        created_at: updated.created_at,
-        resolved_at: updated.resolved_at,
-        resolution: updated
-            .resolution
-            .as_deref()
-            .and_then(ConflictResolution::parse),
-        resolved_by: updated.resolved_by,
-    };
+    .await?
+    .into_sync_conflict()?;
 
     let conflict_payload = serde_json::to_value(&conflict)?;
     append_changelog(
@@ -188,31 +125,26 @@ pub async fn post_prune_conflicts(
     State(state): State<AppState>,
     _device: AuthenticatedDevice,
 ) -> Result<Json<PruneConflictsResponse>, ServerError> {
-    let server_now = truncate_micros(Utc::now());
+    let server_now = truncate_utc_micros(Utc::now());
     let mut tx = state.pool.begin().await?;
     let pruned_count = prune_resolved_tx(&mut tx, server_now).await?;
     tx.commit().await?;
     Ok(Json(PruneConflictsResponse { pruned_count }))
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn publish_reverted_value(
     tx: &mut Transaction<'_, Postgres>,
     device_id: Uuid,
     server_now: DateTime<Utc>,
-    entity_type: CatalogEntityType,
-    entity_id: &str,
-    track_id: Option<Uuid>,
-    playlist_id: Option<Uuid>,
-    field_name: &str,
-    losing_value: Option<&str>,
+    conflict: &SyncConflict,
 ) -> Result<AppliedMutation, ServerError> {
-    match entity_type {
+    let losing_value = conflict.losing_value.as_deref();
+    match conflict.entity_type {
         CatalogEntityType::TrackTag => {
-            let tid = track_id.ok_or_else(|| {
+            let tid = conflict.track_id.ok_or_else(|| {
                 ServerError::bad_request("invalid_conflict", "track_tag conflict missing track_id")
             })?;
-            if let Err(msg) = validate_track_tag_field(field_name, losing_value) {
+            if let Err(msg) = validate_track_tag_field(&conflict.field_name, losing_value) {
                 return Err(ServerError::bad_request("invalid_tag_field", msg));
             }
             let row = sqlx::query!(
@@ -225,7 +157,7 @@ async fn publish_reverted_value(
                     version = track_tags.version + 1
                  RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
                 tid,
-                field_name,
+                conflict.field_name,
                 losing_value,
                 server_now,
                 device_id,
@@ -233,7 +165,7 @@ async fn publish_reverted_value(
             .fetch_one(&mut **tx)
             .await?;
 
-            if field_name == "cover_art_hash"
+            if conflict.field_name == "cover_art_hash"
                 && let Some(art_hash) = losing_value
             {
                 sqlx::query!(
@@ -265,7 +197,7 @@ async fn publish_reverted_value(
             let seq = append_changelog(
                 tx,
                 CatalogEntityType::TrackTag,
-                entity_id,
+                &conflict.entity_id,
                 MutationOp::Upsert,
                 &payload,
                 device_id,
@@ -273,13 +205,13 @@ async fn publish_reverted_value(
             .await?;
             Ok(AppliedMutation {
                 entity_type: CatalogEntityType::TrackTag,
-                entity_id: entity_id.to_string(),
+                entity_id: conflict.entity_id.clone(),
                 seq,
                 new_version: out.version,
             })
         }
         CatalogEntityType::Track => {
-            let tid = track_id.ok_or_else(|| {
+            let tid = conflict.track_id.ok_or_else(|| {
                 ServerError::bad_request("invalid_conflict", "track conflict missing track_id")
             })?;
             let filename = losing_value.ok_or_else(|| {
@@ -305,7 +237,9 @@ async fn publish_reverted_value(
             )
             .fetch_optional(&mut **tx)
             .await
-            .map_err(|err| map_case_collision(err, CatalogEntityType::Track, entity_id, filename))?
+            .map_err(|err| {
+                map_case_collision(err, CatalogEntityType::Track, &conflict.entity_id, filename)
+            })?
             .ok_or_else(|| ServerError::not_found("track_not_found", "track not found"))?;
 
             let out = Track {
@@ -330,7 +264,7 @@ async fn publish_reverted_value(
             let seq = append_changelog(
                 tx,
                 CatalogEntityType::Track,
-                entity_id,
+                &conflict.entity_id,
                 MutationOp::Upsert,
                 &payload,
                 device_id,
@@ -338,13 +272,13 @@ async fn publish_reverted_value(
             .await?;
             Ok(AppliedMutation {
                 entity_type: CatalogEntityType::Track,
-                entity_id: entity_id.to_string(),
+                entity_id: conflict.entity_id.clone(),
                 seq,
                 new_version: out.version,
             })
         }
         CatalogEntityType::Playlist => {
-            let pid = playlist_id.ok_or_else(|| {
+            let pid = conflict.playlist_id.ok_or_else(|| {
                 ServerError::bad_request(
                     "invalid_conflict",
                     "playlist conflict missing playlist_id",
@@ -368,7 +302,9 @@ async fn publish_reverted_value(
             )
             .fetch_optional(&mut **tx)
             .await
-            .map_err(|err| map_case_collision(err, CatalogEntityType::Playlist, entity_id, name))?
+            .map_err(|err| {
+                map_case_collision(err, CatalogEntityType::Playlist, &conflict.entity_id, name)
+            })?
             .ok_or_else(|| ServerError::not_found("playlist_not_found", "playlist not found"))?;
 
             let out = Playlist {
@@ -384,7 +320,7 @@ async fn publish_reverted_value(
             let seq = append_changelog(
                 tx,
                 CatalogEntityType::Playlist,
-                entity_id,
+                &conflict.entity_id,
                 MutationOp::Upsert,
                 &payload,
                 device_id,
@@ -392,7 +328,7 @@ async fn publish_reverted_value(
             .await?;
             Ok(AppliedMutation {
                 entity_type: CatalogEntityType::Playlist,
-                entity_id: entity_id.to_string(),
+                entity_id: conflict.entity_id.clone(),
                 seq,
                 new_version: out.version,
             })

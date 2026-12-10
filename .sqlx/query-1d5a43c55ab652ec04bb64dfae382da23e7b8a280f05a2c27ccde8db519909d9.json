@@ -1,0 +1,236 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sync_conflicts (\n            conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,\n            field_name, winning_value, winning_edited_at, winning_device_id,\n            losing_value, losing_edited_at, losing_device_id,\n            created_at, resolved_at, resolution, resolved_by\n         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)\n         ON CONFLICT (conflict_id) DO UPDATE SET\n            resolved_at = COALESCE(EXCLUDED.resolved_at, sync_conflicts.resolved_at),\n            resolution = COALESCE(EXCLUDED.resolution, sync_conflicts.resolution),\n            resolved_by = COALESCE(EXCLUDED.resolved_by, sync_conflicts.resolved_by)\n         RETURNING conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,\n                   field_name, winning_value, winning_edited_at, winning_device_id,\n                   losing_value, losing_edited_at, losing_device_id,\n                   created_at, resolved_at, resolution, resolved_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "conflict_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "conflict_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "conflict_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "conflict_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "entity_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "entity_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "entity_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "playlist_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "playlist_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "field_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "field_name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "winning_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "winning_value"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "winning_edited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "winning_edited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "winning_device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "winning_device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "losing_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "losing_value"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "losing_edited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "losing_edited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "losing_device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "losing_device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "resolved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "resolved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "resolution",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "resolution"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "resolved_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sync_conflicts",
+            "name": "resolved_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1d5a43c55ab652ec04bb64dfae382da23e7b8a280f05a2c27ccde8db519909d9"
+}
