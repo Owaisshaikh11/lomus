@@ -6,7 +6,7 @@ Issues and specs live in GitHub Issues (`Owaisshaikh11/lomus`), managed via `gh`
 
 ### Triage labels
 
-Default five-role triage vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+Triage issues and map canonical roles to repo labels via `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
@@ -14,11 +14,11 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 ### UI craft
 
-Before implementing Desktop TUI (`ratatui`) or Android (`Compose`) UI, establish `PRODUCT.md` and `DESIGN.md` with `impeccable` (`init`/`shape`), follow `tui-design`/`ratatui-tui` or `mobile-android-design`/`edge-to-edge`/`android-jetpack-compose`, and run `impeccable` `critique`, `audit`, `harden`, and `polish` before finishing. See `docs/adr/0010-desktop-tui-and-android-ux.md`.
+Before designing, implementing, or polishing Desktop TUI or Android UI, read `docs/adr/0010-desktop-tui-and-android-ux.md` and follow its design-doc and craft-skill sequence.
 
-### Local Postgres
+### Local services
 
-Local dev and integration tests run Postgres 17 in rootless Podman (`lomus-pg` container on `127.0.0.1:5432`), not Docker. Default `DATABASE_URL`: `postgres://postgres:postgres@127.0.0.1:5432/lomus_dev` (use `SQLX_OFFLINE=true` for offline `lomus-core` checks).
+Local integration checks run rootless Podman services (`lomus-pg` on `5432`, `lomus-s3` RustFS on `9000`) configured via `.env.example` and auto-checked by `scripts/check.sh` (use `SQLX_OFFLINE=true` for offline checks). Offline `lomus-core` scan/unit tests run sandboxed; `lomus-server`, `lomus-core --test p2p_server_and_discovery`, `git`, and `gh` require host loopback/Podman/git-lock access.
 
 ### Learning notes
 
