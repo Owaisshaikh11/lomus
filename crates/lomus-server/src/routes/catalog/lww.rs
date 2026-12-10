@@ -161,7 +161,7 @@ impl SyncConflictRow {
     }
 }
 
-pub(crate) async fn insert_or_update_sync_conflict(
+pub(super) async fn insert_or_update_sync_conflict(
     tx: &mut Transaction<'_, Postgres>,
     conflict: &SyncConflict,
 ) -> Result<SyncConflict, ServerError> {

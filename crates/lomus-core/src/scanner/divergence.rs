@@ -21,7 +21,7 @@ pub(super) struct TagDiffContext<'a> {
     pub(super) summary: &'a mut ScanSummary,
 }
 
-pub(crate) fn mtime_ns_to_utc(mtime_ns: i64, fallback: DateTime<Utc>) -> DateTime<Utc> {
+fn mtime_ns_to_utc(mtime_ns: i64, fallback: DateTime<Utc>) -> DateTime<Utc> {
     if mtime_ns > 0
         && let Some(dt) = DateTime::from_timestamp_micros(mtime_ns.div_euclid(1_000))
     {
