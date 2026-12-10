@@ -40,7 +40,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     let db_path = tmp.path().join("lomus.db");
 
     let store = LocalStore::open(&db_path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 3);
+    assert_eq!(store.schema_version().unwrap(), 4);
     assert_eq!(store.journal_mode().unwrap().to_lowercase(), "wal");
     assert!(store.foreign_keys_enabled().unwrap());
     assert_eq!(store.get_last_pulled_seq().unwrap(), 0);
@@ -52,7 +52,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     // Reopening is idempotent and preserves schema version and persisted sync_mode.
     drop(store);
     let reopened = LocalStore::open(&db_path).unwrap();
-    assert_eq!(reopened.schema_version().unwrap(), 3);
+    assert_eq!(reopened.schema_version().unwrap(), 4);
     assert_eq!(reopened.get_sync_mode().unwrap(), SyncMode::LocalOnly);
 
     reopened.set_sync_mode(SyncMode::CloudOnly).unwrap();
@@ -194,4 +194,215 @@ fn scan_library_hashes_zero_md5_flac_via_pcm_fallback_and_rejects_empty_zero_md5
     );
     let err = scan_library(&store, &lib_root).unwrap_err();
     assert!(matches!(err, CoreError::AudioParse { .. }));
+}
+
+#[test]
+fn local_store_sync_conflicts_pruning_and_cover_art_gc_protection() {
+    use chrono::{Duration, Utc};
+    use lomus_core::{
+        CatalogDeltaEntry, ConflictKind, ConflictResolution, CoverArtBlob, MutationOp,
+        SyncConflict, Track, TrackTag,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("lomus.db");
+    let lib_root = tmp.path().join("library");
+    fs::create_dir_all(&lib_root).unwrap();
+
+    let store = LocalStore::open(&db_path).unwrap();
+    let dev_a = Uuid::new_v4();
+    let dev_b = Uuid::new_v4();
+    let track_id = Uuid::new_v4();
+    let now = Utc::now();
+
+    let winning_art = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let losing_art = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let orphan_art = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+    let track = Track {
+        track_id,
+        codec: "flac".to_string(),
+        stream_hash: "11".repeat(16),
+        byte_size: 1024,
+        duration_ms: Some(1000),
+        sample_rate_hz: Some(44100),
+        channels: Some(2),
+        bit_depth: Some(16),
+        canonical_filename: "01 - Test.flac".to_string(),
+        filename_edited_at: now,
+        filename_edited_by: dev_a,
+        blob_state: "delivered".to_string(),
+        date_added: now,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+
+    let tag = TrackTag {
+        track_id,
+        field_name: "cover_art_hash".to_string(),
+        field_value: Some(winning_art.to_string()),
+        edited_at: now,
+        edited_by: dev_a,
+        version: 2,
+    };
+
+    let unresolved_conflict = SyncConflict {
+        conflict_id: Uuid::new_v4(),
+        conflict_kind: ConflictKind::LwwCollision,
+        entity_type: CatalogEntityType::TrackTag,
+        entity_id: format!("{track_id}:cover_art_hash"),
+        track_id: Some(track_id),
+        playlist_id: None,
+        field_name: "cover_art_hash".to_string(),
+        winning_value: Some(winning_art.to_string()),
+        winning_edited_at: Some(now),
+        winning_device_id: Some(dev_a),
+        losing_value: Some(losing_art.to_string()),
+        losing_edited_at: Some(now - Duration::seconds(5)),
+        losing_device_id: Some(dev_b),
+        created_at: now,
+        resolved_at: None,
+        resolution: None,
+        resolved_by: None,
+    };
+
+    let old_resolved_conflict = SyncConflict {
+        conflict_id: Uuid::new_v4(),
+        conflict_kind: ConflictKind::InitialDivergence,
+        entity_type: CatalogEntityType::TrackTag,
+        entity_id: format!("{track_id}:genre"),
+        track_id: Some(track_id),
+        playlist_id: None,
+        field_name: "genre".to_string(),
+        winning_value: Some("Ambient".to_string()),
+        winning_edited_at: Some(now - Duration::days(35)),
+        winning_device_id: Some(dev_a),
+        losing_value: Some("Electronic".to_string()),
+        losing_edited_at: Some(now - Duration::days(36)),
+        losing_device_id: Some(dev_b),
+        created_at: now - Duration::days(35),
+        resolved_at: Some(now - Duration::days(31)),
+        resolution: Some(ConflictResolution::AcceptWinner),
+        resolved_by: Some(dev_a),
+    };
+
+    for hash in [winning_art, losing_art, orphan_art] {
+        let art_path = lib_root.join(".lomus").join("art").join(hash);
+        fs::create_dir_all(art_path.parent().unwrap()).unwrap();
+        fs::write(&art_path, b"png-bytes").unwrap();
+        store
+            .record_cover_art_cached_path(hash, "image/png", 9, &art_path)
+            .unwrap();
+    }
+
+    let deltas = vec![
+        CatalogDeltaEntry {
+            seq: 1,
+            entity_type: CatalogEntityType::Track,
+            entity_id: track_id.to_string(),
+            op: MutationOp::Upsert,
+            payload: serde_json::to_value(&track).unwrap(),
+            origin_device_id: dev_a,
+            created_at: now,
+        },
+        CatalogDeltaEntry {
+            seq: 2,
+            entity_type: CatalogEntityType::TrackTag,
+            entity_id: format!("{track_id}:cover_art_hash"),
+            op: MutationOp::Upsert,
+            payload: serde_json::to_value(&tag).unwrap(),
+            origin_device_id: dev_a,
+            created_at: now,
+        },
+        CatalogDeltaEntry {
+            seq: 3,
+            entity_type: CatalogEntityType::SyncConflict,
+            entity_id: unresolved_conflict.conflict_id.to_string(),
+            op: MutationOp::Upsert,
+            payload: serde_json::to_value(&unresolved_conflict).unwrap(),
+            origin_device_id: dev_a,
+            created_at: now,
+        },
+        CatalogDeltaEntry {
+            seq: 4,
+            entity_type: CatalogEntityType::SyncConflict,
+            entity_id: old_resolved_conflict.conflict_id.to_string(),
+            op: MutationOp::Upsert,
+            payload: serde_json::to_value(&old_resolved_conflict).unwrap(),
+            origin_device_id: dev_a,
+            created_at: now,
+        },
+    ];
+    store.apply_deltas_and_advance_seq(&deltas, 4).unwrap();
+
+    // Unresolved conflicts vs all conflicts
+    assert_eq!(store.list_sync_conflicts(false).unwrap().len(), 1);
+    assert_eq!(store.list_sync_conflicts(true).unwrap().len(), 2);
+
+    // Pruning removes >30-day resolved row but keeps unresolved row
+    let pruned = store.prune_resolved_conflicts(now).unwrap();
+    assert_eq!(pruned, 1);
+    assert_eq!(store.list_sync_conflicts(true).unwrap().len(), 1);
+
+    // Cover Art GC protects winning_art (live tag) & losing_art (unresolved conflict), deletes orphan_art
+    let deleted = store.gc_local_cover_art(&lib_root).unwrap();
+    assert_eq!(deleted, vec![orphan_art.to_string()]);
+    assert!(
+        lib_root
+            .join(".lomus")
+            .join("art")
+            .join(winning_art)
+            .exists()
+    );
+    assert!(
+        lib_root
+            .join(".lomus")
+            .join("art")
+            .join(losing_art)
+            .exists()
+    );
+    assert!(
+        !lib_root
+            .join(".lomus")
+            .join("art")
+            .join(orphan_art)
+            .exists()
+    );
+
+    // Once conflict is resolved, GC can delete losing_art
+    let mut resolved = unresolved_conflict.clone();
+    resolved.resolved_at = Some(now);
+    resolved.resolution = Some(ConflictResolution::AcceptWinner);
+    resolved.resolved_by = Some(dev_a);
+    store
+        .apply_deltas_and_advance_seq(
+            &[CatalogDeltaEntry {
+                seq: 5,
+                entity_type: CatalogEntityType::SyncConflict,
+                entity_id: resolved.conflict_id.to_string(),
+                op: MutationOp::Upsert,
+                payload: serde_json::to_value(&resolved).unwrap(),
+                origin_device_id: dev_a,
+                created_at: now,
+            }],
+            5,
+        )
+        .unwrap();
+    let deleted_after = store.gc_local_cover_art(&lib_root).unwrap();
+    assert_eq!(deleted_after, vec![losing_art.to_string()]);
+    assert!(
+        !lib_root
+            .join(".lomus")
+            .join("art")
+            .join(losing_art)
+            .exists()
+    );
+    let _ = CoverArtBlob {
+        art_hash: winning_art.to_string(),
+        mime_type: "image/png".to_string(),
+        byte_size: 9,
+        r2_key: None,
+        created_at: now,
+    };
 }

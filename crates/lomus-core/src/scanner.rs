@@ -872,6 +872,7 @@ fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {
                     cover_arts.insert(art.art_hash);
                 }
             }
+            CatalogEntityType::SyncConflict => {}
         }
     }
 

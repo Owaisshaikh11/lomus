@@ -148,6 +148,12 @@ pub async fn post_mutations(
                 let updated = apply_cover_art_upsert(&mut tx, device.device_id, &art).await?;
                 (serde_json::to_value(&updated)?, 1)
             }
+            CatalogEntityType::SyncConflict => {
+                return Err(ServerError::bad_request(
+                    "unsupported_entity_type",
+                    "sync_conflict push not yet implemented",
+                ));
+            }
         };
 
         let seq = sqlx::query_scalar!(

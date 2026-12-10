@@ -1,4 +1,6 @@
-use crate::domain::{BlobDeliveryState, BlobKind, CatalogEntityType, MutationOp};
+use crate::domain::{
+    BlobDeliveryState, BlobKind, CatalogEntityType, ConflictResolution, MutationOp, SyncConflict,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -225,4 +227,31 @@ pub struct P2pHealthResponse {
     pub device_id: Uuid,
     pub protocol_version: u32,
     pub tls_fingerprint: String,
+}
+
+/// Request body for `POST /conflicts/{id}/resolve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolveConflictRequest {
+    pub action: ConflictResolution,
+}
+
+/// Response body for `POST /conflicts/{id}/resolve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolveConflictResponse {
+    pub conflict: SyncConflict,
+    pub applied_mutation: Option<AppliedMutation>,
+    pub pruned_count: u64,
+}
+
+/// Response body for `POST /conflicts/prune`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PruneConflictsResponse {
+    pub pruned_count: u64,
+}
+
+/// Response body for `POST /blobs/gc-cover-art` (and local/server Cover Art GC reports).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoverArtGcResponse {
+    pub deleted_art_hashes: Vec<String>,
+    pub deleted_r2_keys: Vec<String>,
 }

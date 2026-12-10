@@ -758,7 +758,9 @@ fn materialize_pulled_deltas(
                     align_local_playlist_dir(ctx, &playlist)?;
                 }
             }
-            CatalogEntityType::PlaylistMembership | CatalogEntityType::CoverArt => {}
+            CatalogEntityType::PlaylistMembership
+            | CatalogEntityType::CoverArt
+            | CatalogEntityType::SyncConflict => {}
         }
     }
 
