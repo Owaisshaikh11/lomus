@@ -1,0 +1,36 @@
+mod deltas;
+mod lww;
+mod mutations;
+
+pub use deltas::{DeltasQuery, get_deltas};
+pub(crate) use lww::SyncConflictRow;
+pub(crate) use mutations::map_case_collision;
+pub use mutations::post_mutations;
+
+use crate::error::ServerError;
+use lomus_core::{CatalogEntityType, MutationOp};
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+pub(crate) async fn append_changelog(
+    tx: &mut Transaction<'_, Postgres>,
+    entity_type: CatalogEntityType,
+    entity_id: &str,
+    op: MutationOp,
+    payload: &serde_json::Value,
+    origin_device_id: Uuid,
+) -> Result<i64, ServerError> {
+    let seq = sqlx::query_scalar!(
+        "INSERT INTO catalog_changelog (entity_type, entity_id, op, payload, origin_device_id)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING seq",
+        entity_type.as_str(),
+        entity_id,
+        op.as_str(),
+        payload,
+        origin_device_id,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(seq)
+}
