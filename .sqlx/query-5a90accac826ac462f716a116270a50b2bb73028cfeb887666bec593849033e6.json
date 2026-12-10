@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE track_tags\n             SET field_value = $3,\n                 edited_at = $4,\n                 edited_by = $5,\n                 version = version + 1\n             WHERE track_id = $1 AND field_name = $2\n             RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "field_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "field_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_value"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "edited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "edited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "edited_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "edited_by"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5a90accac826ac462f716a116270a50b2bb73028cfeb887666bec593849033e6"
+}

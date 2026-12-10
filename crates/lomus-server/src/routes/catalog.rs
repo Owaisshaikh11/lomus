@@ -3,14 +3,148 @@ use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
 use axum::Json;
 use axum::extract::{Query, State};
+use chrono::{DateTime, Duration, Utc};
 use lomus_core::{
-    AppliedMutation, BlobKind, CatalogDeltaEntry, CatalogDeltasResponse, CatalogEntityType,
-    CatalogMutationsRequest, CatalogMutationsResponse, CoverArtBlob, MutationOp, Playlist,
-    PlaylistMembership, Track, TrackTag, validate_track_tag_field,
+    AppliedMutation, BlobKind, CONFLICT_PRUNE_DAYS, CatalogDeltaEntry, CatalogDeltasResponse,
+    CatalogEntityType, CatalogMutationsRequest, CatalogMutationsResponse, ConflictKind,
+    CoverArtBlob, DEFAULT_MAX_CLOCK_SKEW_SECS, MutationOp, Playlist, PlaylistMembership,
+    SyncConflict, Track, TrackTag, validate_track_tag_field,
 };
 use serde::Deserialize;
 use sqlx::{Postgres, Transaction};
+use std::cmp::Ordering;
 use uuid::Uuid;
+
+enum LwwOutcome<T> {
+    Applied {
+        payload: T,
+        new_version: i64,
+        conflict: Option<SyncConflict>,
+    },
+    KeptExisting {
+        existing_version: i64,
+        conflict: Option<SyncConflict>,
+    },
+}
+
+fn clamp_edited_at(incoming: DateTime<Utc>, server_now: DateTime<Utc>) -> DateTime<Utc> {
+    let min_ts = server_now - Duration::days(CONFLICT_PRUNE_DAYS);
+    let max_ts = server_now + Duration::seconds(DEFAULT_MAX_CLOCK_SKEW_SECS);
+    let clamped = incoming.clamp(min_ts, max_ts);
+    // Postgres TIMESTAMPTZ has microsecond precision; truncate before comparing so
+    // equal-timestamp tie-breaking is never skewed by sub-microsecond nanoseconds.
+    DateTime::from_timestamp_micros(clamped.timestamp_micros()).unwrap_or(clamped)
+}
+
+fn lww_incoming_wins(
+    incoming_ts: DateTime<Utc>,
+    incoming_device: Uuid,
+    existing_ts: DateTime<Utc>,
+    existing_device: Uuid,
+) -> bool {
+    match incoming_ts.cmp(&existing_ts) {
+        Ordering::Greater => true,
+        Ordering::Less => false,
+        Ordering::Equal => incoming_device.to_string() > existing_device.to_string(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_lww_conflict(
+    entity_type: CatalogEntityType,
+    entity_id: String,
+    track_id: Option<Uuid>,
+    playlist_id: Option<Uuid>,
+    field_name: &str,
+    winning_value: Option<String>,
+    winning_edited_at: DateTime<Utc>,
+    winning_device_id: Uuid,
+    losing_value: Option<String>,
+    losing_edited_at: DateTime<Utc>,
+    losing_device_id: Uuid,
+    created_at: DateTime<Utc>,
+) -> SyncConflict {
+    SyncConflict {
+        conflict_id: Uuid::new_v4(),
+        conflict_kind: ConflictKind::LwwCollision,
+        entity_type,
+        entity_id,
+        track_id,
+        playlist_id,
+        field_name: field_name.to_string(),
+        winning_value,
+        winning_edited_at: Some(winning_edited_at),
+        winning_device_id: Some(winning_device_id),
+        losing_value,
+        losing_edited_at: Some(losing_edited_at),
+        losing_device_id: Some(losing_device_id),
+        created_at,
+        resolved_at: None,
+        resolution: None,
+        resolved_by: None,
+    }
+}
+
+async fn append_changelog(
+    tx: &mut Transaction<'_, Postgres>,
+    entity_type: CatalogEntityType,
+    entity_id: &str,
+    op: MutationOp,
+    payload: &serde_json::Value,
+    origin_device_id: Uuid,
+) -> Result<i64, ServerError> {
+    let seq = sqlx::query_scalar!(
+        "INSERT INTO catalog_changelog (entity_type, entity_id, op, payload, origin_device_id)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING seq",
+        entity_type.as_str(),
+        entity_id,
+        op.as_str(),
+        payload,
+        origin_device_id,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(seq)
+}
+
+pub(crate) async fn insert_or_update_sync_conflict(
+    tx: &mut Transaction<'_, Postgres>,
+    conflict: &SyncConflict,
+) -> Result<(), ServerError> {
+    sqlx::query!(
+        "INSERT INTO sync_conflicts (
+            conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+            field_name, winning_value, winning_edited_at, winning_device_id,
+            losing_value, losing_edited_at, losing_device_id,
+            created_at, resolved_at, resolution, resolved_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         ON CONFLICT (conflict_id) DO UPDATE SET
+            resolved_at = COALESCE(EXCLUDED.resolved_at, sync_conflicts.resolved_at),
+            resolution = COALESCE(EXCLUDED.resolution, sync_conflicts.resolution),
+            resolved_by = COALESCE(EXCLUDED.resolved_by, sync_conflicts.resolved_by)",
+        conflict.conflict_id,
+        conflict.conflict_kind.as_str(),
+        conflict.entity_type.as_str(),
+        conflict.entity_id,
+        conflict.track_id,
+        conflict.playlist_id,
+        conflict.field_name,
+        conflict.winning_value,
+        conflict.winning_edited_at,
+        conflict.winning_device_id,
+        conflict.losing_value,
+        conflict.losing_edited_at,
+        conflict.losing_device_id,
+        conflict.created_at,
+        conflict.resolved_at,
+        conflict.resolution.map(|r| r.as_str().to_string()),
+        conflict.resolved_by,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
 
 #[derive(Debug, Deserialize)]
 pub struct DeltasQuery {
@@ -50,6 +184,7 @@ pub async fn post_mutations(
         return Ok(Json(cached));
     }
 
+    let server_now = Utc::now();
     let mut applied = Vec::with_capacity(req.mutations.len());
 
     for item in &req.mutations {
@@ -60,7 +195,7 @@ pub async fn post_mutations(
             ));
         }
 
-        let (canonical_payload, new_version) = match item.entity_type {
+        let outcome: LwwOutcome<serde_json::Value> = match item.entity_type {
             CatalogEntityType::Playlist => {
                 let mut playlist: Playlist = serde_json::from_value(item.payload.clone())?;
                 if playlist.playlist_id.to_string() != item.entity_id {
@@ -69,15 +204,32 @@ pub async fn post_mutations(
                         "playlist entity_id does not match payload.playlist_id",
                     ));
                 }
-                let updated = apply_playlist_upsert(
+                match apply_playlist_upsert(
                     &mut tx,
                     device.device_id,
                     item.base_version,
+                    server_now,
                     &mut playlist,
                 )
-                .await?;
-                let ver = updated.version;
-                (serde_json::to_value(&updated)?, ver)
+                .await?
+                {
+                    LwwOutcome::Applied {
+                        payload,
+                        new_version,
+                        conflict,
+                    } => LwwOutcome::Applied {
+                        payload: serde_json::to_value(&payload)?,
+                        new_version,
+                        conflict,
+                    },
+                    LwwOutcome::KeptExisting {
+                        existing_version,
+                        conflict,
+                    } => LwwOutcome::KeptExisting {
+                        existing_version,
+                        conflict,
+                    },
+                }
             }
             CatalogEntityType::Track => {
                 let mut track: Track = serde_json::from_value(item.payload.clone())?;
@@ -87,11 +239,32 @@ pub async fn post_mutations(
                         "track entity_id does not match payload.track_id",
                     ));
                 }
-                let updated =
-                    apply_track_upsert(&mut tx, device.device_id, item.base_version, &mut track)
-                        .await?;
-                let ver = updated.version;
-                (serde_json::to_value(&updated)?, ver)
+                match apply_track_upsert(
+                    &mut tx,
+                    device.device_id,
+                    item.base_version,
+                    server_now,
+                    &mut track,
+                )
+                .await?
+                {
+                    LwwOutcome::Applied {
+                        payload,
+                        new_version,
+                        conflict,
+                    } => LwwOutcome::Applied {
+                        payload: serde_json::to_value(&payload)?,
+                        new_version,
+                        conflict,
+                    },
+                    LwwOutcome::KeptExisting {
+                        existing_version,
+                        conflict,
+                    } => LwwOutcome::KeptExisting {
+                        existing_version,
+                        conflict,
+                    },
+                }
             }
             CatalogEntityType::PlaylistMembership => {
                 let mut membership: PlaylistMembership =
@@ -102,18 +275,16 @@ pub async fn post_mutations(
                         "playlist_membership entity_id must be '<playlist_id>:<track_id>'",
                     ));
                 }
-                let updated = apply_membership_upsert(
+                apply_membership_upsert(
                     &mut tx,
                     device.device_id,
                     item.base_version,
                     &mut membership,
                 )
-                .await?;
-                let ver = updated.version;
-                (serde_json::to_value(&updated)?, ver)
+                .await?
             }
             CatalogEntityType::TrackTag => {
-                let tag: TrackTag = serde_json::from_value(item.payload.clone())?;
+                let mut tag: TrackTag = serde_json::from_value(item.payload.clone())?;
                 if format!("{}:{}", tag.track_id, tag.field_name) != item.entity_id {
                     return Err(ServerError::bad_request(
                         "entity_id_mismatch",
@@ -125,11 +296,32 @@ pub async fn post_mutations(
                 {
                     return Err(ServerError::bad_request("invalid_tag_field", msg));
                 }
-                let updated =
-                    apply_track_tag_upsert(&mut tx, device.device_id, item.base_version, &tag)
-                        .await?;
-                let ver = updated.version;
-                (serde_json::to_value(&updated)?, ver)
+                match apply_track_tag_upsert(
+                    &mut tx,
+                    device.device_id,
+                    item.base_version,
+                    server_now,
+                    &mut tag,
+                )
+                .await?
+                {
+                    LwwOutcome::Applied {
+                        payload,
+                        new_version,
+                        conflict,
+                    } => LwwOutcome::Applied {
+                        payload: serde_json::to_value(&payload)?,
+                        new_version,
+                        conflict,
+                    },
+                    LwwOutcome::KeptExisting {
+                        existing_version,
+                        conflict,
+                    } => LwwOutcome::KeptExisting {
+                        existing_version,
+                        conflict,
+                    },
+                }
             }
             CatalogEntityType::CoverArt => {
                 let art: CoverArtBlob = serde_json::from_value(item.payload.clone())?;
@@ -146,28 +338,84 @@ pub async fn post_mutations(
                     ));
                 }
                 let updated = apply_cover_art_upsert(&mut tx, device.device_id, &art).await?;
-                (serde_json::to_value(&updated)?, 1)
+                LwwOutcome::Applied {
+                    payload: serde_json::to_value(&updated)?,
+                    new_version: 1,
+                    conflict: None,
+                }
             }
             CatalogEntityType::SyncConflict => {
-                return Err(ServerError::bad_request(
-                    "unsupported_entity_type",
-                    "sync_conflict push not yet implemented",
-                ));
+                let conflict: SyncConflict = serde_json::from_value(item.payload.clone())?;
+                if conflict.conflict_id.to_string() != item.entity_id {
+                    return Err(ServerError::bad_request(
+                        "entity_id_mismatch",
+                        "sync_conflict entity_id does not match payload.conflict_id",
+                    ));
+                }
+                insert_or_update_sync_conflict(&mut tx, &conflict).await?;
+                LwwOutcome::Applied {
+                    payload: serde_json::to_value(&conflict)?,
+                    new_version: 1,
+                    conflict: None,
+                }
             }
         };
 
-        let seq = sqlx::query_scalar!(
-            "INSERT INTO catalog_changelog (entity_type, entity_id, op, payload, origin_device_id)
-             VALUES ($1, $2, $3, $4, $5)
-             RETURNING seq",
-            item.entity_type.as_str(),
-            item.entity_id,
-            item.op.as_str(),
-            canonical_payload,
-            device.device_id,
-        )
-        .fetch_one(&mut *tx)
-        .await?;
+        let (seq, new_version) = match outcome {
+            LwwOutcome::Applied {
+                payload,
+                new_version,
+                conflict,
+            } => {
+                let seq = append_changelog(
+                    &mut tx,
+                    item.entity_type,
+                    &item.entity_id,
+                    item.op,
+                    &payload,
+                    device.device_id,
+                )
+                .await?;
+                if let Some(conflict) = conflict {
+                    insert_or_update_sync_conflict(&mut tx, &conflict).await?;
+                    let conflict_payload = serde_json::to_value(&conflict)?;
+                    append_changelog(
+                        &mut tx,
+                        CatalogEntityType::SyncConflict,
+                        &conflict.conflict_id.to_string(),
+                        MutationOp::Upsert,
+                        &conflict_payload,
+                        device.device_id,
+                    )
+                    .await?;
+                }
+                (seq, new_version)
+            }
+            LwwOutcome::KeptExisting {
+                existing_version,
+                conflict,
+            } => {
+                let seq = if let Some(conflict) = conflict {
+                    insert_or_update_sync_conflict(&mut tx, &conflict).await?;
+                    let conflict_payload = serde_json::to_value(&conflict)?;
+                    append_changelog(
+                        &mut tx,
+                        CatalogEntityType::SyncConflict,
+                        &conflict.conflict_id.to_string(),
+                        MutationOp::Upsert,
+                        &conflict_payload,
+                        device.device_id,
+                    )
+                    .await?
+                } else {
+                    sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
+                        .fetch_one(&mut *tx)
+                        .await?
+                        .unwrap_or(0)
+                };
+                (seq, existing_version)
+            }
+        };
 
         applied.push(AppliedMutation {
             entity_type: item.entity_type,
@@ -278,16 +526,35 @@ async fn apply_playlist_upsert(
     tx: &mut Transaction<'_, Postgres>,
     device_id: Uuid,
     base_version: i64,
+    server_now: DateTime<Utc>,
     playlist: &mut Playlist,
-) -> Result<Playlist, ServerError> {
-    if base_version == 0 {
+) -> Result<LwwOutcome<Playlist>, ServerError> {
+    let clamped_ts = clamp_edited_at(playlist.name_edited_at, server_now);
+
+    let existing = sqlx::query!(
+        "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
+         FROM playlists
+         WHERE playlist_id = $1
+         FOR UPDATE",
+        playlist.playlist_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let Some(existing) = existing else {
+        if base_version != 0 {
+            return Err(ServerError::conflict(
+                "version_conflict",
+                "playlist base_version mismatch",
+            ));
+        }
         let row = sqlx::query!(
             "INSERT INTO playlists (playlist_id, name, name_edited_at, name_edited_by, version)
              VALUES ($1, $2, $3, $4, 1)
              RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
             playlist.playlist_id,
             playlist.name,
-            playlist.name_edited_at,
+            clamped_ts,
             device_id,
         )
         .fetch_one(&mut **tx)
@@ -301,16 +568,22 @@ async fn apply_playlist_upsert(
             )
         })?;
 
-        Ok(Playlist {
-            playlist_id: row.playlist_id,
-            name: row.name,
-            name_edited_at: row.name_edited_at,
-            name_edited_by: row.name_edited_by,
-            version: row.version,
-            deleted_at: row.deleted_at,
-            deleted_by: row.deleted_by,
-        })
-    } else {
+        return Ok(LwwOutcome::Applied {
+            payload: Playlist {
+                playlist_id: row.playlist_id,
+                name: row.name,
+                name_edited_at: row.name_edited_at,
+                name_edited_by: row.name_edited_by,
+                version: row.version,
+                deleted_at: row.deleted_at,
+                deleted_by: row.deleted_by,
+            },
+            new_version: row.version,
+            conflict: None,
+        });
+    };
+
+    if base_version == existing.version {
         let row = sqlx::query!(
             "UPDATE playlists
              SET name = $2,
@@ -319,15 +592,14 @@ async fn apply_playlist_upsert(
                  version = version + 1,
                  deleted_at = NULL,
                  deleted_by = NULL
-             WHERE playlist_id = $1 AND version = $5
+             WHERE playlist_id = $1
              RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
             playlist.playlist_id,
             playlist.name,
-            playlist.name_edited_at,
+            clamped_ts,
             device_id,
-            base_version,
         )
-        .fetch_optional(&mut **tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(|err| {
             map_case_collision(
@@ -336,19 +608,109 @@ async fn apply_playlist_upsert(
                 &playlist.playlist_id.to_string(),
                 &playlist.name,
             )
-        })?
-        .ok_or_else(|| {
-            ServerError::conflict("version_conflict", "playlist base_version mismatch")
         })?;
 
-        Ok(Playlist {
-            playlist_id: row.playlist_id,
-            name: row.name,
-            name_edited_at: row.name_edited_at,
-            name_edited_by: row.name_edited_by,
-            version: row.version,
-            deleted_at: row.deleted_at,
-            deleted_by: row.deleted_by,
+        return Ok(LwwOutcome::Applied {
+            payload: Playlist {
+                playlist_id: row.playlist_id,
+                name: row.name,
+                name_edited_at: row.name_edited_at,
+                name_edited_by: row.name_edited_by,
+                version: row.version,
+                deleted_at: row.deleted_at,
+                deleted_by: row.deleted_by,
+            },
+            new_version: row.version,
+            conflict: None,
+        });
+    }
+
+    if playlist.name == existing.name {
+        return Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: None,
+        });
+    }
+
+    if lww_incoming_wins(
+        clamped_ts,
+        device_id,
+        existing.name_edited_at,
+        existing.name_edited_by,
+    ) {
+        let row = sqlx::query!(
+            "UPDATE playlists
+             SET name = $2,
+                 name_edited_at = $3,
+                 name_edited_by = $4,
+                 version = version + 1,
+                 deleted_at = NULL,
+                 deleted_by = NULL
+             WHERE playlist_id = $1
+             RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
+            playlist.playlist_id,
+            playlist.name,
+            clamped_ts,
+            device_id,
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|err| {
+            map_case_collision(
+                err,
+                CatalogEntityType::Playlist,
+                &playlist.playlist_id.to_string(),
+                &playlist.name,
+            )
+        })?;
+
+        let conflict = make_lww_conflict(
+            CatalogEntityType::Playlist,
+            playlist.playlist_id.to_string(),
+            None,
+            Some(playlist.playlist_id),
+            "name",
+            Some(row.name.clone()),
+            row.name_edited_at,
+            row.name_edited_by,
+            Some(existing.name),
+            existing.name_edited_at,
+            existing.name_edited_by,
+            server_now,
+        );
+
+        Ok(LwwOutcome::Applied {
+            payload: Playlist {
+                playlist_id: row.playlist_id,
+                name: row.name,
+                name_edited_at: row.name_edited_at,
+                name_edited_by: row.name_edited_by,
+                version: row.version,
+                deleted_at: row.deleted_at,
+                deleted_by: row.deleted_by,
+            },
+            new_version: row.version,
+            conflict: Some(conflict),
+        })
+    } else {
+        let conflict = make_lww_conflict(
+            CatalogEntityType::Playlist,
+            playlist.playlist_id.to_string(),
+            None,
+            Some(playlist.playlist_id),
+            "name",
+            Some(existing.name),
+            existing.name_edited_at,
+            existing.name_edited_by,
+            Some(playlist.name.clone()),
+            clamped_ts,
+            device_id,
+            server_now,
+        );
+
+        Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: Some(conflict),
         })
     }
 }
@@ -357,9 +719,30 @@ async fn apply_track_upsert(
     tx: &mut Transaction<'_, Postgres>,
     device_id: Uuid,
     base_version: i64,
+    server_now: DateTime<Utc>,
     track: &mut Track,
-) -> Result<Track, ServerError> {
-    if base_version == 0 {
+) -> Result<LwwOutcome<Track>, ServerError> {
+    let clamped_ts = clamp_edited_at(track.filename_edited_at, server_now);
+
+    let existing = sqlx::query!(
+        "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                blob_state, date_added, version, deleted_at, deleted_by
+         FROM tracks
+         WHERE track_id = $1
+         FOR UPDATE",
+        track.track_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let Some(existing) = existing else {
+        if base_version != 0 {
+            return Err(ServerError::conflict(
+                "version_conflict",
+                "track base_version mismatch",
+            ));
+        }
         let row = sqlx::query!(
             "INSERT INTO tracks (
                 track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
@@ -378,7 +761,7 @@ async fn apply_track_upsert(
             track.channels,
             track.bit_depth,
             track.canonical_filename,
-            track.filename_edited_at,
+            clamped_ts,
             device_id,
             track.blob_state,
             track.date_added,
@@ -419,8 +802,15 @@ async fn apply_track_upsert(
             device_id,
         )
         .await?;
-        Ok(out)
-    } else {
+        let new_version = out.version;
+        return Ok(LwwOutcome::Applied {
+            payload: out,
+            new_version,
+            conflict: None,
+        });
+    };
+
+    if base_version == existing.version {
         let row = sqlx::query!(
             "UPDATE tracks
              SET canonical_filename = $2,
@@ -430,18 +820,17 @@ async fn apply_track_upsert(
                  version = version + 1,
                  deleted_at = NULL,
                  deleted_by = NULL
-             WHERE track_id = $1 AND version = $6
+             WHERE track_id = $1
              RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
                        channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
                        blob_state, date_added, version, deleted_at, deleted_by",
             track.track_id,
             track.canonical_filename,
-            track.filename_edited_at,
+            clamped_ts,
             device_id,
             track.blob_state,
-            base_version,
         )
-        .fetch_optional(&mut **tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(|err| {
             map_case_collision(
@@ -450,8 +839,7 @@ async fn apply_track_upsert(
                 &track.track_id.to_string(),
                 &track.canonical_filename,
             )
-        })?
-        .ok_or_else(|| ServerError::conflict("version_conflict", "track base_version mismatch"))?;
+        })?;
 
         let out = Track {
             track_id: row.track_id,
@@ -478,7 +866,136 @@ async fn apply_track_upsert(
             device_id,
         )
         .await?;
-        Ok(out)
+        let new_version = out.version;
+        return Ok(LwwOutcome::Applied {
+            payload: out,
+            new_version,
+            conflict: None,
+        });
+    }
+
+    if track.canonical_filename == existing.canonical_filename {
+        record_blob_deliveries_for_upsert(
+            tx,
+            BlobKind::Track,
+            &existing.track_id.to_string(),
+            device_id,
+        )
+        .await?;
+        return Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: None,
+        });
+    }
+
+    if lww_incoming_wins(
+        clamped_ts,
+        device_id,
+        existing.filename_edited_at,
+        existing.filename_edited_by,
+    ) {
+        let row = sqlx::query!(
+            "UPDATE tracks
+             SET canonical_filename = $2,
+                 filename_edited_at = $3,
+                 filename_edited_by = $4,
+                 blob_state = CASE WHEN tracks.blob_state = 'delivered' THEN 'delivered' ELSE $5 END,
+                 version = version + 1,
+                 deleted_at = NULL,
+                 deleted_by = NULL
+             WHERE track_id = $1
+             RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                       channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                       blob_state, date_added, version, deleted_at, deleted_by",
+            track.track_id,
+            track.canonical_filename,
+            clamped_ts,
+            device_id,
+            track.blob_state,
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|err| {
+            map_case_collision(
+                err,
+                CatalogEntityType::Track,
+                &track.track_id.to_string(),
+                &track.canonical_filename,
+            )
+        })?;
+
+        let out = Track {
+            track_id: row.track_id,
+            codec: row.codec,
+            stream_hash: row.stream_hash,
+            byte_size: row.byte_size,
+            duration_ms: row.duration_ms,
+            sample_rate_hz: row.sample_rate_hz,
+            channels: row.channels,
+            bit_depth: row.bit_depth,
+            canonical_filename: row.canonical_filename,
+            filename_edited_at: row.filename_edited_at,
+            filename_edited_by: row.filename_edited_by,
+            blob_state: row.blob_state,
+            date_added: row.date_added,
+            version: row.version,
+            deleted_at: row.deleted_at,
+            deleted_by: row.deleted_by,
+        };
+        record_blob_deliveries_for_upsert(
+            tx,
+            BlobKind::Track,
+            &out.track_id.to_string(),
+            device_id,
+        )
+        .await?;
+
+        let conflict = make_lww_conflict(
+            CatalogEntityType::Track,
+            out.track_id.to_string(),
+            Some(out.track_id),
+            None,
+            "canonical_filename",
+            Some(out.canonical_filename.clone()),
+            out.filename_edited_at,
+            out.filename_edited_by,
+            Some(existing.canonical_filename),
+            existing.filename_edited_at,
+            existing.filename_edited_by,
+            server_now,
+        );
+        let new_version = out.version;
+        Ok(LwwOutcome::Applied {
+            payload: out,
+            new_version,
+            conflict: Some(conflict),
+        })
+    } else {
+        record_blob_deliveries_for_upsert(
+            tx,
+            BlobKind::Track,
+            &existing.track_id.to_string(),
+            device_id,
+        )
+        .await?;
+        let conflict = make_lww_conflict(
+            CatalogEntityType::Track,
+            existing.track_id.to_string(),
+            Some(existing.track_id),
+            None,
+            "canonical_filename",
+            Some(existing.canonical_filename),
+            existing.filename_edited_at,
+            existing.filename_edited_by,
+            Some(track.canonical_filename.clone()),
+            clamped_ts,
+            device_id,
+            server_now,
+        );
+        Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: Some(conflict),
+        })
     }
 }
 
@@ -487,8 +1004,31 @@ async fn apply_membership_upsert(
     device_id: Uuid,
     base_version: i64,
     membership: &mut PlaylistMembership,
-) -> Result<PlaylistMembership, ServerError> {
+) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
     if base_version == 0 {
+        if let Some(existing) = sqlx::query!(
+            "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
+             FROM playlist_memberships
+             WHERE playlist_id = $1 AND track_id = $2
+             FOR UPDATE",
+            membership.playlist_id,
+            membership.track_id,
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        {
+            if existing.deleted_at.is_none() {
+                return Ok(LwwOutcome::KeptExisting {
+                    existing_version: existing.version,
+                    conflict: None,
+                });
+            }
+            return Err(ServerError::conflict(
+                "version_conflict",
+                "playlist_membership base_version mismatch",
+            ));
+        }
+
         let row = sqlx::query!(
             "INSERT INTO playlist_memberships (playlist_id, track_id, added_at, added_by, version)
              VALUES ($1, $2, $3, $4, 1)
@@ -501,7 +1041,7 @@ async fn apply_membership_upsert(
         .fetch_one(&mut **tx)
         .await?;
 
-        Ok(PlaylistMembership {
+        let out = PlaylistMembership {
             playlist_id: row.playlist_id,
             track_id: row.track_id,
             added_at: row.added_at,
@@ -509,6 +1049,11 @@ async fn apply_membership_upsert(
             version: row.version,
             deleted_at: row.deleted_at,
             deleted_by: row.deleted_by,
+        };
+        Ok(LwwOutcome::Applied {
+            payload: serde_json::to_value(&out)?,
+            new_version: out.version,
+            conflict: None,
         })
     } else {
         let row = sqlx::query!(
@@ -535,7 +1080,7 @@ async fn apply_membership_upsert(
             )
         })?;
 
-        Ok(PlaylistMembership {
+        let out = PlaylistMembership {
             playlist_id: row.playlist_id,
             track_id: row.track_id,
             added_at: row.added_at,
@@ -543,6 +1088,11 @@ async fn apply_membership_upsert(
             version: row.version,
             deleted_at: row.deleted_at,
             deleted_by: row.deleted_by,
+        };
+        Ok(LwwOutcome::Applied {
+            payload: serde_json::to_value(&out)?,
+            new_version: out.version,
+            conflict: None,
         })
     }
 }
@@ -551,9 +1101,29 @@ async fn apply_track_tag_upsert(
     tx: &mut Transaction<'_, Postgres>,
     device_id: Uuid,
     base_version: i64,
-    tag: &TrackTag,
-) -> Result<TrackTag, ServerError> {
-    if base_version == 0 {
+    server_now: DateTime<Utc>,
+    tag: &mut TrackTag,
+) -> Result<LwwOutcome<TrackTag>, ServerError> {
+    let clamped_ts = clamp_edited_at(tag.edited_at, server_now);
+
+    let existing = sqlx::query!(
+        "SELECT track_id, field_name, field_value, edited_at, edited_by, version
+         FROM track_tags
+         WHERE track_id = $1 AND field_name = $2
+         FOR UPDATE",
+        tag.track_id,
+        tag.field_name,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let Some(existing) = existing else {
+        if base_version != 0 {
+            return Err(ServerError::conflict(
+                "version_conflict",
+                "track_tag base_version mismatch",
+            ));
+        }
         let row = sqlx::query!(
             "INSERT INTO track_tags (track_id, field_name, field_value, edited_at, edited_by, version)
              VALUES ($1, $2, $3, $4, $5, 1)
@@ -561,49 +1131,139 @@ async fn apply_track_tag_upsert(
             tag.track_id,
             tag.field_name,
             tag.field_value,
-            tag.edited_at,
+            clamped_ts,
             device_id,
         )
         .fetch_one(&mut **tx)
         .await?;
 
-        Ok(TrackTag {
+        let out = TrackTag {
             track_id: row.track_id,
             field_name: row.field_name,
             field_value: row.field_value,
             edited_at: row.edited_at,
             edited_by: row.edited_by,
             version: row.version,
-        })
-    } else {
+        };
+        let new_version = out.version;
+        return Ok(LwwOutcome::Applied {
+            payload: out,
+            new_version,
+            conflict: None,
+        });
+    };
+
+    if base_version == existing.version {
         let row = sqlx::query!(
             "UPDATE track_tags
              SET field_value = $3,
                  edited_at = $4,
                  edited_by = $5,
                  version = version + 1
-             WHERE track_id = $1 AND field_name = $2 AND version = $6
+             WHERE track_id = $1 AND field_name = $2
              RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
             tag.track_id,
             tag.field_name,
             tag.field_value,
-            tag.edited_at,
+            clamped_ts,
             device_id,
-            base_version,
         )
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(|| {
-            ServerError::conflict("version_conflict", "track_tag base_version mismatch")
-        })?;
+        .fetch_one(&mut **tx)
+        .await?;
 
-        Ok(TrackTag {
+        let out = TrackTag {
             track_id: row.track_id,
             field_name: row.field_name,
             field_value: row.field_value,
             edited_at: row.edited_at,
             edited_by: row.edited_by,
             version: row.version,
+        };
+        let new_version = out.version;
+        return Ok(LwwOutcome::Applied {
+            payload: out,
+            new_version,
+            conflict: None,
+        });
+    }
+
+    if tag.field_value == existing.field_value {
+        return Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: None,
+        });
+    }
+
+    let entity_id = format!("{}:{}", tag.track_id, tag.field_name);
+    if lww_incoming_wins(
+        clamped_ts,
+        device_id,
+        existing.edited_at,
+        existing.edited_by,
+    ) {
+        let row = sqlx::query!(
+            "UPDATE track_tags
+             SET field_value = $3,
+                 edited_at = $4,
+                 edited_by = $5,
+                 version = version + 1
+             WHERE track_id = $1 AND field_name = $2
+             RETURNING track_id, field_name, field_value, edited_at, edited_by, version",
+            tag.track_id,
+            tag.field_name,
+            tag.field_value,
+            clamped_ts,
+            device_id,
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+
+        let out = TrackTag {
+            track_id: row.track_id,
+            field_name: row.field_name,
+            field_value: row.field_value,
+            edited_at: row.edited_at,
+            edited_by: row.edited_by,
+            version: row.version,
+        };
+        let conflict = make_lww_conflict(
+            CatalogEntityType::TrackTag,
+            entity_id,
+            Some(out.track_id),
+            None,
+            &out.field_name,
+            out.field_value.clone(),
+            out.edited_at,
+            out.edited_by,
+            existing.field_value,
+            existing.edited_at,
+            existing.edited_by,
+            server_now,
+        );
+        let new_version = out.version;
+        Ok(LwwOutcome::Applied {
+            payload: out,
+            new_version,
+            conflict: Some(conflict),
+        })
+    } else {
+        let conflict = make_lww_conflict(
+            CatalogEntityType::TrackTag,
+            entity_id,
+            Some(existing.track_id),
+            None,
+            &existing.field_name,
+            existing.field_value,
+            existing.edited_at,
+            existing.edited_by,
+            tag.field_value.clone(),
+            clamped_ts,
+            device_id,
+            server_now,
+        );
+        Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: Some(conflict),
         })
     }
 }
