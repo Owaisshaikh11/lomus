@@ -1089,3 +1089,456 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
         ))
         .await;
 }
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergence(pool: PgPool) {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile, TaggedFileExt};
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::probe::Probe;
+    use lofty::tag::{Accessor, Tag};
+    use lomus_core::{inspect_audio_file, scan_library, sync_device};
+    use std::time::{Duration as StdDuration, UNIX_EPOCH};
+
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool, "sync-secret", Some(r2_cfg.clone())).await;
+    let r2_client = R2Client::new(r2_cfg).unwrap();
+    let tmp = TempDir::new().unwrap();
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    std::fs::create_dir_all(&lib_a).unwrap();
+    std::fs::create_dir_all(&lib_b).unwrap();
+
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+    let creds = MemoryCredentialStore::new();
+
+    init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "device-a",
+            platform: "linux",
+            bootstrap_secret: "sync-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "device-b",
+            platform: "android",
+            bootstrap_secret: "sync-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Part A: Both Devices scan the exact same audio stream offline with differing tags.
+    let path_a = lib_a.join("MixA").join("horizon.flac");
+    let path_b = lib_b.join("MixB").join("horizon.flac");
+    copy_sample_flac(&path_a);
+    copy_sample_flac(&path_b);
+
+    let art_a_bytes = minimal_png_bytes(0x11);
+    let art_b_bytes = minimal_png_bytes(0x22);
+    let art_a_hash = hex::encode(Sha256::digest(&art_a_bytes));
+    let art_b_hash = hex::encode(Sha256::digest(&art_b_bytes));
+
+    {
+        let mut tf = Probe::open(&path_a)
+            .unwrap()
+            .guess_file_type()
+            .unwrap()
+            .read()
+            .unwrap();
+        let ptype = tf.primary_tag_type();
+        if tf.tag(ptype).is_none() {
+            tf.insert_tag(Tag::new(ptype));
+        }
+        let tag = tf.tag_mut(ptype).unwrap();
+        tag.set_title("Alpha".to_string());
+        tag.set_album("Shared Album".to_string());
+        tag.push_picture(
+            Picture::unchecked(art_a_bytes)
+                .pic_type(PictureType::CoverFront)
+                .mime_type(MimeType::Png)
+                .build(),
+        );
+        tf.save_to_path(&path_a, WriteOptions::default()).unwrap();
+    }
+    {
+        let mut tf = Probe::open(&path_b)
+            .unwrap()
+            .guess_file_type()
+            .unwrap()
+            .read()
+            .unwrap();
+        let ptype = tf.primary_tag_type();
+        if tf.tag(ptype).is_none() {
+            tf.insert_tag(Tag::new(ptype));
+        }
+        let tag = tf.tag_mut(ptype).unwrap();
+        tag.set_title("Beta".to_string());
+        tag.set_artist("Artist B".to_string());
+        tag.push_picture(
+            Picture::unchecked(art_b_bytes)
+                .pic_type(PictureType::CoverFront)
+                .mime_type(MimeType::Png)
+                .build(),
+        );
+        tf.save_to_path(&path_b, WriteOptions::default()).unwrap();
+    }
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path_a)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + StdDuration::from_secs(1_700_000_000))
+        .unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path_b)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + StdDuration::from_secs(1_700_002_000))
+        .unwrap();
+
+    scan_library(&store_a, &lib_a).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    scan_library(&store_b, &lib_b).unwrap();
+
+    // Device A syncs first; Device B must remap its local Track UUID cleanly and emit initial_divergence.
+    sync_device(&store_a, &creds).await.unwrap();
+    sync_device(&store_b, &creds).await.unwrap();
+    sync_device(&store_a, &creds).await.unwrap();
+
+    let tracks_a = store_a.list_tracks().unwrap();
+    let tracks_b = store_b.list_tracks().unwrap();
+    assert_eq!(tracks_a.len(), 1);
+    assert_eq!(tracks_b.len(), 1);
+    let track_id = tracks_a[0].track_id;
+    assert_eq!(tracks_b[0].track_id, track_id);
+
+    let inspect_a = inspect_audio_file(&path_a).unwrap();
+    let inspect_b = inspect_audio_file(&path_b).unwrap();
+    for insp in [&inspect_a, &inspect_b] {
+        assert_eq!(insp.tags.title.as_deref(), Some("Beta"));
+        assert_eq!(insp.tags.artist.as_deref(), Some("Artist B"));
+        assert_eq!(insp.tags.album.as_deref(), Some("Shared Album"));
+        assert_eq!(
+            insp.tags.cover_art.as_ref().map(|c| c.art_hash.as_str()),
+            Some(art_b_hash.as_str())
+        );
+    }
+
+    let conflicts_a = store_a.list_sync_conflicts(true).unwrap();
+    let conflicts_b = store_b.list_sync_conflicts(true).unwrap();
+    assert_eq!(conflicts_a.len(), conflicts_b.len());
+    assert!(
+        conflicts_b
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::InitialDivergence
+                && c.field_name == "title"
+                && c.winning_value.as_deref() == Some("Beta")
+                && c.losing_value.as_deref() == Some("Alpha"))
+    );
+    assert!(
+        conflicts_b
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::InitialDivergence
+                && c.field_name == "cover_art_hash"
+                && c.winning_value.as_deref() == Some(art_b_hash.as_str())
+                && c.losing_value.as_deref() == Some(art_a_hash.as_str()))
+    );
+
+    // Part B: Concurrent offline update_track_tags (disjoint + LWW collision).
+    update_track_tags(
+        &store_a,
+        track_id,
+        &[
+            ("genre", Some("Electronic")),
+            ("rating", Some("5")),
+            ("title", Some("LWW A")),
+        ],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device(&store_a, &creds).await.unwrap();
+
+    // Sleep slightly to guarantee Device B's offline edit is strictly newer than Device A's.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    update_track_tags(
+        &store_b,
+        track_id,
+        &[
+            ("album", Some("Night Drive")),
+            ("notes", Some("Late mix")),
+            ("title", Some("LWW B")),
+        ],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+
+    sync_device(&store_b, &creds).await.unwrap();
+    sync_device(&store_a, &creds).await.unwrap();
+
+    for store in [&store_a, &store_b] {
+        let tags: HashMap<String, Option<String>> = store
+            .list_track_tags(track_id)
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.field_name, t.field_value))
+            .collect();
+        assert_eq!(
+            tags.get("genre").and_then(|v| v.as_deref()),
+            Some("Electronic")
+        );
+        assert_eq!(tags.get("rating").and_then(|v| v.as_deref()), Some("5"));
+        assert_eq!(
+            tags.get("album").and_then(|v| v.as_deref()),
+            Some("Night Drive")
+        );
+        assert_eq!(
+            tags.get("notes").and_then(|v| v.as_deref()),
+            Some("Late mix")
+        );
+        assert_eq!(tags.get("title").and_then(|v| v.as_deref()), Some("LWW B"));
+
+        let lww_conflicts = store.list_sync_conflicts(true).unwrap();
+        assert!(
+            lww_conflicts
+                .iter()
+                .any(|c| c.conflict_kind == ConflictKind::LwwCollision
+                    && c.field_name == "title"
+                    && c.winning_value.as_deref() == Some("LWW B")
+                    && c.losing_value.as_deref() == Some("LWW A"))
+        );
+    }
+
+    let _ = r2_client
+        .delete_object(&blob_r2_key(lomus_core::BlobKind::CoverArt, &art_a_hash))
+        .await;
+    let _ = r2_client
+        .delete_object(&blob_r2_key(lomus_core::BlobKind::CoverArt, &art_b_hash))
+        .await;
+    let _ = r2_client
+        .delete_object(&blob_r2_key(
+            lomus_core::BlobKind::Track,
+            &track_id.to_string(),
+        ))
+        .await;
+}
+
+struct PlaylistLockFsOps {
+    locked_substr: String,
+    locked: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl lomus_core::FsOps for PlaylistLockFsOps {
+    fn rename_file(&self, from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        if self.locked.load(std::sync::atomic::Ordering::SeqCst)
+            && (from.to_string_lossy().contains(&self.locked_substr)
+                || to.to_string_lossy().contains(&self.locked_substr))
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ResourceBusy,
+                "simulated sharing violation",
+            ));
+        }
+        std::fs::rename(from, to)
+    }
+
+    fn rename_dir(&self, from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        std::fs::rename(from, to)
+    }
+
+    fn retry_delays(&self) -> Vec<std::time::Duration> {
+        vec![
+            std::time::Duration::from_millis(5),
+            std::time::Duration::from_millis(5),
+        ]
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross_playlist_renames(
+    pool: PgPool,
+) {
+    use lomus_core::{sync_device, update_canonical_filename};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool, "sync-secret", Some(r2_cfg.clone())).await;
+    let r2_client = R2Client::new(r2_cfg).unwrap();
+    let tmp = TempDir::new().unwrap();
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    std::fs::create_dir_all(&lib_a).unwrap();
+    std::fs::create_dir_all(&lib_b).unwrap();
+
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+    let creds = MemoryCredentialStore::new();
+
+    init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "device-a",
+            platform: "linux",
+            bootstrap_secret: "sync-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "device-b",
+            platform: "windows",
+            bootstrap_secret: "sync-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Seed Track 1 in two Playlists on A.
+    copy_sample_flac(&lib_a.join("Favorites").join("Initial.flac"));
+    copy_sample_flac(&lib_a.join("Roadtrip").join("Initial.flac"));
+    sync_device(&store_a, &creds).await.unwrap();
+    // Device B downloads Track 1 into Favorites and Roadtrip.
+    sync_device(&store_b, &creds).await.unwrap();
+
+    let t1 = store_a
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.codec == "flac")
+        .unwrap()
+        .track_id;
+
+    // 1. Cross-OS sanitization + atomic rename across BOTH Playlists (with sharing violation recovery on B).
+    let sanitized =
+        update_canonical_filename(&store_a, t1, "Live: Part 1?.flac", &RealFsOps).unwrap();
+    assert_eq!(sanitized, "Live_ Part 1_.flac");
+    assert!(lib_a.join("Favorites").join("Live_ Part 1_.flac").exists());
+    assert!(lib_a.join("Roadtrip").join("Live_ Part 1_.flac").exists());
+    assert!(!lib_a.join("Favorites").join("Initial.flac").exists());
+    assert!(!lib_a.join("Roadtrip").join("Initial.flac").exists());
+
+    sync_device(&store_a, &creds).await.unwrap();
+
+    let locked = Arc::new(AtomicBool::new(true));
+    let lock_fs = PlaylistLockFsOps {
+        locked_substr: "Roadtrip".to_string(),
+        locked: Arc::clone(&locked),
+    };
+    let sum_b_locked = sync_device_with_options(
+        &store_b,
+        &creds,
+        SyncOptions {
+            fs_ops: &lock_fs,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b_locked.deferred_fs_ops, 1);
+    assert!(lib_b.join("Favorites").join("Live_ Part 1_.flac").exists());
+    assert!(lib_b.join("Roadtrip").join("Initial.flac").exists());
+
+    locked.store(false, Ordering::SeqCst);
+    let sum_b_unlocked = sync_device_with_options(
+        &store_b,
+        &creds,
+        SyncOptions {
+            fs_ops: &lock_fs,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(sum_b_unlocked.drained_fs_ops, 1);
+    assert!(lib_b.join("Roadtrip").join("Live_ Part 1_.flac").exists());
+    assert!(!lib_b.join("Roadtrip").join("Initial.flac").exists());
+
+    // 2. Concurrent offline 409 case_collision disambiguation:
+    // Device B renames t1 offline to "taken.flac" BEFORE knowing Device A concurrently created "Taken.flac" (distinct stream_hash)!
+    update_canonical_filename(&store_b, t1, "taken.flac", &RealFsOps).unwrap();
+    let flac_fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("lomus-core")
+        .join("tests")
+        .join("fixtures")
+        .join("sample.flac");
+    let mut distinct_flac = std::fs::read(&flac_fixture).unwrap();
+    distinct_flac[26] ^= 0xFF;
+    std::fs::write(lib_a.join("Favorites").join("Taken.flac"), distinct_flac).unwrap();
+    sync_device(&store_a, &creds).await.unwrap();
+
+    let sum_b_col = sync_device(&store_b, &creds).await.unwrap();
+    assert!(
+        sum_b_col
+            .warnings
+            .iter()
+            .any(|w| w.contains("Disambiguated")),
+        "expected case_collision disambiguation warning: {:?}",
+        sum_b_col.warnings
+    );
+    let t1_after = store_b
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.track_id == t1)
+        .unwrap();
+    assert_eq!(t1_after.canonical_filename, "taken (2).flac");
+    assert!(lib_b.join("Favorites").join("taken (2).flac").exists());
+    assert!(lib_b.join("Roadtrip").join("taken (2).flac").exists());
+
+    sync_device(&store_a, &creds).await.unwrap();
+    assert!(lib_a.join("Favorites").join("taken (2).flac").exists());
+    assert!(lib_a.join("Roadtrip").join("taken (2).flac").exists());
+
+    // 3. Case-only rename across all Playlists on both Devices.
+    update_canonical_filename(&store_a, t1, "Taken (2).flac", &RealFsOps).unwrap();
+    sync_device(&store_a, &creds).await.unwrap();
+    sync_device(&store_b, &creds).await.unwrap();
+
+    for root in [&lib_a, &lib_b] {
+        for playlist in ["Favorites", "Roadtrip"] {
+            let names: Vec<String> = std::fs::read_dir(root.join(playlist))
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect();
+            assert!(
+                names.iter().any(|n| n == "Taken (2).flac"),
+                "expected exact case 'Taken (2).flac' in {playlist}, got {names:?}"
+            );
+        }
+    }
+
+    for trk in store_a.list_tracks().unwrap() {
+        let _ = r2_client
+            .delete_object(&blob_r2_key(
+                lomus_core::BlobKind::Track,
+                &trk.track_id.to_string(),
+            ))
+            .await;
+    }
+}

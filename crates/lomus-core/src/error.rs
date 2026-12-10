@@ -35,6 +35,9 @@ pub enum CoreError {
     #[error("invalid tag field or value: {0}")]
     InvalidTagField(String),
 
+    #[error("track {0} not found in local catalog")]
+    TrackNotFound(uuid::Uuid),
+
     #[error("device is not initialized")]
     NotInitialized,
 

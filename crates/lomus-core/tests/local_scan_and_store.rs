@@ -406,3 +406,193 @@ fn local_store_sync_conflicts_pruning_and_cover_art_gc_protection() {
         created_at: now,
     };
 }
+
+#[test]
+fn scan_library_detects_initial_divergence_picks_non_empty_then_newest_mtime_and_syncs_tags() {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile, TaggedFileExt};
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::probe::Probe;
+    use lofty::tag::{Accessor, Tag};
+    use lomus_core::{ConflictKind, inspect_audio_file};
+    use sha2::{Digest, Sha256};
+    use std::time::{Duration as StdDuration, UNIX_EPOCH};
+
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("lomus.db");
+    let lib_root = tmp.path().join("library");
+    fs::create_dir_all(&lib_root).unwrap();
+
+    let store = LocalStore::open(&db_path).unwrap();
+    let device_id = Uuid::new_v4();
+    store
+        .set_device_registration(device_id, "http://127.0.0.1:8080", &lib_root)
+        .unwrap();
+
+    let fixture_flac = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("sample.flac");
+    let copy_older = lib_root.join("Favorites").join("horizon.flac");
+    let copy_newer = lib_root.join("Roadtrip").join("horizon.flac");
+    fs::create_dir_all(copy_older.parent().unwrap()).unwrap();
+    fs::create_dir_all(copy_newer.parent().unwrap()).unwrap();
+    fs::copy(&fixture_flac, &copy_older).unwrap();
+    fs::copy(&fixture_flac, &copy_newer).unwrap();
+
+    let art_a = vec![
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82, 0x01,
+    ];
+    let mut art_b = art_a.clone();
+    *art_b.last_mut().unwrap() = 0x02;
+    let art_a_hash = hex::encode(Sha256::digest(&art_a));
+    let art_b_hash = hex::encode(Sha256::digest(&art_b));
+
+    // Favorites/horizon.flac: older copy with title="Old Title", common artist, non-empty album, art_a
+    {
+        let mut tf = Probe::open(&copy_older)
+            .unwrap()
+            .guess_file_type()
+            .unwrap()
+            .read()
+            .unwrap();
+        let ptype = tf.primary_tag_type();
+        if tf.tag(ptype).is_none() {
+            tf.insert_tag(Tag::new(ptype));
+        }
+        let tag = tf.tag_mut(ptype).unwrap();
+        tag.set_title("Old Title".to_string());
+        tag.set_artist("Common Artist".to_string());
+        tag.set_album("Older NonEmpty Album".to_string());
+        tag.push_picture(
+            Picture::unchecked(art_a.clone())
+                .pic_type(PictureType::CoverFront)
+                .mime_type(MimeType::Png)
+                .build(),
+        );
+        tf.save_to_path(&copy_older, WriteOptions::default())
+            .unwrap();
+    }
+
+    // Roadtrip/horizon.flac: newer copy with title="New Title", common artist, no album, genre="Ambient", art_b
+    {
+        let mut tf = Probe::open(&copy_newer)
+            .unwrap()
+            .guess_file_type()
+            .unwrap()
+            .read()
+            .unwrap();
+        let ptype = tf.primary_tag_type();
+        if tf.tag(ptype).is_none() {
+            tf.insert_tag(Tag::new(ptype));
+        }
+        let tag = tf.tag_mut(ptype).unwrap();
+        tag.set_title("New Title".to_string());
+        tag.set_artist("Common Artist".to_string());
+        tag.set_genre("Ambient".to_string());
+        tag.push_picture(
+            Picture::unchecked(art_b.clone())
+                .pic_type(PictureType::CoverFront)
+                .mime_type(MimeType::Png)
+                .build(),
+        );
+        tf.save_to_path(&copy_newer, WriteOptions::default())
+            .unwrap();
+    }
+
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&copy_older)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + StdDuration::from_secs(1_700_000_000))
+        .unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&copy_newer)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + StdDuration::from_secs(1_700_001_000))
+        .unwrap();
+
+    scan_library(&store, &lib_root).unwrap();
+
+    let conflicts = store.list_sync_conflicts(true).unwrap();
+    assert!(!conflicts.is_empty());
+    assert!(
+        conflicts
+            .iter()
+            .all(|c| c.conflict_kind == ConflictKind::InitialDivergence)
+    );
+    // Identical field ("artist") must NOT produce a conflict.
+    assert!(!conflicts.iter().any(|c| c.field_name == "artist"));
+
+    // title: newest mtime wins ("New Title" beats "Old Title").
+    let title_conflict = conflicts.iter().find(|c| c.field_name == "title").unwrap();
+    assert_eq!(title_conflict.winning_value.as_deref(), Some("New Title"));
+    assert_eq!(title_conflict.losing_value.as_deref(), Some("Old Title"));
+
+    // album: non-empty wins even when coming from the older file.
+    let album_conflict = conflicts.iter().find(|c| c.field_name == "album").unwrap();
+    assert_eq!(
+        album_conflict.winning_value.as_deref(),
+        Some("Older NonEmpty Album")
+    );
+    assert_eq!(album_conflict.losing_value.as_deref(), None);
+
+    // genre: non-empty wins.
+    let genre_conflict = conflicts.iter().find(|c| c.field_name == "genre").unwrap();
+    assert_eq!(genre_conflict.winning_value.as_deref(), Some("Ambient"));
+    assert_eq!(genre_conflict.losing_value.as_deref(), None);
+
+    // cover_art_hash: newest wins (art_b) AND both Cover Art blobs are cached & queued for revertability.
+    let art_conflict = conflicts
+        .iter()
+        .find(|c| c.field_name == "cover_art_hash")
+        .unwrap();
+    assert_eq!(
+        art_conflict.winning_value.as_deref(),
+        Some(art_b_hash.as_str())
+    );
+    assert_eq!(
+        art_conflict.losing_value.as_deref(),
+        Some(art_a_hash.as_str())
+    );
+    assert!(store.load_cached_cover_art(&art_a_hash).unwrap().is_some());
+    assert!(store.load_cached_cover_art(&art_b_hash).unwrap().is_some());
+
+    let outbox = store.pending_outbox().unwrap();
+    assert_eq!(
+        outbox
+            .iter()
+            .filter(|i| i.entity_type == CatalogEntityType::SyncConflict)
+            .count(),
+        4
+    );
+
+    // Both copies on disk must converge onto the deterministic winning tags.
+    let older_after = inspect_audio_file(&copy_older).unwrap();
+    let newer_after = inspect_audio_file(&copy_newer).unwrap();
+    assert_eq!(older_after.tags.title.as_deref(), Some("New Title"));
+    assert_eq!(older_after.tags.artist.as_deref(), Some("Common Artist"));
+    assert_eq!(
+        older_after.tags.album.as_deref(),
+        Some("Older NonEmpty Album")
+    );
+    assert_eq!(older_after.tags.genre.as_deref(), Some("Ambient"));
+    assert_eq!(
+        older_after
+            .tags
+            .cover_art
+            .as_ref()
+            .map(|c| c.art_hash.as_str()),
+        Some(art_b_hash.as_str())
+    );
+    assert_eq!(newer_after.tags.title.as_deref(), Some("New Title"));
+    assert_eq!(
+        newer_after.tags.album.as_deref(),
+        Some("Older NonEmpty Album")
+    );
+}

@@ -1273,15 +1273,21 @@ fn place_existing_track_into_missing_playlists(
     let tmp_dir = ctx.library_root.join(".lomus").join("tmp");
     fs::create_dir_all(&tmp_dir)?;
 
-    let existing_digest = ctx
-        .store
-        .list_local_files()?
-        .into_iter()
+    let local_files = ctx.store.list_local_files()?;
+    let existing_digest = local_files
+        .iter()
         .find(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
-        .map(|lf| lf.last_tags_digest)
+        .map(|lf| lf.last_tags_digest.clone())
         .unwrap_or_default();
 
     for playlist_name in target_playlists {
+        if local_files.iter().any(|lf| {
+            lf.playlist_name == *playlist_name
+                && lf.codec == track.codec
+                && lf.stream_hash == track.stream_hash
+        }) {
+            continue;
+        }
         let playlist_dir = ctx.library_root.join(playlist_name);
         fs::create_dir_all(&playlist_dir)?;
         let rel_path = format!("{playlist_name}/{}", track.canonical_filename);

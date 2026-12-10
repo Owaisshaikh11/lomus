@@ -6,20 +6,31 @@ use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
 use crate::domain::{
     CatalogEntityType, ConflictResolution, CoverArtBlob, MutationOp, PendingFsOp,
-    PendingFsOpPayload, Playlist, ScanSummary, SyncMode, Track, TrackTag, validate_track_tag_field,
+    PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary, SyncConflict, SyncMode, Track,
+    TrackTag, validate_track_tag_field,
 };
 use crate::error::CoreError;
-use crate::fs_ops::{FsOps, RealFsOps, retry_on_sharing_violation};
+use crate::fs_ops::{
+    FsOps, RealFsOps, can_rename_target, rename_path_with_retry, retry_on_sharing_violation,
+};
 use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery, generate_tls_identity};
 use crate::protocol::{
     ApiErrorBody, CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest,
     CatalogMutationsResponse, CollisionErrorDetails, InitDeviceRequest, InitDeviceResponse,
     MutationItem, ResolveConflictRequest, ResolveConflictResponse,
 };
-use crate::sanitize::{disambiguate_canonical_filename, disambiguate_playlist_name};
-use crate::scanner::{enqueue_outbox, scan_library_internal, update_local_files_for_dir_rename};
-use crate::store::{LocalStore, enqueue_pending_fs_op_tx, upsert_local_cover_art};
-use chrono::Utc;
+use crate::sanitize::{
+    disambiguate_canonical_filename, disambiguate_playlist_name, sanitize_canonical_filename,
+};
+use crate::scanner::{
+    DivergenceCandidate, build_initial_divergence_conflict, coalesce_track_tag_outbox,
+    enqueue_outbox, normalize_divergence_value, resolve_initial_divergence_side,
+    scan_library_internal, truncate_utc_micros, update_local_files_for_dir_rename,
+};
+use crate::store::{
+    LocalStore, enqueue_pending_fs_op_tx, upsert_local_cover_art, upsert_local_sync_conflict,
+};
+use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -174,7 +185,7 @@ pub fn update_track_tags(
         validate_track_tag_field(field, value).map_err(CoreError::InvalidTagField)?;
     }
 
-    let now = Utc::now();
+    let now = truncate_utc_micros(Utc::now());
     let mut embedded_touched = cover_art.is_some();
 
     if let Some(art) = cover_art {
@@ -247,44 +258,37 @@ pub fn update_track_tags(
                 edited_by: device_id,
                 version: existing_version,
             };
-            let payload_json = serde_json::to_string(&tag)?;
+            let _ = &entity_id;
 
-            // Coalesce consecutive offline edits to the same tag field before syncing.
-            let updated_existing = conn.execute(
-                "UPDATE sync_outbox
-                 SET payload_json = ?2, created_at = ?3
-                 WHERE entity_type = 'track_tag' AND entity_id = ?1",
-                params![entity_id, payload_json, now.to_rfc3339()],
-            )?;
-            if updated_existing == 0 {
-                enqueue_outbox(
-                    conn,
-                    CatalogEntityType::TrackTag,
-                    &entity_id,
-                    MutationOp::Upsert,
-                    existing_version,
-                    serde_json::to_value(&tag)?,
-                    now,
+            coalesce_track_tag_outbox(conn, &tag, existing_version, now)?;
+
+            let track_in_catalog: bool = conn
+                .query_row(
+                    "SELECT 1 FROM tracks WHERE track_id = ?1",
+                    params![track_id.to_string()],
+                    |_| Ok(true),
+                )
+                .optional()?
+                .unwrap_or(false);
+            if track_in_catalog {
+                conn.execute(
+                    "INSERT INTO track_tags (
+                        track_id, field_name, field_value, edited_at, edited_by, version
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                     ON CONFLICT(track_id, field_name) DO UPDATE SET
+                        field_value = excluded.field_value,
+                        edited_at = excluded.edited_at,
+                        edited_by = excluded.edited_by",
+                    params![
+                        track_id.to_string(),
+                        field_name,
+                        normalized,
+                        now.to_rfc3339(),
+                        device_id.to_string(),
+                        existing_version,
+                    ],
                 )?;
             }
-
-            conn.execute(
-                "INSERT INTO track_tags (
-                    track_id, field_name, field_value, edited_at, edited_by, version
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(track_id, field_name) DO UPDATE SET
-                    field_value = excluded.field_value,
-                    edited_at = excluded.edited_at,
-                    edited_by = excluded.edited_by",
-                params![
-                    track_id.to_string(),
-                    field_name,
-                    normalized,
-                    now.to_rfc3339(),
-                    device_id.to_string(),
-                    existing_version,
-                ],
-            )?;
         }
 
         Ok(())
@@ -301,6 +305,132 @@ pub fn update_track_tags(
         materialize_track_tags_on_disk(&mut ctx, track_id)?;
     }
     Ok(ctx.warnings)
+}
+
+/// Updates a **Track**'s **Canonical Filename** (with cross-OS sanitization + LWW timestamp),
+/// queues the mutation in `sync_outbox`, and atomically renames every local **Playlist** copy.
+pub fn update_canonical_filename(
+    store: &LocalStore,
+    track_id: Uuid,
+    new_filename: &str,
+    fs_ops: &dyn FsOps,
+) -> Result<String, CoreError> {
+    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
+    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+
+    if new_filename.trim().is_empty() {
+        return Err(CoreError::InvalidTagField(
+            "canonical filename cannot be empty".to_string(),
+        ));
+    }
+    let sanitized = sanitize_canonical_filename(new_filename);
+    let now = truncate_utc_micros(Utc::now());
+
+    let final_filename = store.with_tx(|conn| {
+        let mut active_names_ci: HashMap<String, Uuid> = HashMap::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT track_id, canonical_filename FROM tracks WHERE deleted_at IS NULL",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (tid_raw, fname) = row?;
+                active_names_ci.insert(fname.to_lowercase(), Uuid::parse_str(&tid_raw)?);
+            }
+        }
+
+        let mut track: Option<Track> = None;
+        let outbox = crate::store::read_pending_outbox(conn)?;
+        for item in &outbox {
+            if item.entity_type == CatalogEntityType::Track
+                && item.op == MutationOp::Upsert
+                && let Ok(t) = serde_json::from_value::<Track>(item.payload.clone())
+            {
+                if t.deleted_at.is_none() {
+                    active_names_ci.insert(t.canonical_filename.to_lowercase(), t.track_id);
+                }
+                if t.track_id == track_id {
+                    track = Some(t);
+                }
+            }
+        }
+
+        let mut track = match track {
+            Some(t) => t,
+            None => {
+                let Some(t) = load_track_from_conn(conn, track_id)? else {
+                    return Err(CoreError::TrackNotFound(track_id));
+                };
+                t
+            }
+        };
+        if track.deleted_at.is_some() {
+            return Err(CoreError::TrackNotFound(track_id));
+        }
+
+        let final_name = if active_names_ci
+            .get(&sanitized.to_lowercase())
+            .is_some_and(|&owner| owner != track_id)
+        {
+            disambiguate_canonical_filename(&sanitized, |cand| {
+                active_names_ci
+                    .get(cand)
+                    .is_some_and(|&owner| owner != track_id)
+            })
+        } else {
+            sanitized
+        };
+
+        track.canonical_filename = final_name.clone();
+        track.filename_edited_at = now;
+        track.filename_edited_by = device_id;
+
+        let entity_id = track_id.to_string();
+        let payload_json = serde_json::to_string(&track)?;
+        let updated = conn.execute(
+            "UPDATE sync_outbox
+             SET payload_json = ?2, created_at = ?3
+             WHERE entity_type = 'track' AND entity_id = ?1",
+            params![entity_id, payload_json, now.to_rfc3339()],
+        )?;
+        if updated == 0 {
+            enqueue_outbox(
+                conn,
+                CatalogEntityType::Track,
+                &entity_id,
+                MutationOp::Upsert,
+                track.version,
+                serde_json::to_value(&track)?,
+                now,
+            )?;
+        }
+
+        conn.execute(
+            "UPDATE tracks
+             SET canonical_filename = ?2, filename_edited_at = ?3, filename_edited_by = ?4
+             WHERE track_id = ?1",
+            params![
+                entity_id,
+                final_name,
+                now.to_rfc3339(),
+                device_id.to_string(),
+            ],
+        )?;
+
+        Ok(final_name)
+    })?;
+
+    let mut ctx = SyncDiskContext {
+        store,
+        library_root: &library_root,
+        fs_ops,
+        deferred_count: 0,
+        warnings: Vec::new(),
+    };
+    align_local_track_filenames(&mut ctx, track_id)?;
+    Ok(final_filename)
 }
 
 /// Pulls monotonic `catalog_seq` deltas, scans local audio files, pushes `sync_outbox`,
@@ -363,19 +493,32 @@ pub async fn sync_device_with_options(
 
     let client = reqwest::Client::new();
 
-    // 1. Pull Catalog deltas before scanning so local files match existing Catalog identities.
+    // 1. Pull Catalog deltas before scanning so local files match existing Catalog identities,
+    //    deferring disk writes for entities with pending local outbox edits until after push.
     let initial_deltas = pull_deltas(store, &client, &server_url, &token).await?;
     let mut pulled_deltas = initial_deltas.len();
-    materialize_pulled_deltas(&mut ctx, &initial_deltas)?;
+    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(store)?;
+    let (deferred_tracks, deferred_playlists) = materialize_pulled_deltas_filtering(
+        &mut ctx,
+        &initial_deltas,
+        &pending_tracks,
+        &pending_playlists,
+    )?;
 
     // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
-    let (scan, tracks_needing_catalog_tags) =
+    let (scan, tracks_needing_catalog_tags, _) =
         scan_library_internal(store, &library_root, opts.fs_ops)?;
     ctx.deferred_count += scan.deferred_fs_ops;
     ctx.warnings.extend(scan.warnings.clone());
 
-    for track_id in tracks_needing_catalog_tags {
-        materialize_track_tags_on_disk(&mut ctx, track_id)?;
+    // 3. Reconcile offline-scanned outbox Tracks against pulled Catalog identities.
+    let reconciled_tracks = reconcile_outbox_with_catalog(&mut ctx)?;
+
+    let (pending_tracks_after_merge, _) = pending_outbox_entity_sets(store)?;
+    for track_id in &tracks_needing_catalog_tags {
+        if !pending_tracks_after_merge.contains(track_id) {
+            materialize_track_tags_on_disk(&mut ctx, *track_id)?;
+        }
     }
 
     // 3. Push pending sync_outbox batches, retiring only mutations confirmed in `applied`,
@@ -465,6 +608,23 @@ pub async fn sync_device_with_options(
         let post_push = pull_deltas(store, &client, &server_url, &token).await?;
         pulled_deltas += post_push.len();
         materialize_pulled_deltas(&mut ctx, &post_push)?;
+    }
+
+    // Converge tracks/playlists deferred across initial pull/push or remapped during Phase 3 merge.
+    if !deferred_playlists.is_empty() {
+        let playlists = store.list_playlists()?;
+        for playlist_id in deferred_playlists {
+            if let Some(p) = playlists.iter().find(|p| p.playlist_id == playlist_id) {
+                align_local_playlist_dir(&mut ctx, p)?;
+            }
+        }
+    }
+    let mut final_tracks: HashSet<Uuid> = deferred_tracks.into_iter().collect();
+    final_tracks.extend(reconciled_tracks);
+    final_tracks.extend(tracks_needing_catalog_tags);
+    for track_id in final_tracks {
+        align_local_track_filenames(&mut ctx, track_id)?;
+        materialize_track_tags_on_disk(&mut ctx, track_id)?;
     }
 
     // 5. Stage pending blobs to R2 (when enabled), download missing audio and Cover Art blobs
@@ -592,14 +752,16 @@ fn drain_pending_fs_ops(ctx: &mut SyncDiskContext<'_>) -> Result<usize, CoreErro
             PendingFsOpPayload::RenameDir { from_name, to_name } => {
                 let from_path = ctx.library_root.join(&from_name);
                 let to_path = ctx.library_root.join(&to_name);
-                if !from_path.exists() && to_path.exists() {
+                if !from_path.exists()
+                    && to_path.exists()
+                    && !crate::fs_ops::is_case_only_rename(&from_path, &to_path)
+                {
                     ctx.store.remove_pending_fs_op(op.op_id)?;
                     drained += 1;
                     continue;
                 }
-                let (res, attempts) = retry_on_sharing_violation(ctx.fs_ops, || {
-                    ctx.fs_ops.rename_dir(&from_path, &to_path)
-                });
+                let (res, attempts) =
+                    rename_path_with_retry(ctx.fs_ops, &from_path, &to_path, true);
                 match res {
                     Ok(()) => {
                         ctx.store.with_tx(|conn| {
@@ -630,7 +792,10 @@ fn drain_pending_fs_ops(ctx: &mut SyncDiskContext<'_>) -> Result<usize, CoreErro
             } => {
                 let from_path = ctx.library_root.join(&from_relative_path);
                 let to_path = ctx.library_root.join(&to_relative_path);
-                if !from_path.exists() && to_path.exists() {
+                if !from_path.exists()
+                    && to_path.exists()
+                    && !crate::fs_ops::is_case_only_rename(&from_path, &to_path)
+                {
                     ctx.store.remove_pending_fs_op(op.op_id)?;
                     drained += 1;
                     if let Some(tid) = track_id {
@@ -638,9 +803,8 @@ fn drain_pending_fs_ops(ctx: &mut SyncDiskContext<'_>) -> Result<usize, CoreErro
                     }
                     continue;
                 }
-                let (res, attempts) = retry_on_sharing_violation(ctx.fs_ops, || {
-                    ctx.fs_ops.rename_file(&from_path, &to_path)
-                });
+                let (res, attempts) =
+                    rename_path_with_retry(ctx.fs_ops, &from_path, &to_path, false);
                 match res {
                     Ok(()) => {
                         let new_filename = to_path
@@ -781,34 +945,506 @@ fn apply_track_tags_to_single_file(
     }
 }
 
+fn find_track_in_catalog_or_outbox(
+    store: &LocalStore,
+    track_id: Uuid,
+) -> Result<Option<Track>, CoreError> {
+    if let Some(t) = store
+        .list_tracks()?
+        .into_iter()
+        .find(|t| t.track_id == track_id)
+    {
+        return Ok(Some(t));
+    }
+    for item in store.pending_outbox()? {
+        if item.entity_type == CatalogEntityType::Track
+            && item.op == MutationOp::Upsert
+            && let Ok(t) = serde_json::from_value::<Track>(item.payload)
+            && t.track_id == track_id
+        {
+            return Ok(Some(t));
+        }
+    }
+    Ok(None)
+}
+
+fn load_track_from_conn(conn: &Connection, track_id: Uuid) -> Result<Option<Track>, CoreError> {
+    conn.query_row(
+        "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                blob_state, date_added, version, deleted_at, deleted_by
+         FROM tracks WHERE track_id = ?1",
+        params![track_id.to_string()],
+        |row| {
+            let parse_dt = |raw: String| -> DateTime<Utc> {
+                DateTime::parse_from_rfc3339(&raw)
+                    .map(|dt| dt.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now())
+            };
+            let tid_raw: String = row.get(0)?;
+            let edited_at_raw: String = row.get(9)?;
+            let edited_by_raw: String = row.get(10)?;
+            let date_added_raw: String = row.get(12)?;
+            let deleted_at_raw: Option<String> = row.get(14)?;
+            let deleted_by_raw: Option<String> = row.get(15)?;
+            Ok(Track {
+                track_id: Uuid::parse_str(&tid_raw).unwrap_or(track_id),
+                codec: row.get(1)?,
+                stream_hash: row.get(2)?,
+                byte_size: row.get(3)?,
+                duration_ms: row.get(4)?,
+                sample_rate_hz: row.get(5)?,
+                channels: row.get(6)?,
+                bit_depth: row.get(7)?,
+                canonical_filename: row.get(8)?,
+                filename_edited_at: parse_dt(edited_at_raw),
+                filename_edited_by: Uuid::parse_str(&edited_by_raw).unwrap_or_else(|_| Uuid::nil()),
+                blob_state: row.get(11)?,
+                date_added: parse_dt(date_added_raw),
+                version: row.get(13)?,
+                deleted_at: deleted_at_raw.map(parse_dt),
+                deleted_by: deleted_by_raw.and_then(|s| Uuid::parse_str(&s).ok()),
+            })
+        },
+    )
+    .optional()
+    .map_err(CoreError::from)
+}
+
+fn pending_outbox_entity_sets(
+    store: &LocalStore,
+) -> Result<(HashSet<Uuid>, HashSet<Uuid>), CoreError> {
+    let mut track_ids = HashSet::new();
+    let mut playlist_ids = HashSet::new();
+    for item in store.pending_outbox()? {
+        match item.entity_type {
+            CatalogEntityType::Track => {
+                if let Ok(t) = serde_json::from_value::<Track>(item.payload) {
+                    track_ids.insert(t.track_id);
+                }
+            }
+            CatalogEntityType::TrackTag => {
+                if let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload) {
+                    track_ids.insert(tag.track_id);
+                }
+            }
+            CatalogEntityType::Playlist => {
+                if let Ok(p) = serde_json::from_value::<Playlist>(item.payload) {
+                    playlist_ids.insert(p.playlist_id);
+                }
+            }
+            CatalogEntityType::PlaylistMembership
+            | CatalogEntityType::CoverArt
+            | CatalogEntityType::SyncConflict => {}
+        }
+    }
+    Ok((track_ids, playlist_ids))
+}
+
+fn reconcile_outbox_with_catalog(ctx: &mut SyncDiskContext<'_>) -> Result<Vec<Uuid>, CoreError> {
+    let device_id = ctx.store.get_device_id()?.unwrap_or_else(Uuid::nil);
+    let now = truncate_utc_micros(Utc::now());
+
+    ctx.store.with_tx(|conn| {
+        let outbox = crate::store::read_pending_outbox(conn)?;
+        if outbox.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Load Catalog tracks indexed by (codec, stream_hash).
+        let mut catalog_tracks_by_stream: HashMap<(String, String), Track> = HashMap::new();
+        {
+            let mut stmt = conn.prepare("SELECT track_id FROM tracks")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                if let Ok(tid) = Uuid::parse_str(&row?)
+                    && let Some(track) = load_track_from_conn(conn, tid)?
+                {
+                    catalog_tracks_by_stream
+                        .insert((track.codec.clone(), track.stream_hash.clone()), track);
+                }
+            }
+        }
+
+        let mut track_remap: HashMap<Uuid, Track> = HashMap::new();
+        let mut outbox_ids_to_delete: Vec<i64> = Vec::new();
+        let mut reconciled_track_ids: Vec<Uuid> = Vec::new();
+
+        for item in &outbox {
+            if item.entity_type == CatalogEntityType::Track
+                && item.op == MutationOp::Upsert
+                && item.base_version == 0
+                && let Ok(pending_track) = serde_json::from_value::<Track>(item.payload.clone())
+                && let Some(cat_track) = catalog_tracks_by_stream
+                    .get(&(pending_track.codec.clone(), pending_track.stream_hash.clone()))
+                && cat_track.track_id != pending_track.track_id
+            {
+                track_remap.insert(pending_track.track_id, cat_track.clone());
+                outbox_ids_to_delete.push(item.outbox_id);
+                if !reconciled_track_ids.contains(&cat_track.track_id) {
+                    reconciled_track_ids.push(cat_track.track_id);
+                }
+            }
+        }
+
+        if track_remap.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Load Catalog track_tags for all remapped target tracks.
+        let mut catalog_tags: HashMap<(Uuid, String), TrackTag> = HashMap::new();
+        for cat_track in track_remap.values() {
+            let mut stmt = conn.prepare(
+                "SELECT field_name, field_value, edited_at, edited_by, version
+                 FROM track_tags WHERE track_id = ?1",
+            )?;
+            let rows = stmt.query_map(params![cat_track.track_id.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })?;
+            for row in rows {
+                let (field_name, field_value, edited_at_raw, edited_by_raw, version) = row?;
+                let edited_at = chrono::DateTime::parse_from_rfc3339(&edited_at_raw)
+                    .map(|dt| dt.with_timezone(&Utc))
+                    .unwrap_or(now);
+                catalog_tags.insert(
+                    (cat_track.track_id, field_name.clone()),
+                    TrackTag {
+                        track_id: cat_track.track_id,
+                        field_name,
+                        field_value,
+                        edited_at,
+                        edited_by: Uuid::parse_str(&edited_by_raw).unwrap_or_else(|_| Uuid::nil()),
+                        version,
+                    },
+                );
+            }
+        }
+
+        // Track active/existing memberships to skip or preserve base_version.
+        let mut catalog_memberships: HashMap<(Uuid, Uuid), (i64, bool)> = HashMap::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT playlist_id, track_id, version, deleted_at IS NULL FROM playlist_memberships",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, bool>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (pid, tid, ver, active) = row?;
+                if let (Ok(p), Ok(t)) = (Uuid::parse_str(&pid), Uuid::parse_str(&tid)) {
+                    catalog_memberships.insert((p, t), (ver, active));
+                }
+            }
+        }
+
+        let mut handled_fields_by_new_tid: HashMap<Uuid, HashSet<String>> = HashMap::new();
+
+        for item in &outbox {
+            match item.entity_type {
+                CatalogEntityType::TrackTag => {
+                    let Ok(mut tag) = serde_json::from_value::<TrackTag>(item.payload.clone()) else {
+                        continue;
+                    };
+                    let Some(cat_track) = track_remap.get(&tag.track_id) else {
+                        continue;
+                    };
+                    let new_tid = cat_track.track_id;
+                    handled_fields_by_new_tid
+                        .entry(new_tid)
+                        .or_default()
+                        .insert(tag.field_name.clone());
+
+                    let local_val =
+                        normalize_divergence_value(tag.field_value.as_deref()).map(str::to_string);
+                    let cat_tag = catalog_tags.get(&(new_tid, tag.field_name.clone()));
+                    let cat_val = cat_tag
+                        .and_then(|ct| normalize_divergence_value(ct.field_value.as_deref()))
+                        .map(str::to_string);
+
+                    if local_val == cat_val {
+                        outbox_ids_to_delete.push(item.outbox_id);
+                        continue;
+                    }
+
+                    let local_ts_ns = tag
+                        .edited_at
+                        .timestamp_nanos_opt()
+                        .unwrap_or_else(|| tag.edited_at.timestamp_micros().saturating_mul(1_000));
+                    let local_cand = DivergenceCandidate {
+                        value: local_val.as_deref(),
+                        timestamp_ns: local_ts_ns,
+                        edited_at: tag.edited_at,
+                        device_id: tag.edited_by,
+                    };
+                    let cat_edited_at = cat_tag.map(|ct| ct.edited_at).unwrap_or(cat_track.date_added);
+                    let cat_edited_by = cat_tag.map(|ct| ct.edited_by).unwrap_or(cat_track.filename_edited_by);
+                    let cat_ts_ns = cat_edited_at
+                        .timestamp_nanos_opt()
+                        .unwrap_or_else(|| cat_edited_at.timestamp_micros().saturating_mul(1_000));
+                    let cat_cand = DivergenceCandidate {
+                        value: cat_val.as_deref(),
+                        timestamp_ns: cat_ts_ns,
+                        edited_at: cat_edited_at,
+                        device_id: cat_edited_by,
+                    };
+
+                    let winner_is_local = resolve_initial_divergence_side(&cat_cand, &local_cand);
+                    let conflict = if winner_is_local {
+                        build_initial_divergence_conflict(
+                            new_tid,
+                            &tag.field_name,
+                            &local_cand,
+                            &cat_cand,
+                            now,
+                        )
+                    } else {
+                        build_initial_divergence_conflict(
+                            new_tid,
+                            &tag.field_name,
+                            &cat_cand,
+                            &local_cand,
+                            now,
+                        )
+                    };
+                    upsert_local_sync_conflict(conn, &conflict)?;
+                    enqueue_outbox(
+                        conn,
+                        CatalogEntityType::SyncConflict,
+                        &conflict.conflict_id.to_string(),
+                        MutationOp::Upsert,
+                        0,
+                        serde_json::to_value(&conflict)?,
+                        now,
+                    )?;
+
+                    if winner_is_local {
+                        let base_version = cat_tag.map(|ct| ct.version).unwrap_or(0);
+                        tag.track_id = new_tid;
+                        tag.version = base_version;
+                        let new_entity_id = format!("{new_tid}:{}", tag.field_name);
+                        conn.execute(
+                            "UPDATE sync_outbox
+                             SET entity_id = ?2, base_version = ?3, payload_json = ?4
+                             WHERE outbox_id = ?1",
+                            params![
+                                item.outbox_id,
+                                new_entity_id,
+                                base_version,
+                                serde_json::to_string(&tag)?,
+                            ],
+                        )?;
+                    } else {
+                        outbox_ids_to_delete.push(item.outbox_id);
+                    }
+                }
+                CatalogEntityType::PlaylistMembership => {
+                    let Ok(mut m) =
+                        serde_json::from_value::<PlaylistMembership>(item.payload.clone())
+                    else {
+                        continue;
+                    };
+                    let Some(cat_track) = track_remap.get(&m.track_id) else {
+                        continue;
+                    };
+                    let new_tid = cat_track.track_id;
+                    if let Some(&(ver, true)) = catalog_memberships.get(&(m.playlist_id, new_tid)) {
+                        let _ = ver;
+                        outbox_ids_to_delete.push(item.outbox_id);
+                    } else {
+                        let base_ver = catalog_memberships
+                            .get(&(m.playlist_id, new_tid))
+                            .map(|&(v, _)| v)
+                            .unwrap_or(0);
+                        m.track_id = new_tid;
+                        m.version = base_ver;
+                        let new_entity_id = format!("{}:{new_tid}", m.playlist_id);
+                        conn.execute(
+                            "UPDATE sync_outbox
+                             SET entity_id = ?2, base_version = ?3, payload_json = ?4
+                             WHERE outbox_id = ?1",
+                            params![
+                                item.outbox_id,
+                                new_entity_id,
+                                base_ver,
+                                serde_json::to_string(&m)?,
+                            ],
+                        )?;
+                    }
+                }
+                CatalogEntityType::SyncConflict => {
+                    let Ok(mut sc) = serde_json::from_value::<SyncConflict>(item.payload.clone())
+                    else {
+                        continue;
+                    };
+                    if let Some(old_tid) = sc.track_id
+                        && let Some(cat_track) = track_remap.get(&old_tid)
+                    {
+                        let new_tid = cat_track.track_id;
+                        sc.track_id = Some(new_tid);
+                        sc.entity_id = format!("{new_tid}:{}", sc.field_name);
+                        conn.execute(
+                            "UPDATE sync_outbox SET payload_json = ?2 WHERE outbox_id = ?1",
+                            params![item.outbox_id, serde_json::to_string(&sc)?],
+                        )?;
+                        upsert_local_sync_conflict(conn, &sc)?;
+                    }
+                }
+                CatalogEntityType::Playlist
+                | CatalogEntityType::Track
+                | CatalogEntityType::CoverArt => {}
+            }
+        }
+
+        // For any Catalog embedded tag on the target track that was completely missing (`None`) on
+        // the offline copy, log an `initial_divergence` audit record too.
+        for (&(new_tid, ref field_name), cat_tag) in &catalog_tags {
+            if !EMBEDDED_TAG_FIELDS.contains(&field_name.as_str()) {
+                continue;
+            }
+            if handled_fields_by_new_tid
+                .get(&new_tid)
+                .is_some_and(|set| set.contains(field_name))
+            {
+                continue;
+            }
+            let Some(cat_val) = normalize_divergence_value(cat_tag.field_value.as_deref()) else {
+                continue;
+            };
+            let winner = DivergenceCandidate {
+                value: Some(cat_val),
+                timestamp_ns: cat_tag
+                    .edited_at
+                    .timestamp_nanos_opt()
+                    .unwrap_or_else(|| cat_tag.edited_at.timestamp_micros().saturating_mul(1_000)),
+                edited_at: cat_tag.edited_at,
+                device_id: cat_tag.edited_by,
+            };
+            let loser = DivergenceCandidate {
+                value: None,
+                timestamp_ns: 0,
+                edited_at: now,
+                device_id,
+            };
+            let conflict =
+                build_initial_divergence_conflict(new_tid, field_name, &winner, &loser, now);
+            upsert_local_sync_conflict(conn, &conflict)?;
+            enqueue_outbox(
+                conn,
+                CatalogEntityType::SyncConflict,
+                &conflict.conflict_id.to_string(),
+                MutationOp::Upsert,
+                0,
+                serde_json::to_value(&conflict)?,
+                now,
+            )?;
+        }
+
+        for id in outbox_ids_to_delete {
+            conn.execute("DELETE FROM sync_outbox WHERE outbox_id = ?1", params![id])?;
+        }
+
+        for cat_track in track_remap.values() {
+            conn.execute(
+                "UPDATE local_files
+                 SET track_id = ?1
+                 WHERE codec = ?2 AND stream_hash = ?3",
+                params![
+                    cat_track.track_id.to_string(),
+                    cat_track.codec,
+                    cat_track.stream_hash
+                ],
+            )?;
+        }
+
+        // Reassign idempotency key on the surviving first outbox row after mutating payloads.
+        let first_outbox_id: Option<i64> = conn
+            .query_row(
+                "SELECT outbox_id FROM sync_outbox ORDER BY outbox_id ASC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(first_id) = first_outbox_id {
+            conn.execute(
+                "UPDATE sync_outbox SET idempotency_key = ?2 WHERE outbox_id = ?1",
+                params![first_id, Uuid::new_v4().to_string()],
+            )?;
+        }
+
+        Ok(reconciled_track_ids)
+    })
+}
+
 fn materialize_pulled_deltas(
     ctx: &mut SyncDiskContext<'_>,
     deltas: &[CatalogDeltaEntry],
 ) -> Result<(), CoreError> {
+    let empty = HashSet::new();
+    let _ = materialize_pulled_deltas_filtering(ctx, deltas, &empty, &empty)?;
+    Ok(())
+}
+
+fn materialize_pulled_deltas_filtering(
+    ctx: &mut SyncDiskContext<'_>,
+    deltas: &[CatalogDeltaEntry],
+    skip_tracks: &HashSet<Uuid>,
+    skip_playlists: &HashSet<Uuid>,
+) -> Result<(Vec<Uuid>, Vec<Uuid>), CoreError> {
     if deltas.is_empty() {
-        return Ok(());
+        return Ok((Vec::new(), Vec::new()));
     }
 
     let mut renamed_tracks = HashSet::new();
     let mut tagged_tracks = HashSet::new();
+    let mut deferred_tracks = Vec::new();
+    let mut deferred_playlists = Vec::new();
 
     for delta in deltas {
         match delta.entity_type {
             CatalogEntityType::Track => {
                 if let Ok(t) = serde_json::from_value::<Track>(delta.payload.clone()) {
-                    renamed_tracks.insert(t.track_id);
+                    if skip_tracks.contains(&t.track_id) {
+                        if !deferred_tracks.contains(&t.track_id) {
+                            deferred_tracks.push(t.track_id);
+                        }
+                    } else {
+                        renamed_tracks.insert(t.track_id);
+                    }
                 }
             }
             CatalogEntityType::TrackTag => {
                 if let Ok(tag) = serde_json::from_value::<TrackTag>(delta.payload.clone())
                     && EMBEDDED_TAG_FIELDS.contains(&tag.field_name.as_str())
                 {
-                    tagged_tracks.insert(tag.track_id);
+                    if skip_tracks.contains(&tag.track_id) {
+                        if !deferred_tracks.contains(&tag.track_id) {
+                            deferred_tracks.push(tag.track_id);
+                        }
+                    } else {
+                        tagged_tracks.insert(tag.track_id);
+                    }
                 }
             }
             CatalogEntityType::Playlist => {
                 if let Ok(playlist) = serde_json::from_value::<Playlist>(delta.payload.clone()) {
-                    align_local_playlist_dir(ctx, &playlist)?;
+                    if skip_playlists.contains(&playlist.playlist_id) {
+                        if !deferred_playlists.contains(&playlist.playlist_id) {
+                            deferred_playlists.push(playlist.playlist_id);
+                        }
+                    } else {
+                        align_local_playlist_dir(ctx, &playlist)?;
+                    }
                 }
             }
             CatalogEntityType::PlaylistMembership
@@ -825,7 +1461,7 @@ fn materialize_pulled_deltas(
         materialize_track_tags_on_disk(ctx, track_id)?;
     }
 
-    Ok(())
+    Ok((deferred_tracks, deferred_playlists))
 }
 
 fn align_local_playlist_dir(
@@ -870,11 +1506,10 @@ fn align_local_playlist_dir(
     for old_name in old_names {
         let from_path = ctx.library_root.join(&old_name);
         let to_path = ctx.library_root.join(&playlist.name);
-        if !from_path.exists() || to_path.exists() {
+        if !can_rename_target(&from_path, &to_path) {
             continue;
         }
-        let (res, attempts) =
-            retry_on_sharing_violation(ctx.fs_ops, || ctx.fs_ops.rename_dir(&from_path, &to_path));
+        let (res, attempts) = rename_path_with_retry(ctx.fs_ops, &from_path, &to_path, true);
         match res {
             Ok(()) => {
                 ctx.store.with_tx(|conn| {
@@ -906,12 +1541,7 @@ fn align_local_track_filenames(
     ctx: &mut SyncDiskContext<'_>,
     track_id: Uuid,
 ) -> Result<(), CoreError> {
-    let Some(track) = ctx
-        .store
-        .list_tracks()?
-        .into_iter()
-        .find(|t| t.track_id == track_id)
-    else {
+    let Some(track) = find_track_in_catalog_or_outbox(ctx.store, track_id)? else {
         return Ok(());
     };
 
@@ -926,49 +1556,111 @@ fn align_local_track_filenames(
         })
         .collect();
 
+    if matching_files.is_empty() {
+        return Ok(());
+    }
+
+    struct CompletedRename {
+        from_rel: String,
+        to_rel: String,
+        from_path: std::path::PathBuf,
+        to_path: std::path::PathBuf,
+    }
+    struct DeferredRename {
+        from_rel: String,
+        to_rel: String,
+        attempts: i64,
+        error: String,
+    }
+
+    let mut completed = Vec::new();
+    let mut deferred = Vec::new();
+
     for lf in matching_files {
         let from_path = ctx.library_root.join(&lf.relative_path);
         let to_rel = format!("{}/{}", lf.playlist_name, track.canonical_filename);
         let to_path = ctx.library_root.join(&to_rel);
-        if !from_path.exists() || to_path.exists() {
+        if !can_rename_target(&from_path, &to_path) {
             continue;
         }
-        let (res, attempts) =
-            retry_on_sharing_violation(ctx.fs_ops, || ctx.fs_ops.rename_file(&from_path, &to_path));
+        let (res, attempts) = rename_path_with_retry(ctx.fs_ops, &from_path, &to_path, false);
         match res {
-            Ok(()) => {
-                ctx.store.with_tx(|conn| {
+            Ok(()) => completed.push(CompletedRename {
+                from_rel: lf.relative_path,
+                to_rel,
+                from_path,
+                to_path,
+            }),
+            Err(err) if ctx.fs_ops.is_sharing_violation(&err) => deferred.push(DeferredRename {
+                from_rel: lf.relative_path,
+                to_rel,
+                attempts: attempts as i64,
+                error: err.to_string(),
+            }),
+            Err(err) => {
+                // Roll back already-renamed Playlist copies on unexpected hard I/O error.
+                for item in completed.into_iter().rev() {
+                    let _ =
+                        rename_path_with_retry(ctx.fs_ops, &item.to_path, &item.from_path, false);
+                }
+                return Err(err.into());
+            }
+        }
+    }
+
+    if !completed.is_empty() || !deferred.is_empty() {
+        ctx.store.with_tx(|conn| {
+            let track_in_catalog: bool = conn
+                .query_row(
+                    "SELECT 1 FROM tracks WHERE track_id = ?1",
+                    params![track_id.to_string()],
+                    |_| Ok(true),
+                )
+                .optional()?
+                .unwrap_or(false);
+            for item in &completed {
+                if track_in_catalog {
                     conn.execute(
                         "UPDATE local_files
                          SET relative_path = ?2, filename = ?3, track_id = ?4
                          WHERE relative_path = ?1",
                         params![
-                            lf.relative_path,
-                            to_rel,
+                            item.from_rel,
+                            item.to_rel,
                             track.canonical_filename,
                             track_id.to_string()
                         ],
                     )?;
-                    Ok(())
-                })?;
+                } else {
+                    conn.execute(
+                        "UPDATE local_files
+                         SET relative_path = ?2, filename = ?3
+                         WHERE relative_path = ?1",
+                        params![item.from_rel, item.to_rel, track.canonical_filename],
+                    )?;
+                }
             }
-            Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
-                ctx.store.enqueue_pending_fs_op(
+            for item in &deferred {
+                enqueue_pending_fs_op_tx(
+                    conn,
                     &PendingFsOpPayload::RenameFile {
-                        from_relative_path: lf.relative_path.clone(),
-                        to_relative_path: to_rel.clone(),
+                        from_relative_path: item.from_rel.clone(),
+                        to_relative_path: item.to_rel.clone(),
                         track_id: Some(track_id),
                     },
-                    attempts as i64,
-                    &err.to_string(),
+                    item.attempts,
+                    &item.error,
+                    &Utc::now().to_rfc3339(),
                 )?;
-                ctx.deferred_count += 1;
-                ctx.warnings.push(format!(
-                    "Deferred filename sync '{}' -> '{}' ({err})",
-                    lf.relative_path, to_rel
-                ));
             }
-            Err(err) => return Err(err.into()),
+            Ok(())
+        })?;
+        for item in deferred {
+            ctx.deferred_count += 1;
+            ctx.warnings.push(format!(
+                "Deferred filename sync '{}' -> '{}' ({})",
+                item.from_rel, item.to_rel, item.error
+            ));
         }
     }
     Ok(())
@@ -978,12 +1670,7 @@ pub(crate) fn materialize_track_tags_on_disk(
     ctx: &mut SyncDiskContext<'_>,
     track_id: Uuid,
 ) -> Result<(), CoreError> {
-    let Some(track) = ctx
-        .store
-        .list_tracks()?
-        .into_iter()
-        .find(|t| t.track_id == track_id)
-    else {
+    let Some(track) = find_track_in_catalog_or_outbox(ctx.store, track_id)? else {
         return Ok(());
     };
 
@@ -1053,6 +1740,16 @@ fn build_desired_embedded_tags(
     for t in tags {
         if EMBEDDED_TAG_FIELDS.contains(&t.field_name.as_str()) {
             map.insert(t.field_name, t.field_value);
+        }
+    }
+    for item in store.pending_outbox()? {
+        if item.entity_type == CatalogEntityType::TrackTag
+            && item.op == MutationOp::Upsert
+            && let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload)
+            && tag.track_id == track_id
+            && EMBEDDED_TAG_FIELDS.contains(&tag.field_name.as_str())
+        {
+            map.insert(tag.field_name, tag.field_value);
         }
     }
 
@@ -1239,6 +1936,10 @@ fn resolve_case_collision_in_outbox(
                         "UPDATE sync_outbox SET payload_json = ?2 WHERE outbox_id = ?1",
                         params![item.outbox_id, serde_json::to_string(&track)?],
                     )?;
+                    conn.execute(
+                        "UPDATE tracks SET canonical_filename = ?2 WHERE track_id = ?1",
+                        params![track.track_id.to_string(), disambig],
+                    )?;
                     warnings.push(format!(
                         "Disambiguated colliding Canonical Filename '{}' -> '{}'",
                         old_name, disambig
@@ -1285,11 +1986,10 @@ fn rename_local_files_for_track_collision(
         let from_path = library_root.join(&old_rel);
         let to_rel = format!("{playlist_name}/{new_filename}");
         let to_path = library_root.join(&to_rel);
-        if !from_path.exists() || to_path.exists() {
+        if !can_rename_target(&from_path, &to_path) {
             continue;
         }
-        let (res, attempts) =
-            retry_on_sharing_violation(fs_ops, || fs_ops.rename_file(&from_path, &to_path));
+        let (res, attempts) = rename_path_with_retry(fs_ops, &from_path, &to_path, false);
         match res {
             Ok(()) => {
                 conn.execute(

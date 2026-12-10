@@ -991,6 +991,22 @@ impl LocalStore {
 }
 
 fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreError> {
+    if p.deleted_at.is_none()
+        && let Some(other_id) = conn
+            .query_row(
+                "SELECT playlist_id FROM playlists
+                 WHERE deleted_at IS NULL AND LOWER(name) = LOWER(?1) AND playlist_id != ?2",
+                params![p.name, p.playlist_id.to_string()],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+    {
+        let placeholder = format!(".__conflict__{other_id}__{}", p.name);
+        conn.execute(
+            "UPDATE playlists SET name = ?2 WHERE playlist_id = ?1",
+            params![other_id, placeholder],
+        )?;
+    }
     conn.execute(
         "INSERT INTO playlists (
             playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
@@ -1016,6 +1032,23 @@ fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreErro
 }
 
 fn upsert_local_track(conn: &Connection, t: &Track) -> Result<(), CoreError> {
+    if t.deleted_at.is_none()
+        && let Some(other_id) = conn
+            .query_row(
+                "SELECT track_id FROM tracks
+                 WHERE deleted_at IS NULL AND LOWER(canonical_filename) = LOWER(?1) AND track_id != ?2",
+                params![t.canonical_filename, t.track_id.to_string()],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+    {
+        // Authoritative Catalog delta wins the CI slot; pending outbox will disambiguate on push.
+        let placeholder = format!(".__conflict__{other_id}__{}", t.canonical_filename);
+        conn.execute(
+            "UPDATE tracks SET canonical_filename = ?2 WHERE track_id = ?1",
+            params![other_id, placeholder],
+        )?;
+    }
     conn.execute(
         "INSERT INTO tracks (
             track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
