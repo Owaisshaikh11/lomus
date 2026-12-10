@@ -2,7 +2,7 @@
 
 Judgement-based review rules for `lomus-core`, `lomus-server`, and `lomus-cli` (applied by `/code-review` alongside the repo ADRs and `GLOSSARY.md`).
 
-Mechanical checks (formatting, `clippy -- -D warnings`, `lomus-core` banned-dependency purity, `GLOSSARY.md` banned-term scans for `song`/`soft_delete`, `.sqlx/` freshness, and tests) are enforced directly by `scripts/check.sh`.
+Mechanical checks (formatting, `clippy -- -D warnings`, `allow(clippy::...)` bans, `lomus-core` banned-dependency purity, `GLOSSARY.md` banned-term scans, `.sqlx/` freshness, and tests) are enforced directly by `scripts/check.sh` and `.githooks/` (activate locally with `git config core.hooksPath .githooks`).
 
 ## 1. Domain Vocabulary & Boundaries
 
@@ -12,7 +12,9 @@ Mechanical checks (formatting, `clippy -- -D warnings`, `lomus-core` banned-depe
 
 ## 2. Sync, Database & Transaction Invariants
 
-- **Pull before local scan**: Sync sessions must pull **Catalog** deltas before scanning `<Library Root>` so existing local files match Catalog identities instead of generating conflicting `base_version = 0` creates.
+- **Pull before local scan**: Sync sessions enforce a two-branch ordering invariant:
+  1. Detect and scan already-indexed `<Library Root>` files whose `mtime_ns`/size drifted *before* materializing pulled deltas, so unscanned offline tag edits are not overwritten.
+  2. Pull **Catalog** deltas before scanning *new/unindexed* files, so existing Catalog identities match instead of generating conflicting `base_version = 0` creates.
 - **Retire only `applied` outbox items**: After `POST /catalog/mutations`, delete only `sync_outbox` rows matched in `response.applied`—never the entire pre-request snapshot—so a cached idempotency replay never drops items scanned mid-flight.
 - **Authoritative changelog payloads**: On `POST /catalog/mutations`, build `catalog_changelog.payload` from Postgres `RETURNING` columns rather than echoing raw incoming **Device** JSON.
 - **Snapshot-consistent delta reads & conservative cursor**: Wrap multi-query `GET /catalog/deltas` reads (`MAX(seq)` + `WHERE seq > $1`) in `REPEATABLE READ`, and advance `device_sync_state.last_pulled_seq` only up to `since_seq` (sequences the **Device** already committed).

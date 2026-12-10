@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+if git diff --cached --quiet -- 'crates/' 'Cargo.toml' 'Cargo.lock'; then
+  exit 0
+fi
+
+exec ./scripts/check.sh --pre-commit
