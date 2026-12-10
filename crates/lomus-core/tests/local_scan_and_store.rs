@@ -1,4 +1,4 @@
-use lomus_core::{CatalogEntityType, CoreError, LocalStore, MutationOp, scan_library};
+use lomus_core::{CatalogEntityType, CoreError, LocalStore, MutationOp, SyncMode, scan_library};
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
@@ -44,11 +44,19 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     assert_eq!(store.journal_mode().unwrap().to_lowercase(), "wal");
     assert!(store.foreign_keys_enabled().unwrap());
     assert_eq!(store.get_last_pulled_seq().unwrap(), 0);
+    assert_eq!(store.get_sync_mode().unwrap(), SyncMode::Auto);
 
-    // Reopening is idempotent and preserves schema version.
+    store.set_sync_mode(SyncMode::LocalOnly).unwrap();
+    assert_eq!(store.get_sync_mode().unwrap(), SyncMode::LocalOnly);
+
+    // Reopening is idempotent and preserves schema version and persisted sync_mode.
     drop(store);
     let reopened = LocalStore::open(&db_path).unwrap();
     assert_eq!(reopened.schema_version().unwrap(), 3);
+    assert_eq!(reopened.get_sync_mode().unwrap(), SyncMode::LocalOnly);
+
+    reopened.set_sync_mode(SyncMode::CloudOnly).unwrap();
+    assert_eq!(reopened.get_sync_mode().unwrap(), SyncMode::CloudOnly);
 }
 
 #[test]

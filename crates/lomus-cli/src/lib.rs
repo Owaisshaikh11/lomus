@@ -48,9 +48,14 @@ pub enum Command {
     },
     /// Scan local audio files, push outbox mutations, pull Catalog deltas, and transfer missing blobs.
     Sync {
-        /// Blob transport policy for Phase 5 (`auto`, `local-only`, or `cloud-only`).
-        #[arg(long, value_enum, default_value_t = CliSyncMode::Auto)]
-        mode: CliSyncMode,
+        /// Override persisted Sync Mode for this run (`auto`, `local-only`, or `cloud-only`).
+        #[arg(long, value_enum)]
+        mode: Option<CliSyncMode>,
+    },
+    /// Inspect or update persistent Device configuration stored in local SQLite.
+    Config {
+        #[command(subcommand)]
+        action: ConfigCommand,
     },
     /// Start trigger-first LAN P2P HTTPS blob serving with mDNS and optional Tailscale fallback.
     Serve {
@@ -69,6 +74,16 @@ pub enum Command {
         /// Disable automatic Tailscale CGNAT (`100.64.0.0/10`) endpoint registration.
         #[arg(long)]
         no_tailscale_fallback: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommand {
+    /// Get or set the persistent Sync Mode (`auto`, `local-only`, or `cloud-only`).
+    SyncMode {
+        /// New persistent Sync Mode; omit to display the current Sync Mode.
+        #[arg(value_enum)]
+        mode: Option<CliSyncMode>,
     },
 }
 
@@ -223,13 +238,14 @@ pub async fn run(cli: Cli) -> Result<String> {
                 &store,
                 &credentials,
                 SyncOptions {
-                    sync_mode: mode.into(),
+                    sync_mode: mode.map(Into::into),
                     ..SyncOptions::default()
                 },
             )
             .await?;
             let mut out = format!(
-                "Sync complete: scanned={} hashed={} skipped={} pushed={} pulled={} staged={} downloaded_tracks={} downloaded_art={} resumed={} acked={} seq={}",
+                "Sync complete: mode={} scanned={} hashed={} skipped={} pushed={} pulled={} staged={} downloaded_tracks={} downloaded_art={} resumed={} acked={} seq={}",
+                summary.sync_mode.as_str(),
                 summary.scan.scanned_files,
                 summary.scan.hashed_files,
                 summary.scan.skipped_cached,
@@ -250,6 +266,18 @@ pub async fn run(cli: Cli) -> Result<String> {
             }
             Ok(out)
         }
+        Command::Config { action } => match action {
+            ConfigCommand::SyncMode { mode } => {
+                if let Some(new_mode) = mode {
+                    let core_mode: SyncMode = new_mode.into();
+                    store.set_sync_mode(core_mode)?;
+                    Ok(format!("sync_mode={}", core_mode.as_str()))
+                } else {
+                    let current = store.get_sync_mode()?;
+                    Ok(format!("sync_mode={}", current.as_str()))
+                }
+            }
+        },
         Command::Serve {
             bind,
             advertise_addr,

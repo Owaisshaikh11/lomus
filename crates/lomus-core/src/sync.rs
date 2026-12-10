@@ -70,7 +70,8 @@ pub struct SyncOptions<'a> {
     pub fs_ops: &'a dyn FsOps,
     pub discovery: &'a dyn DeviceDiscovery,
     pub discovery_timeout: Duration,
-    pub sync_mode: SyncMode,
+    /// Optional per-run **Sync Mode** override; `None` uses the persisted value from SQLite `local_state`.
+    pub sync_mode: Option<SyncMode>,
     pub retry_policy: TransferRetryPolicy,
 }
 
@@ -82,7 +83,7 @@ impl Default for SyncOptions<'static> {
             fs_ops: &DEFAULT_FS,
             discovery: &DEFAULT_MDNS,
             discovery_timeout: Duration::from_millis(500),
-            sync_mode: SyncMode::Auto,
+            sync_mode: None,
             retry_policy: TransferRetryPolicy::default(),
         }
     }
@@ -91,6 +92,7 @@ impl Default for SyncOptions<'static> {
 /// Summary returned by [`sync_device`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SyncSummary {
+    pub sync_mode: SyncMode,
     pub scan: ScanSummary,
     pub pushed_mutations: usize,
     pub pulled_deltas: usize,
@@ -343,6 +345,10 @@ pub async fn sync_device_with_options(
     let token = credentials
         .load_token(device_id)?
         .ok_or(CoreError::NotInitialized)?;
+    let sync_mode = match opts.sync_mode {
+        Some(mode) => mode,
+        None => store.get_sync_mode()?,
+    };
 
     let mut ctx = SyncDiskContext {
         store,
@@ -473,7 +479,7 @@ pub async fn sync_device_with_options(
             token: &token,
             discovery: opts.discovery,
             discovery_timeout: opts.discovery_timeout,
-            sync_mode: opts.sync_mode,
+            sync_mode,
             retry_policy: opts.retry_policy,
         },
     )
@@ -481,6 +487,7 @@ pub async fn sync_device_with_options(
 
     let last_pulled_seq = store.get_last_pulled_seq()?;
     Ok(SyncSummary {
+        sync_mode,
         scan,
         pushed_mutations,
         pulled_deltas,

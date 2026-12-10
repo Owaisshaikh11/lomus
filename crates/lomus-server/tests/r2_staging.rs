@@ -810,7 +810,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::LocalOnly,
+            sync_mode: Some(SyncMode::LocalOnly),
             retry_policy: fast_retry,
         },
     )
@@ -846,7 +846,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::Auto,
+            sync_mode: Some(SyncMode::Auto),
             retry_policy: fast_retry,
         },
     )
@@ -865,7 +865,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::Auto,
+            sync_mode: Some(SyncMode::Auto),
             retry_policy: fast_retry,
         },
     )
@@ -952,7 +952,7 @@ async fn core_phase5_enforces_bounded_retries_on_403_and_hash_mismatch(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy: bounded_retry,
         },
     )
@@ -968,7 +968,7 @@ async fn core_phase5_enforces_bounded_retries_on_403_and_hash_mismatch(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy: bounded_retry,
         },
     )
@@ -994,7 +994,7 @@ async fn core_phase5_enforces_bounded_retries_on_403_and_hash_mismatch(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy: bounded_retry,
         },
     )
@@ -1079,7 +1079,7 @@ async fn presign_rejects_tombstoned_tracks_and_restages_after_eviction(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
         },
     )
@@ -1133,7 +1133,7 @@ async fn presign_rejects_tombstoned_tracks_and_restages_after_eviction(pool: PgP
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
         },
     )
@@ -1205,7 +1205,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
         },
     )
@@ -1249,7 +1249,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
         },
     )
@@ -1285,7 +1285,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
             fs_ops: &RealFsOps,
             discovery: &discovery,
             discovery_timeout: Duration::from_millis(10),
-            sync_mode: SyncMode::CloudOnly,
+            sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
         },
     )

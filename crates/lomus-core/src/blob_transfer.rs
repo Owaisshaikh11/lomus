@@ -608,17 +608,34 @@ where
 
     let mut last_p2p_err: Option<CoreError> = None;
     if !candidates.is_empty() {
-        match download_with_candidates(ctx, spec, candidates).await {
-            Ok(resumed) => match verify(spec.part_path) {
-                Ok(verified) => return Ok(Some((resumed, verified))),
+        for attempt in 0..2 {
+            match download_with_candidates(ctx, spec, candidates).await {
+                Ok(resumed) => match verify(spec.part_path) {
+                    Ok(verified) => return Ok(Some((resumed, verified))),
+                    Err(err) => {
+                        let _ = fs::remove_file(spec.part_path);
+                        let _ = ctx.store.remove_pending_download(spec.kind, spec.id);
+                        let can_retry_fresh = attempt == 0
+                            && resumed
+                            && matches!(
+                                err,
+                                CoreError::BlobHashMismatch { .. } | CoreError::AudioParse { .. }
+                            );
+                        if can_retry_fresh {
+                            ctx.warnings.push(format!(
+                                "Retrying P2P download from offset 0 for {} {} after resumed verification mismatch ({err})",
+                                spec.kind.as_str(),
+                                spec.id
+                            ));
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                },
                 Err(err) => {
-                    let _ = fs::remove_file(spec.part_path);
-                    let _ = ctx.store.remove_pending_download(spec.kind, spec.id);
-                    return Err(err);
+                    last_p2p_err = Some(err);
+                    break;
                 }
-            },
-            Err(err) => {
-                last_p2p_err = Some(err);
             }
         }
     }
