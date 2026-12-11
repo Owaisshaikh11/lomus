@@ -1,10 +1,12 @@
 use chrono::Utc;
 use lomus_core::{
     ApiErrorBody, BlobKind, CatalogDeltasResponse, CatalogEntityType, CatalogMutationsRequest,
-    CatalogMutationsResponse, CatalogSnapshotResponse, ConflictKind, InitDeviceRequest,
-    InitDeviceResponse, MutationItem, MutationOp, PendingBlobsResponse, Playlist,
-    PlaylistMembership, PresignBlobRequest, PresignUploadResponse, PresignUploadStatus,
-    PruneCatalogResponse, StageCompleteRequest, SyncConflict, Track, TrackTag,
+    CatalogMutationsResponse, CatalogSnapshotResponse, ConflictKind, FsOps, InitDeviceRequest,
+    InitDeviceResponse, InitOptions, LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery,
+    MutationItem, MutationOp, PendingBlobsResponse, Playlist, PlaylistMembership,
+    PresignBlobRequest, PresignUploadResponse, PresignUploadStatus, PruneCatalogResponse,
+    RealFsOps, StageCompleteRequest, SyncConflict, SyncMode, SyncOptions, Track, TrackTag,
+    TransferRetryPolicy, init_device, scan_library, sync_device_with_options, update_track_tags,
 };
 use lomus_server::r2::{R2Client, R2Config, blob_r2_key};
 use lomus_server::{ServerConfig, router};
@@ -12,7 +14,14 @@ use reqwest::StatusCode;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::collections::HashMap;
+use std::fs;
+use std::io;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tempfile::TempDir;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
@@ -1078,4 +1087,769 @@ async fn ack_gated_tombstones_prune_behind_min_pulled_seq_and_30_days_then_delta
     assert_eq!(snapshot.tracks[0].track_id, t_live_id);
     assert_eq!(snapshot.playlist_memberships.len(), 1);
     assert_eq!(snapshot.track_tags.len(), 2);
+}
+
+fn fixture_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("lomus-core")
+        .join("tests")
+        .join("fixtures")
+        .join(name)
+}
+
+fn copy_sample_flac_with_md5(dest: &Path, md5: [u8; 16]) {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    let mut bytes = fs::read(fixture_path("sample.flac")).unwrap();
+    bytes[26..42].copy_from_slice(&md5);
+    fs::write(dest, bytes).unwrap();
+}
+
+struct LockableFsOps {
+    locked_substr: String,
+    locked: Arc<AtomicBool>,
+}
+
+impl FsOps for LockableFsOps {
+    fn rename_file(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if (from.to_string_lossy().contains(&self.locked_substr)
+            || to.to_string_lossy().contains(&self.locked_substr))
+            && self.locked.load(Ordering::SeqCst)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::ResourceBusy,
+                "simulated player lock",
+            ));
+        }
+        fs::rename(from, to)
+    }
+
+    fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()> {
+        fs::rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        if path.to_string_lossy().contains(&self.locked_substr)
+            && self.locked.load(Ordering::SeqCst)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::ResourceBusy,
+                "simulated player lock",
+            ));
+        }
+        fs::remove_file(path)
+    }
+
+    fn retry_delays(&self) -> Vec<Duration> {
+        vec![Duration::from_millis(2), Duration::from_millis(2)]
+    }
+}
+
+fn test_sync_options<'a>(
+    fs_ops: &'a dyn FsOps,
+    discovery: &'a MemoryDeviceDiscovery,
+) -> SyncOptions<'a> {
+    SyncOptions {
+        fs_ops,
+        discovery,
+        discovery_timeout: Duration::from_millis(20),
+        sync_mode: Some(SyncMode::CloudOnly),
+        retry_policy: TransferRetryPolicy {
+            max_attempts: 2,
+            initial_backoff: Duration::from_millis(10),
+            max_backoff: Duration::from_millis(50),
+        },
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_membership(
+    pool: PgPool,
+) {
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool.clone(), "e2e-res-secret", Some(r2_cfg)).await;
+    let tmp = TempDir::new().unwrap();
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+
+    init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-a",
+            platform: "linux",
+            bootstrap_secret: "e2e-res-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-b",
+            platform: "linux",
+            bootstrap_secret: "e2e-res-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Seed two tracks on Device A and sync to Device B.
+    copy_sample_flac_with_md5(&lib_a.join("Mix").join("alpha.flac"), [0x11; 16]);
+    copy_sample_flac_with_md5(&lib_a.join("Mix").join("beta.flac"), [0x22; 16]);
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    assert!(lib_b.join("Mix").join("alpha.flac").exists());
+    assert!(lib_b.join("Mix").join("beta.flac").exists());
+
+    let alpha_id = store_b
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "alpha.flac")
+        .unwrap()
+        .track_id;
+    let beta_id = store_b
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "beta.flac")
+        .unwrap()
+        .track_id;
+
+    // Device A deletes both files locally and syncs (tombstoning both memberships & tracks).
+    fs::remove_file(lib_a.join("Mix").join("alpha.flac")).unwrap();
+    fs::remove_file(lib_a.join("Mix").join("beta.flac")).unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    // Offline Device B makes concurrent unseen edits:
+    // 1) Tag edit on alpha.flac (genre = "Ambient")
+    // 2) Adds beta.flac into a new Playlist "Roadtrip"
+    update_track_tags(
+        &store_b,
+        alpha_id,
+        &[("genre", Some("Ambient"))],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+    copy_sample_flac_with_md5(&lib_b.join("Roadtrip").join("beta.flac"), [0x22; 16]);
+    scan_library(&store_b, &lib_b).unwrap();
+
+    // Device B syncs: edits win over delete, resurrecting alpha & beta!
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    assert!(lib_b.join("Mix").join("alpha.flac").exists());
+    assert!(lib_b.join("Roadtrip").join("beta.flac").exists());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
+
+    // Device A syncs and receives the resurrected tracks + visible Resurrection conflict notices.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    assert!(lib_a.join("Mix").join("alpha.flac").exists());
+    assert!(lib_a.join("Roadtrip").join("beta.flac").exists());
+    let conflicts_a = store_a.list_sync_conflicts(false).unwrap();
+    assert!(
+        conflicts_a
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(alpha_id))
+    );
+    assert!(
+        conflicts_a
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(beta_id))
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_purge(
+    pool: PgPool,
+) {
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool.clone(), "e2e-trash-secret", Some(r2_cfg)).await;
+    let tmp = TempDir::new().unwrap();
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+
+    init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-a",
+            platform: "linux",
+            bootstrap_secret: "e2e-trash-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-b",
+            platform: "linux",
+            bootstrap_secret: "e2e-trash-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Seed same track in two Playlists on Device A and sync to Device B.
+    copy_sample_flac_with_md5(&lib_a.join("Bollywood").join("shared.flac"), [0x33; 16]);
+    copy_sample_flac_with_md5(&lib_a.join("Rock").join("shared.flac"), [0x33; 16]);
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    assert!(lib_b.join("Bollywood").join("shared.flac").exists());
+    assert!(lib_b.join("Rock").join("shared.flac").exists());
+
+    // 1. Remove non-last membership (Bollywood): deletes ONLY Bollywood/shared.flac on Device B.
+    fs::remove_file(lib_a.join("Bollywood").join("shared.flac")).unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    assert!(!lib_b.join("Bollywood").join("shared.flac").exists());
+    assert!(lib_b.join("Rock").join("shared.flac").exists());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
+
+    // 2. Remove last membership (Rock) while Device B's file is locked by player:
+    //    defers to pending_fs_ops, then moves to .lomus/trash/ on unlock.
+    fs::remove_file(lib_a.join("Rock").join("shared.flac")).unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    let locked = Arc::new(AtomicBool::new(true));
+    let lock_fs = LockableFsOps {
+        locked_substr: "shared.flac".to_string(),
+        locked: locked.clone(),
+    };
+    let locked_summary =
+        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
+            .await
+            .unwrap();
+    assert!(locked_summary.deferred_fs_ops >= 1);
+    assert!(lib_b.join("Rock").join("shared.flac").exists());
+    assert!(!store_b.list_pending_fs_ops().unwrap().is_empty());
+
+    // Unlock and sync again: file moves to .lomus/trash/ and Local Scan ignores it.
+    locked.store(false, Ordering::SeqCst);
+    let unlocked_summary =
+        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
+            .await
+            .unwrap();
+    assert!(unlocked_summary.drained_fs_ops >= 1);
+    assert!(!lib_b.join("Rock").join("shared.flac").exists());
+    assert!(store_b.list_pending_fs_ops().unwrap().is_empty());
+
+    let trash_entries = store_b.list_local_trash().unwrap();
+    assert_eq!(trash_entries.len(), 1);
+    let trash_abs = lib_b.join(&trash_entries[0].trash_relative_path);
+    assert!(trash_abs.exists());
+
+    // Local Scan must ignore .lomus/trash/.
+    let rescan = scan_library(&store_b, &lib_b).unwrap();
+    assert_eq!(rescan.scanned_files, 0);
+
+    // 30-day purge lifecycle: retained before 30 days, purged after 30 days.
+    let future_early = trash_entries[0].trashed_at + chrono::Duration::days(20);
+    assert_eq!(
+        store_b
+            .purge_local_trash(&lib_b, &RealFsOps, future_early)
+            .unwrap(),
+        0
+    );
+    assert!(trash_abs.exists());
+
+    let future_expired = trash_entries[0].trashed_at + chrono::Duration::days(31);
+    assert_eq!(
+        store_b
+            .purge_local_trash(&lib_b, &RealFsOps, future_expired)
+            .unwrap(),
+        1
+    );
+    assert!(!trash_abs.exists());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_local_state(
+    pool: PgPool,
+) {
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool.clone(), "e2e-snap-secret", Some(r2_cfg)).await;
+    let tmp = TempDir::new().unwrap();
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    let lib_c = tmp.path().join("lib_c");
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+    let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
+
+    let init_a = init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-a",
+            platform: "linux",
+            bootstrap_secret: "e2e-snap-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    let init_b = init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-b",
+            platform: "linux",
+            bootstrap_secret: "e2e-snap-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+    let init_c = init_device(
+        &store_c,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-c",
+            platform: "linux",
+            bootstrap_secret: "e2e-snap-secret",
+            library_root: &lib_c,
+        },
+    )
+    .await
+    .unwrap();
+
+    // All 3 devices sync keep.flac and drop.flac initially.
+    copy_sample_flac_with_md5(&lib_a.join("Mix").join("keep.flac"), [0x44; 16]);
+    copy_sample_flac_with_md5(&lib_a.join("Mix").join("drop.flac"), [0x55; 16]);
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    assert!(lib_c.join("Mix").join("keep.flac").exists());
+    assert!(lib_c.join("Mix").join("drop.flac").exists());
+
+    // Device C goes offline for >30 days; Device A deletes drop.flac and adds added_while_away.flac;
+    // Device B syncs.
+    fs::remove_file(lib_a.join("Mix").join("drop.flac")).unwrap();
+    copy_sample_flac_with_md5(&lib_a.join("Mix").join("added_while_away.flac"), [0x66; 16]);
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    let max_seq: i64 = sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .unwrap_or(0);
+    // Prune changelog past Device C's cursor (simulating >30 days offline).
+    sqlx::query!(
+        "UPDATE device_sync_state SET last_sync_at = now() - interval '40 days' WHERE device_id = $1",
+        init_c.device_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE devices SET created_at = now() - interval '40 days' WHERE device_id = $1",
+        init_c.device_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE catalog_changelog SET created_at = now() - interval '35 days' WHERE seq <= $1",
+        max_seq
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let http = reqwest::Client::new();
+    let token_a = lomus_core::CredentialStore::load_token(&creds, init_a.device_id)
+        .unwrap()
+        .unwrap();
+    let prune_res: PruneCatalogResponse = http
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&token_a)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(prune_res.pruned_through_seq, max_seq);
+    let _ = init_b;
+
+    // While still offline, Device C adds its own new track offline_c.flac.
+    copy_sample_flac_with_md5(&lib_c.join("Mix").join("offline_c.flac"), [0x77; 16]);
+
+    // Device C reconnects: GET /catalog/deltas returns 410 Gone, sync_device falls back cleanly
+    // to GET /catalog/snapshot, moves drop.flac to .lomus/trash/, downloads added_while_away.flac,
+    // and pushes offline_c.flac without corrupting local state!
+    let c_sync =
+        sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+            .await
+            .unwrap();
+    assert!(c_sync.last_pulled_seq >= max_seq);
+    assert!(lib_c.join("Mix").join("keep.flac").exists());
+    assert!(!lib_c.join("Mix").join("drop.flac").exists());
+    assert!(lib_c.join("Mix").join("added_while_away.flac").exists());
+    assert!(lib_c.join("Mix").join("offline_c.flac").exists());
+    assert_eq!(store_c.list_local_trash().unwrap().len(), 1);
+
+    // Device A syncs and receives Device C's offline_c.flac.
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    assert!(lib_a.join("Mix").join("offline_c.flac").exists());
+}
+
+#[ignore = "requires local user music library outside workspace"]
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(pool: PgPool) {
+    let music_root = PathBuf::from("/home/owaiss/Music/Owaiss Music");
+    assert!(
+        music_root.exists(),
+        "expected user music library at {}",
+        music_root.display()
+    );
+
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool.clone(), "real-music-secret", Some(r2_cfg)).await;
+    let tmp = TempDir::new().unwrap();
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    let lib_c = tmp.path().join("lib_c");
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+    let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
+
+    for (store, name, lib) in [
+        (&store_a, "dev-a", &lib_a),
+        (&store_b, "dev-b", &lib_b),
+        (&store_c, "dev-c", &lib_c),
+    ] {
+        init_device(
+            store,
+            &creds,
+            InitOptions {
+                server_url: &base_url,
+                name,
+                platform: "linux",
+                bootstrap_secret: "real-music-secret",
+                library_root: lib,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    let copy_real = |src_playlist: &str, src_file: &str, dst_playlist: &str, dst_file: &str| {
+        let src = music_root.join(src_playlist).join(src_file);
+        let dst = lib_a.join(dst_playlist).join(dst_file);
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        fs::copy(&src, &dst).unwrap();
+    };
+
+    // Real multi-MB FLACs from the user's playlists:
+    // 1) Next Shuffle track placed in both "Next Shuffle" and "Bollywood stuff"
+    copy_real(
+        "Next Shuffle",
+        "01 - Loi - Blinding Lights.flac",
+        "Next Shuffle",
+        "01 - Loi - Blinding Lights.flac",
+    );
+    copy_real(
+        "Next Shuffle",
+        "01 - Loi - Blinding Lights.flac",
+        "Bollywood stuff",
+        "01 - Loi - Blinding Lights.flac",
+    );
+    // 2) Rock and Metal track
+    copy_real(
+        "Rock and Metal",
+        "blink-182 - What's My Age Again_.flac",
+        "Rock and Metal",
+        "blink-182 - What's My Age Again_.flac",
+    );
+    // 3) Bollywood stuff track
+    copy_real(
+        "Bollywood stuff",
+        "Anuv Jain - Husn.flac",
+        "Bollywood stuff",
+        "Anuv Jain - Husn.flac",
+    );
+
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    // Non-last membership deletion: remove Blinding Lights from Bollywood stuff only.
+    fs::remove_file(
+        lib_a
+            .join("Bollywood stuff")
+            .join("01 - Loi - Blinding Lights.flac"),
+    )
+    .unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    assert!(
+        !lib_b
+            .join("Bollywood stuff")
+            .join("01 - Loi - Blinding Lights.flac")
+            .exists()
+    );
+    assert!(
+        lib_b
+            .join("Next Shuffle")
+            .join("01 - Loi - Blinding Lights.flac")
+            .exists()
+    );
+    assert!(store_b.list_local_trash().unwrap().is_empty());
+
+    // Edit-wins-over-delete resurrection on blink-182 track:
+    let blink_id = store_b
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "blink-182 - What's My Age Again_.flac")
+        .unwrap()
+        .track_id;
+    fs::remove_file(
+        lib_a
+            .join("Rock and Metal")
+            .join("blink-182 - What's My Age Again_.flac"),
+    )
+    .unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    update_track_tags(
+        &store_b,
+        blink_id,
+        &[("genre", Some("Pop Punk"))],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    assert!(
+        lib_a
+            .join("Rock and Metal")
+            .join("blink-182 - What's My Age Again_.flac")
+            .exists()
+    );
+    assert!(
+        store_a
+            .list_sync_conflicts(false)
+            .unwrap()
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(blink_id))
+    );
+
+    // Last-membership deletion on Husn + >30-day changelog pruning + 410 Gone snapshot fallback on Device C:
+    fs::remove_file(lib_a.join("Bollywood stuff").join("Anuv Jain - Husn.flac")).unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
+    assert!(
+        !lib_b
+            .join("Bollywood stuff")
+            .join("Anuv Jain - Husn.flac")
+            .exists()
+    );
+
+    let dev_c_id = store_c.get_device_id().unwrap().unwrap();
+    let max_seq: i64 = sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .unwrap_or(0);
+    sqlx::query!(
+        "UPDATE device_sync_state SET last_sync_at = now() - interval '40 days' WHERE device_id = $1",
+        dev_c_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE devices SET created_at = now() - interval '40 days' WHERE device_id = $1",
+        dev_c_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE catalog_changelog SET created_at = now() - interval '35 days' WHERE seq <= $1",
+        max_seq
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let dev_a_id = store_a.get_device_id().unwrap().unwrap();
+    let token_a = lomus_core::CredentialStore::load_token(&creds, dev_a_id)
+        .unwrap()
+        .unwrap();
+    reqwest::Client::new()
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&token_a)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let c_sync =
+        sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+            .await
+            .unwrap();
+    assert!(c_sync.last_pulled_seq >= max_seq);
+    assert!(
+        !lib_c
+            .join("Bollywood stuff")
+            .join("Anuv Jain - Husn.flac")
+            .exists()
+    );
+    assert_eq!(store_c.list_local_trash().unwrap().len(), 1);
+    assert!(
+        lib_c
+            .join("Rock and Metal")
+            .join("blink-182 - What's My Age Again_.flac")
+            .exists()
+    );
 }

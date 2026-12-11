@@ -4,8 +4,10 @@ use crate::domain::{
     SyncConflict, SyncOutboxItem, Track, TrackTag,
 };
 use crate::error::CoreError;
-use crate::protocol::CatalogDeltaEntry;
+use crate::protocol::{CatalogDeltaEntry, CatalogSnapshotResponse};
+use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 impl LocalStore {
@@ -16,152 +18,17 @@ impl LocalStore {
 
     pub fn list_tracks(&self) -> Result<Vec<Track>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
-                    channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
-                    blob_state, date_added, version, deleted_at, deleted_by
-             FROM tracks
-             ORDER BY canonical_filename ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, Option<i64>>(4)?,
-                row.get::<_, Option<i32>>(5)?,
-                row.get::<_, Option<i16>>(6)?,
-                row.get::<_, Option<i16>>(7)?,
-                row.get::<_, String>(8)?,
-                row.get::<_, String>(9)?,
-                row.get::<_, String>(10)?,
-                row.get::<_, String>(11)?,
-                row.get::<_, String>(12)?,
-                row.get::<_, i64>(13)?,
-                row.get::<_, Option<String>>(14)?,
-                row.get::<_, Option<String>>(15)?,
-            ))
-        })?;
-
-        let mut tracks = Vec::new();
-        for row in rows {
-            let (
-                track_id,
-                codec,
-                stream_hash,
-                byte_size,
-                duration_ms,
-                sample_rate_hz,
-                channels,
-                bit_depth,
-                canonical_filename,
-                filename_edited_at,
-                filename_edited_by,
-                blob_state,
-                date_added,
-                version,
-                deleted_at,
-                deleted_by,
-            ) = row?;
-            tracks.push(Track {
-                track_id: Uuid::parse_str(&track_id)?,
-                codec,
-                stream_hash,
-                byte_size,
-                duration_ms,
-                sample_rate_hz,
-                channels,
-                bit_depth,
-                canonical_filename,
-                filename_edited_at: parse_dt(&filename_edited_at)?,
-                filename_edited_by: Uuid::parse_str(&filename_edited_by)?,
-                blob_state,
-                date_added: parse_dt(&date_added)?,
-                version,
-                deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
-                deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
-            });
-        }
-        Ok(tracks)
+        list_tracks_conn(&conn)
     }
 
     pub fn list_playlists(&self) -> Result<Vec<Playlist>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
-             FROM playlists
-             ORDER BY name ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, Option<String>>(6)?,
-            ))
-        })?;
-
-        let mut playlists = Vec::new();
-        for row in rows {
-            let (
-                playlist_id,
-                name,
-                name_edited_at,
-                name_edited_by,
-                version,
-                deleted_at,
-                deleted_by,
-            ) = row?;
-            playlists.push(Playlist {
-                playlist_id: Uuid::parse_str(&playlist_id)?,
-                name,
-                name_edited_at: parse_dt(&name_edited_at)?,
-                name_edited_by: Uuid::parse_str(&name_edited_by)?,
-                version,
-                deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
-                deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
-            });
-        }
-        Ok(playlists)
+        list_playlists_conn(&conn)
     }
 
     pub fn list_playlist_memberships(&self) -> Result<Vec<PlaylistMembership>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
-             FROM playlist_memberships
-             ORDER BY playlist_id ASC, track_id ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, Option<String>>(6)?,
-            ))
-        })?;
-
-        let mut memberships = Vec::new();
-        for row in rows {
-            let (playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by) = row?;
-            memberships.push(PlaylistMembership {
-                playlist_id: Uuid::parse_str(&playlist_id)?,
-                track_id: Uuid::parse_str(&track_id)?,
-                added_at: parse_dt(&added_at)?,
-                added_by: Uuid::parse_str(&added_by)?,
-                version,
-                deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
-                deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
-            });
-        }
-        Ok(memberships)
+        list_playlist_memberships_conn(&conn)
     }
 
     pub fn list_local_files(&self) -> Result<Vec<LocalFileRecord>, CoreError> {
@@ -285,6 +152,244 @@ impl LocalStore {
                 .max(previous_seq);
             set_kv(conn, "last_pulled_seq", &target_seq.to_string())?;
             Ok(target_seq)
+        })
+    }
+
+    /// Applies a full **Catalog** snapshot (`GET /catalog/snapshot`) atomically after `410 Gone`,
+    /// preserving pending `sync_outbox` items and returning synthetic deltas for disk materialization.
+    pub fn apply_snapshot_and_advance_seq(
+        &self,
+        snapshot: &CatalogSnapshotResponse,
+    ) -> Result<Vec<CatalogDeltaEntry>, CoreError> {
+        self.with_tx(|conn| {
+            let previous_seq = get_kv(conn, "last_pulled_seq")?
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0);
+            let now = Utc::now();
+            let device_id = get_kv(conn, "device_id")?
+                .and_then(|raw| Uuid::parse_str(&raw).ok())
+                .unwrap_or_else(Uuid::nil);
+
+            let outbox = read_pending_outbox(conn)?;
+            let mut pending_playlists: HashSet<Uuid> = HashSet::new();
+            let mut pending_tracks: HashSet<Uuid> = HashSet::new();
+            let mut pending_memberships: HashSet<(Uuid, Uuid)> = HashSet::new();
+            let mut pending_tags: HashSet<(Uuid, String)> = HashSet::new();
+            for item in outbox {
+                match item.entity_type {
+                    CatalogEntityType::Playlist => {
+                        if let Ok(p) = serde_json::from_value::<Playlist>(item.payload) {
+                            pending_playlists.insert(p.playlist_id);
+                        }
+                    }
+                    CatalogEntityType::Track => {
+                        if let Ok(t) = serde_json::from_value::<Track>(item.payload) {
+                            pending_tracks.insert(t.track_id);
+                        }
+                    }
+                    CatalogEntityType::PlaylistMembership => {
+                        if let Ok(m) = serde_json::from_value::<PlaylistMembership>(item.payload) {
+                            pending_memberships.insert((m.playlist_id, m.track_id));
+                            pending_tracks.insert(m.track_id);
+                            pending_playlists.insert(m.playlist_id);
+                        }
+                    }
+                    CatalogEntityType::TrackTag => {
+                        if let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload) {
+                            pending_tracks.insert(tag.track_id);
+                            pending_tags.insert((tag.track_id, tag.field_name));
+                        }
+                    }
+                    CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}
+                }
+            }
+
+            let snap_playlists: HashSet<Uuid> =
+                snapshot.playlists.iter().map(|p| p.playlist_id).collect();
+            let snap_tracks: HashSet<Uuid> = snapshot.tracks.iter().map(|t| t.track_id).collect();
+            let snap_memberships: HashSet<(Uuid, Uuid)> = snapshot
+                .playlist_memberships
+                .iter()
+                .map(|m| (m.playlist_id, m.track_id))
+                .collect();
+            let snap_tags: HashSet<(Uuid, String)> = snapshot
+                .track_tags
+                .iter()
+                .map(|t| (t.track_id, t.field_name.clone()))
+                .collect();
+
+            let mut existing_playlists: HashMap<Uuid, Playlist> = HashMap::new();
+            for p in list_playlists_conn(conn)? {
+                existing_playlists.insert(p.playlist_id, p);
+            }
+            let mut existing_tracks: HashMap<Uuid, Track> = HashMap::new();
+            for t in list_tracks_conn(conn)? {
+                existing_tracks.insert(t.track_id, t);
+            }
+            let existing_memberships = list_playlist_memberships_conn(conn)?;
+
+            let mut synthetic = Vec::new();
+            let mut push_synthetic =
+                |entity_type: CatalogEntityType,
+                 entity_id: String,
+                 op: MutationOp,
+                 payload: serde_json::Value| {
+                    synthetic.push(CatalogDeltaEntry {
+                        seq: snapshot.current_seq,
+                        entity_type,
+                        entity_id,
+                        op,
+                        payload,
+                        origin_device_id: device_id,
+                        created_at: now,
+                    });
+                };
+
+            for m in existing_memberships {
+                let key = (m.playlist_id, m.track_id);
+                if m.deleted_at.is_none()
+                    && !snap_memberships.contains(&key)
+                    && !pending_memberships.contains(&key)
+                {
+                    let mut tomb = m;
+                    tomb.deleted_at = Some(now);
+                    tomb.deleted_by = Some(device_id);
+                    upsert_local_membership(conn, &tomb)?;
+                    push_synthetic(
+                        CatalogEntityType::PlaylistMembership,
+                        format!("{}:{}", tomb.playlist_id, tomb.track_id),
+                        MutationOp::Tombstone,
+                        serde_json::to_value(&tomb)?,
+                    );
+                }
+            }
+
+            for t in existing_tracks.values() {
+                if t.deleted_at.is_none()
+                    && !snap_tracks.contains(&t.track_id)
+                    && !pending_tracks.contains(&t.track_id)
+                {
+                    let mut tomb = t.clone();
+                    tomb.deleted_at = Some(now);
+                    tomb.deleted_by = Some(device_id);
+                    upsert_local_track(conn, &tomb)?;
+                    push_synthetic(
+                        CatalogEntityType::Track,
+                        tomb.track_id.to_string(),
+                        MutationOp::Tombstone,
+                        serde_json::to_value(&tomb)?,
+                    );
+                }
+            }
+
+            for p in existing_playlists.values() {
+                if p.deleted_at.is_none()
+                    && !snap_playlists.contains(&p.playlist_id)
+                    && !pending_playlists.contains(&p.playlist_id)
+                {
+                    let mut tomb = p.clone();
+                    tomb.deleted_at = Some(now);
+                    tomb.deleted_by = Some(device_id);
+                    upsert_local_playlist(conn, &tomb)?;
+                    push_synthetic(
+                        CatalogEntityType::Playlist,
+                        tomb.playlist_id.to_string(),
+                        MutationOp::Tombstone,
+                        serde_json::to_value(&tomb)?,
+                    );
+                }
+            }
+
+            for p in &snapshot.playlists {
+                let was_deleted = existing_playlists
+                    .get(&p.playlist_id)
+                    .is_some_and(|e| e.deleted_at.is_some());
+                upsert_local_playlist(conn, p)?;
+                push_synthetic(
+                    CatalogEntityType::Playlist,
+                    p.playlist_id.to_string(),
+                    if was_deleted {
+                        MutationOp::Resurrect
+                    } else {
+                        MutationOp::Upsert
+                    },
+                    serde_json::to_value(p)?,
+                );
+            }
+
+            for t in &snapshot.tracks {
+                let was_deleted = existing_tracks
+                    .get(&t.track_id)
+                    .is_some_and(|e| e.deleted_at.is_some());
+                upsert_local_track(conn, t)?;
+                push_synthetic(
+                    CatalogEntityType::Track,
+                    t.track_id.to_string(),
+                    if was_deleted {
+                        MutationOp::Resurrect
+                    } else {
+                        MutationOp::Upsert
+                    },
+                    serde_json::to_value(t)?,
+                );
+            }
+
+            for m in &snapshot.playlist_memberships {
+                upsert_local_membership(conn, m)?;
+                push_synthetic(
+                    CatalogEntityType::PlaylistMembership,
+                    format!("{}:{}", m.playlist_id, m.track_id),
+                    MutationOp::Upsert,
+                    serde_json::to_value(m)?,
+                );
+            }
+
+            for tag in &snapshot.track_tags {
+                upsert_local_track_tag(conn, tag)?;
+                push_synthetic(
+                    CatalogEntityType::TrackTag,
+                    format!("{}:{}", tag.track_id, tag.field_name),
+                    MutationOp::Upsert,
+                    serde_json::to_value(tag)?,
+                );
+            }
+
+            // Remove stale track_tags cleared on the server for snapshot tracks unless pending locally.
+            let mut existing_tag_rows = Vec::new();
+            {
+                let mut stmt = conn.prepare("SELECT track_id, field_name FROM track_tags")?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                for row in rows {
+                    existing_tag_rows.push(row?);
+                }
+            }
+            for (tid_raw, field_name) in existing_tag_rows {
+                let Ok(tid) = Uuid::parse_str(&tid_raw) else {
+                    continue;
+                };
+                if snap_tracks.contains(&tid)
+                    && !snap_tags.contains(&(tid, field_name.clone()))
+                    && !pending_tags.contains(&(tid, field_name.clone()))
+                {
+                    conn.execute(
+                        "DELETE FROM track_tags WHERE track_id = ?1 AND field_name = ?2",
+                        params![tid_raw, field_name],
+                    )?;
+                }
+            }
+
+            for art in &snapshot.cover_art_blobs {
+                upsert_local_cover_art(conn, art)?;
+            }
+            for conflict in &snapshot.sync_conflicts {
+                upsert_local_sync_conflict(conn, conflict)?;
+            }
+
+            let target_seq = snapshot.current_seq.max(previous_seq);
+            set_kv(conn, "last_pulled_seq", &target_seq.to_string())?;
+            Ok(synthetic)
         })
     }
 
@@ -637,4 +742,144 @@ pub(crate) fn read_pending_outbox(conn: &Connection) -> Result<Vec<SyncOutboxIte
         });
     }
     Ok(items)
+}
+
+fn list_tracks_conn(conn: &Connection) -> Result<Vec<Track>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                blob_state, date_added, version, deleted_at, deleted_by
+         FROM tracks
+         ORDER BY canonical_filename ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, Option<i64>>(4)?,
+            row.get::<_, Option<i32>>(5)?,
+            row.get::<_, Option<i16>>(6)?,
+            row.get::<_, Option<i16>>(7)?,
+            row.get::<_, String>(8)?,
+            row.get::<_, String>(9)?,
+            row.get::<_, String>(10)?,
+            row.get::<_, String>(11)?,
+            row.get::<_, String>(12)?,
+            row.get::<_, i64>(13)?,
+            row.get::<_, Option<String>>(14)?,
+            row.get::<_, Option<String>>(15)?,
+        ))
+    })?;
+
+    let mut tracks = Vec::new();
+    for row in rows {
+        let (
+            track_id,
+            codec,
+            stream_hash,
+            byte_size,
+            duration_ms,
+            sample_rate_hz,
+            channels,
+            bit_depth,
+            canonical_filename,
+            filename_edited_at,
+            filename_edited_by,
+            blob_state,
+            date_added,
+            version,
+            deleted_at,
+            deleted_by,
+        ) = row?;
+        tracks.push(Track {
+            track_id: Uuid::parse_str(&track_id)?,
+            codec,
+            stream_hash,
+            byte_size,
+            duration_ms,
+            sample_rate_hz,
+            channels,
+            bit_depth,
+            canonical_filename,
+            filename_edited_at: parse_dt(&filename_edited_at)?,
+            filename_edited_by: Uuid::parse_str(&filename_edited_by)?,
+            blob_state,
+            date_added: parse_dt(&date_added)?,
+            version,
+            deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
+            deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
+        });
+    }
+    Ok(tracks)
+}
+
+fn list_playlists_conn(conn: &Connection) -> Result<Vec<Playlist>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
+         FROM playlists
+         ORDER BY name ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, Option<String>>(5)?,
+            row.get::<_, Option<String>>(6)?,
+        ))
+    })?;
+
+    let mut playlists = Vec::new();
+    for row in rows {
+        let (playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by) =
+            row?;
+        playlists.push(Playlist {
+            playlist_id: Uuid::parse_str(&playlist_id)?,
+            name,
+            name_edited_at: parse_dt(&name_edited_at)?,
+            name_edited_by: Uuid::parse_str(&name_edited_by)?,
+            version,
+            deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
+            deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
+        });
+    }
+    Ok(playlists)
+}
+
+fn list_playlist_memberships_conn(conn: &Connection) -> Result<Vec<PlaylistMembership>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
+         FROM playlist_memberships
+         ORDER BY playlist_id ASC, track_id ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, Option<String>>(5)?,
+            row.get::<_, Option<String>>(6)?,
+        ))
+    })?;
+
+    let mut memberships = Vec::new();
+    for row in rows {
+        let (playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by) = row?;
+        memberships.push(PlaylistMembership {
+            playlist_id: Uuid::parse_str(&playlist_id)?,
+            track_id: Uuid::parse_str(&track_id)?,
+            added_at: parse_dt(&added_at)?,
+            added_by: Uuid::parse_str(&added_by)?,
+            version,
+            deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
+            deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
+        });
+    }
+    Ok(memberships)
 }

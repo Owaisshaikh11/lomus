@@ -8,8 +8,9 @@ use super::parse_http_error;
 use crate::audio::EMBEDDED_TAG_FIELDS;
 use crate::domain::{CatalogEntityType, Playlist, PlaylistMembership, Track, TrackTag};
 use crate::error::CoreError;
-use crate::protocol::{CatalogDeltaEntry, CatalogDeltasResponse};
+use crate::protocol::{CatalogDeltaEntry, CatalogDeltasResponse, CatalogSnapshotResponse};
 use crate::store::LocalStore;
+use reqwest::StatusCode;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -31,6 +32,9 @@ pub(super) async fn pull_deltas(
         .await?;
 
     let status = resp.status();
+    if status == StatusCode::GONE {
+        return pull_snapshot_fallback(store, client, server_url, token).await;
+    }
     if !status.is_success() {
         return Err(parse_http_error(
             status,
@@ -41,6 +45,45 @@ pub(super) async fn pull_deltas(
     let body: CatalogDeltasResponse = resp.json().await?;
     store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
     Ok(body.deltas)
+}
+
+async fn pull_snapshot_fallback(
+    store: &LocalStore,
+    client: &reqwest::Client,
+    server_url: &str,
+    token: &str,
+) -> Result<Vec<CatalogDeltaEntry>, CoreError> {
+    let snap_resp = client
+        .get(format!("{server_url}/catalog/snapshot"))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let snap_status = snap_resp.status();
+    if !snap_status.is_success() {
+        return Err(parse_http_error(
+            snap_status,
+            snap_resp.text().await.unwrap_or_default(),
+        ));
+    }
+    let snapshot: CatalogSnapshotResponse = snap_resp.json().await?;
+    let mut combined = store.apply_snapshot_and_advance_seq(&snapshot)?;
+
+    // Confirm the snapshot cursor to the server via /catalog/deltas so device_sync_state.last_pulled_seq
+    // advances and any deltas committed concurrently during snapshot fetch are captured.
+    let delta_resp = client
+        .get(format!("{server_url}/catalog/deltas"))
+        .query(&[("since_seq", snapshot.current_seq)])
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let delta_status = delta_resp.status();
+    if delta_status.is_success() {
+        let body: CatalogDeltasResponse = delta_resp.json().await?;
+        store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
+        combined.extend(body.deltas);
+    }
+
+    Ok(combined)
 }
 
 pub(super) fn materialize_pulled_deltas(
