@@ -53,41 +53,48 @@ async fn pull_snapshot_fallback(
     server_url: &str,
     token: &str,
 ) -> Result<Vec<CatalogDeltaEntry>, CoreError> {
-    let snap_resp = client
-        .get(format!("{server_url}/catalog/snapshot"))
-        .bearer_auth(token)
-        .send()
-        .await?;
-    let snap_status = snap_resp.status();
-    if !snap_status.is_success() {
-        return Err(parse_http_error(
-            snap_status,
-            snap_resp.text().await.unwrap_or_default(),
-        ));
-    }
-    let snapshot: CatalogSnapshotResponse = snap_resp.json().await?;
-    let mut combined = store.apply_snapshot_and_advance_seq(&snapshot)?;
+    for attempt in 0..2 {
+        let snap_resp = client
+            .get(format!("{server_url}/catalog/snapshot"))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        let snap_status = snap_resp.status();
+        if !snap_status.is_success() {
+            return Err(parse_http_error(
+                snap_status,
+                snap_resp.text().await.unwrap_or_default(),
+            ));
+        }
+        let snapshot: CatalogSnapshotResponse = snap_resp.json().await?;
+        let mut combined = store.apply_snapshot_and_advance_seq(&snapshot)?;
 
-    // Confirm the snapshot cursor to the server via /catalog/deltas so device_sync_state.last_pulled_seq
-    // advances and any deltas committed concurrently during snapshot fetch are captured.
-    let delta_resp = client
-        .get(format!("{server_url}/catalog/deltas"))
-        .query(&[("since_seq", snapshot.current_seq)])
-        .bearer_auth(token)
-        .send()
-        .await?;
-    let delta_status = delta_resp.status();
-    if !delta_status.is_success() {
-        return Err(parse_http_error(
-            delta_status,
-            delta_resp.text().await.unwrap_or_default(),
-        ));
-    }
-    let body: CatalogDeltasResponse = delta_resp.json().await?;
-    store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
-    combined.extend(body.deltas);
+        // Confirm the snapshot cursor to the server via /catalog/deltas so device_sync_state.last_pulled_seq
+        // advances and any deltas committed concurrently during snapshot fetch are captured.
+        let delta_resp = client
+            .get(format!("{server_url}/catalog/deltas"))
+            .query(&[("since_seq", snapshot.current_seq)])
+            .bearer_auth(token)
+            .send()
+            .await?;
+        let delta_status = delta_resp.status();
+        if delta_status == StatusCode::GONE && attempt == 0 {
+            continue;
+        }
+        if !delta_status.is_success() {
+            return Err(parse_http_error(
+                delta_status,
+                delta_resp.text().await.unwrap_or_default(),
+            ));
+        }
+        let body: CatalogDeltasResponse = delta_resp.json().await?;
+        store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
+        combined.extend(body.deltas);
 
-    Ok(combined)
+        return Ok(combined);
+    }
+
+    unreachable!("pull_snapshot_fallback returns on success or non-retryable error")
 }
 
 pub(super) fn materialize_pulled_deltas(
@@ -118,20 +125,18 @@ pub(super) fn materialize_pulled_deltas_filtering(
     for delta in deltas {
         match delta.entity_type {
             CatalogEntityType::Track => {
-                if let Ok(t) = serde_json::from_value::<Track>(delta.payload.clone()) {
-                    if skip_tracks.contains(&t.track_id) {
-                        if !deferred_tracks.contains(&t.track_id) {
-                            deferred_tracks.push(t.track_id);
-                        }
-                    } else {
-                        touched_tracks.insert(t.track_id);
+                let t: Track = serde_json::from_value(delta.payload.clone())?;
+                if skip_tracks.contains(&t.track_id) {
+                    if !deferred_tracks.contains(&t.track_id) {
+                        deferred_tracks.push(t.track_id);
                     }
+                } else {
+                    touched_tracks.insert(t.track_id);
                 }
             }
             CatalogEntityType::TrackTag => {
-                if let Ok(tag) = serde_json::from_value::<TrackTag>(delta.payload.clone())
-                    && EMBEDDED_TAG_FIELDS.contains(&tag.field_name.as_str())
-                {
+                let tag: TrackTag = serde_json::from_value(delta.payload.clone())?;
+                if EMBEDDED_TAG_FIELDS.contains(&tag.field_name.as_str()) {
                     if skip_tracks.contains(&tag.track_id) {
                         if !deferred_tracks.contains(&tag.track_id) {
                             deferred_tracks.push(tag.track_id);
@@ -143,30 +148,28 @@ pub(super) fn materialize_pulled_deltas_filtering(
                 }
             }
             CatalogEntityType::Playlist => {
-                if let Ok(playlist) = serde_json::from_value::<Playlist>(delta.payload.clone()) {
-                    if skip_playlists.contains(&playlist.playlist_id) {
-                        if !deferred_playlists.contains(&playlist.playlist_id) {
-                            deferred_playlists.push(playlist.playlist_id);
-                        }
-                    } else {
-                        align_local_playlist_dir(ctx, &playlist)?;
+                let playlist: Playlist = serde_json::from_value(delta.payload.clone())?;
+                if skip_playlists.contains(&playlist.playlist_id) {
+                    if !deferred_playlists.contains(&playlist.playlist_id) {
+                        deferred_playlists.push(playlist.playlist_id);
                     }
+                } else {
+                    align_local_playlist_dir(ctx, &playlist)?;
                 }
             }
             CatalogEntityType::PlaylistMembership => {
-                if let Ok(m) = serde_json::from_value::<PlaylistMembership>(delta.payload.clone()) {
-                    if skip_tracks.contains(&m.track_id) {
-                        if !deferred_tracks.contains(&m.track_id) {
-                            deferred_tracks.push(m.track_id);
-                        }
-                    } else if skip_playlists.contains(&m.playlist_id) {
-                        if !deferred_playlists.contains(&m.playlist_id) {
-                            deferred_playlists.push(m.playlist_id);
-                        }
-                    } else {
-                        touched_memberships.insert((m.playlist_id, m.track_id));
-                        touched_tracks.insert(m.track_id);
+                let m: PlaylistMembership = serde_json::from_value(delta.payload.clone())?;
+                if skip_tracks.contains(&m.track_id) {
+                    if !deferred_tracks.contains(&m.track_id) {
+                        deferred_tracks.push(m.track_id);
                     }
+                } else if skip_playlists.contains(&m.playlist_id) {
+                    if !deferred_playlists.contains(&m.playlist_id) {
+                        deferred_playlists.push(m.playlist_id);
+                    }
+                } else {
+                    touched_memberships.insert((m.playlist_id, m.track_id));
+                    touched_tracks.insert(m.track_id);
                 }
             }
             CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}

@@ -88,7 +88,7 @@ where
     }
 }
 
-/// Returns `true` when `from` differs only in ASCII case from `to` (`from.eq_ignore_ascii_case(to)`).
+/// Returns `true` when `from` differs only in case from `to`.
 pub(crate) fn is_case_only_rename(from: &Path, to: &Path) -> bool {
     let Some(from_name) = from.file_name().and_then(|s| s.to_str()) else {
         return false;
@@ -96,7 +96,7 @@ pub(crate) fn is_case_only_rename(from: &Path, to: &Path) -> bool {
     let Some(to_name) = to.file_name().and_then(|s| s.to_str()) else {
         return false;
     };
-    from_name.eq_ignore_ascii_case(to_name) && from_name != to_name
+    from_name != to_name && from_name.to_lowercase() == to_name.to_lowercase()
 }
 
 /// Returns `true` when `from` exists and `to` is either absent or a case-only rename target.

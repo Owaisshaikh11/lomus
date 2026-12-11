@@ -41,7 +41,9 @@ pub(super) struct KnownCatalogState {
 
 pub(super) struct LockedPaths {
     pub(super) files: HashSet<String>,
+    pub(super) target_files: HashSet<String>,
     pub(super) dirs: HashSet<String>,
+    pub(super) target_dirs: HashSet<String>,
 }
 
 pub(super) fn catalog_has_embedded_tags(
@@ -84,7 +86,9 @@ pub(super) fn is_cached_unchanged(
 
 pub(super) fn load_locked_paths(conn: &Connection) -> Result<LockedPaths, CoreError> {
     let mut files = HashSet::new();
+    let mut target_files = HashSet::new();
     let mut dirs = HashSet::new();
+    let mut target_dirs = HashSet::new();
     let mut stmt = conn.prepare("SELECT op_kind, payload_json FROM pending_fs_ops")?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -100,20 +104,31 @@ pub(super) fn load_locked_paths(conn: &Connection) -> Result<LockedPaths, CoreEr
                     files.insert(relative_path);
                 }
                 PendingFsOpPayload::RenameFile {
-                    from_relative_path, ..
+                    from_relative_path,
+                    to_relative_path,
+                    ..
+                } => {
+                    files.insert(from_relative_path);
+                    target_files.insert(to_relative_path);
                 }
-                | PendingFsOpPayload::MoveToTrash {
+                PendingFsOpPayload::MoveToTrash {
                     from_relative_path, ..
                 } => {
                     files.insert(from_relative_path);
                 }
-                PendingFsOpPayload::RenameDir { from_name, .. } => {
+                PendingFsOpPayload::RenameDir { from_name, to_name } => {
                     dirs.insert(from_name);
+                    target_dirs.insert(to_name);
                 }
             }
         }
     }
-    Ok(LockedPaths { files, dirs })
+    Ok(LockedPaths {
+        files,
+        target_files,
+        dirs,
+        target_dirs,
+    })
 }
 
 pub(super) fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, CoreError> {

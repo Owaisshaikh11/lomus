@@ -1,9 +1,11 @@
 use lomus_core::{
-    CatalogDeltaEntry, CatalogEntityType, CoreError, LocalStore, LocalTrashEntry, MutationOp,
-    RealFsOps, SyncMode, scan_library,
+    CatalogDeltaEntry, CatalogEntityType, CoreError, FsOps, LocalStore, LocalTrashEntry,
+    MutationOp, PendingFsOpKind, RealFsOps, SyncMode, scan_library, scan_library_with_fs,
 };
 use std::fs;
+use std::io;
 use std::path::Path;
+use std::time::Duration;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -720,4 +722,114 @@ fn local_trash_retains_for_30_days_and_purges_expired_entries() {
     assert_eq!(purged_expired, 1);
     assert!(!trash_abs.exists());
     assert!(store.list_local_trash().unwrap().is_empty());
+}
+
+struct RenameLockFsOps {
+    locked_substr: &'static str,
+}
+
+impl FsOps for RenameLockFsOps {
+    fn rename_file(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if from.to_string_lossy().contains(self.locked_substr)
+            || to.to_string_lossy().contains(self.locked_substr)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::ResourceBusy,
+                "simulated file lock",
+            ));
+        }
+        fs::rename(from, to)
+    }
+
+    fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()> {
+        fs::rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        fs::remove_file(path)
+    }
+
+    fn retry_delays(&self) -> Vec<Duration> {
+        vec![Duration::from_millis(1)]
+    }
+}
+
+#[test]
+fn scan_library_locked_external_rename_and_non_ascii_playlist_tombstone_safety() {
+    let tmp = TempDir::new().unwrap();
+    let lib = tmp.path().join("library");
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let device_id = Uuid::new_v4();
+    store
+        .set_device_registration(device_id, "http://127.0.0.1:0", &lib)
+        .unwrap();
+
+    let kept_path = lib.join("Été").join("kept.flac");
+    let del_path = lib.join("Été").join("other.flac");
+    write_minimal_flac(&kept_path, [0x41; 16], 44_100, 2, 16, 44_100);
+    write_minimal_flac(&del_path, [0x42; 16], 44_100, 2, 16, 44_100);
+
+    let first = scan_library(&store, &lib).unwrap();
+    assert_eq!(first.scanned_files, 2);
+
+    // Clear initial outbox and mark tracks/memberships synced at v1 via CatalogDeltaEntry.
+    let outbox = store.pending_outbox().unwrap();
+    let now = chrono::Utc::now();
+    let deltas: Vec<CatalogDeltaEntry> = outbox
+        .iter()
+        .enumerate()
+        .map(|(idx, item)| {
+            let mut payload = item.payload.clone();
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("version".to_string(), serde_json::json!(1));
+            }
+            CatalogDeltaEntry {
+                seq: (idx + 1) as i64,
+                entity_type: item.entity_type,
+                entity_id: item.entity_id.clone(),
+                op: MutationOp::Upsert,
+                payload,
+                origin_device_id: device_id,
+                created_at: now,
+            }
+        })
+        .collect();
+    store
+        .apply_deltas_and_advance_seq(&deltas, deltas.len() as i64)
+        .unwrap();
+    let ids: Vec<i64> = outbox.iter().map(|i| i.outbox_id).collect();
+    store.remove_outbox_items(&ids).unwrap();
+
+    // Externally rename kept.flac -> renamed_locked.flac while locked, AND delete other.flac
+    // in the non-ASCII "Été" folder.
+    let renamed_path = lib.join("Été").join("renamed_locked.flac");
+    fs::rename(&kept_path, &renamed_path).unwrap();
+    fs::remove_file(&del_path).unwrap();
+
+    let lock_fs = RenameLockFsOps {
+        locked_substr: "renamed_locked.flac",
+    };
+    let scan2 = scan_library_with_fs(&store, &lib, &lock_fs).unwrap();
+    assert_eq!(scan2.deferred_fs_ops, 1);
+
+    let pending_ops = store.list_pending_fs_ops().unwrap();
+    assert_eq!(pending_ops.len(), 1);
+    assert_eq!(pending_ops[0].op_kind, PendingFsOpKind::RenameFile);
+
+    // Outbox must contain ONLY the tombstone for `other.flac`, NOT a false tombstone for `kept.flac`!
+    let outbox2 = store.pending_outbox().unwrap();
+    assert_eq!(outbox2.len(), 1);
+    assert_eq!(
+        outbox2[0].entity_type,
+        CatalogEntityType::PlaylistMembership
+    );
+    assert_eq!(outbox2[0].op, MutationOp::Tombstone);
+
+    let remaining_local: Vec<String> = store
+        .list_local_files()
+        .unwrap()
+        .into_iter()
+        .map(|lf| lf.relative_path)
+        .collect();
+    assert_eq!(remaining_local, vec!["Été/kept.flac".to_string()]);
 }

@@ -181,7 +181,7 @@ pub(crate) fn set_kv(conn: &Connection, key: &str, value: &str) -> Result<(), Co
     Ok(())
 }
 
-pub(super) fn parse_dt(raw: &str) -> Result<DateTime<Utc>, CoreError> {
+pub(crate) fn parse_dt(raw: &str) -> Result<DateTime<Utc>, CoreError> {
     DateTime::parse_from_rfc3339(raw)
         .map(|dt| dt.with_timezone(&Utc))
         .map_err(|err| {

@@ -1608,6 +1608,871 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     assert!(lib_a.join("Mix").join("offline_c.flac").exists());
 }
 
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn prune_twice_preserves_tombstones_behind_offline_device_and_respects_missing_sync_state(
+    pool: PgPool,
+) {
+    let base_url = spawn_test_server_with_r2(pool.clone(), "prune-twice-secret", None).await;
+    let http = reqwest::Client::new();
+    let dev_a = register_device(&http, &base_url, "prune-twice-secret", "dev-a").await;
+    let dev_b = register_device(&http, &base_url, "prune-twice-secret", "dev-b").await;
+    let dev_c = register_device(&http, &base_url, "prune-twice-secret", "dev-c").await;
+
+    let now = Utc::now();
+    let p_id = Uuid::new_v4();
+    let t_id = Uuid::new_v4();
+    let playlist = Playlist {
+        playlist_id: p_id,
+        name: "Archive".to_string(),
+        name_edited_at: now,
+        name_edited_by: dev_a.device_id,
+        version: 0,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let track = Track {
+        track_id: t_id,
+        codec: "flac".to_string(),
+        stream_hash: "prune-twice-hash".to_string(),
+        byte_size: 512,
+        duration_ms: Some(1000),
+        sample_rate_hz: Some(44_100),
+        channels: Some(2),
+        bit_depth: Some(16),
+        canonical_filename: "prune_target.flac".to_string(),
+        filename_edited_at: now,
+        filename_edited_by: dev_a.device_id,
+        blob_state: "delivered".to_string(),
+        date_added: now,
+        version: 0,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let membership = PlaylistMembership {
+        playlist_id: p_id,
+        track_id: t_id,
+        added_at: now,
+        added_by: dev_a.device_id,
+        version: 0,
+        deleted_at: None,
+        deleted_by: None,
+    };
+
+    let seed_resp: CatalogMutationsResponse = http
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&playlist).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&track).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p_id}:{t_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&membership).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let baseline_seq = seed_resp.batch_seq;
+
+    // Device C syncs only up to baseline_seq and goes offline >30 days.
+    let _: CatalogDeltasResponse = http
+        .get(format!("{base_url}/catalog/deltas?since_seq=0"))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // Device A deletes membership (creating tombstones at tombstone_seq > baseline_seq).
+    let del_resp: CatalogMutationsResponse = http
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![MutationItem {
+                entity_type: CatalogEntityType::PlaylistMembership,
+                entity_id: format!("{p_id}:{t_id}"),
+                op: MutationOp::Tombstone,
+                base_version: 1,
+                payload: serde_json::to_value(&membership).unwrap(),
+            }],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tomb_seq = del_resp.batch_seq;
+
+    // Device A & B pull and ack through tomb_seq so only Device C remains behind at baseline_seq.
+    for tok in [&dev_a.bearer_token, &dev_b.bearer_token] {
+        for seq in [0, tomb_seq] {
+            let _: CatalogDeltasResponse = http
+                .get(format!("{base_url}/catalog/deltas?since_seq={seq}"))
+                .bearer_auth(tok)
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        }
+    }
+
+    // Age tombstones & Device C >30 days so changelog entries prune behind A/B, while C stays at baseline_seq.
+    sqlx::query!(
+        "UPDATE playlist_memberships SET deleted_at = now() - interval '40 days' WHERE playlist_id = $1",
+        p_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE tracks SET deleted_at = now() - interval '40 days' WHERE track_id = $1",
+        t_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE catalog_changelog SET created_at = now() - interval '40 days' WHERE seq <= $1",
+        tomb_seq
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE device_sync_state SET last_sync_at = now() - interval '40 days' WHERE device_id = $1",
+        dev_c.device_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE devices SET created_at = now() - interval '40 days' WHERE device_id = $1",
+        dev_c.device_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // First prune: prunes changelog through tomb_seq, preserves tombstones (pruned_tombstones == 0).
+    let prune1: PruneCatalogResponse = http
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(prune1.pruned_changelog_entries >= 1);
+    assert_eq!(prune1.pruned_tombstones, 0);
+    assert!(prune1.pruned_through_seq >= tomb_seq);
+
+    // Second prune while Device C is still offline at baseline_seq: tombstones MUST STILL remain!
+    let prune2: PruneCatalogResponse = http
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        prune2.pruned_tombstones, 0,
+        "second prune must not drop unacknowledged tombstones after changelog pruning"
+    );
+
+    let live_track_rows =
+        sqlx::query_scalar!("SELECT COUNT(*) FROM tracks WHERE track_id = $1", t_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .unwrap_or(0);
+    assert_eq!(live_track_rows, 1);
+
+    // Device C falls back via 410 -> snapshot -> deltas (advancing last_pulled_seq past tomb_seq).
+    let deltas_gone = http
+        .get(format!(
+            "{base_url}/catalog/deltas?since_seq={baseline_seq}"
+        ))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deltas_gone.status(), StatusCode::GONE);
+    let snap: CatalogSnapshotResponse = http
+        .get(format!("{base_url}/catalog/snapshot"))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let _: CatalogDeltasResponse = http
+        .get(format!(
+            "{base_url}/catalog/deltas?since_seq={}",
+            snap.current_seq
+        ))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // Now even a Device lacking a device_sync_state row keeps min_all_devices_seq = 0 (LEFT JOIN safety).
+    let dev_no_state = Uuid::new_v4();
+    sqlx::query!(
+        "INSERT INTO devices (device_id, name, platform, token_hash) VALUES ($1, 'orphan', 'linux', 'orphan-hash')",
+        dev_no_state
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let prune_blocked: PruneCatalogResponse = http
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(prune_blocked.pruned_tombstones, 0);
+
+    // Once that device is revoked, all active devices are past tomb_seq -> tombstones prune!
+    sqlx::query!(
+        "UPDATE devices SET revoked_at = now() WHERE device_id = $1",
+        dev_no_state
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let prune3: PruneCatalogResponse = http
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(prune3.pruned_tombstones >= 2);
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn same_value_concurrent_edits_and_lww_resurrection_conflicts_and_indirect_case_collision(
+    pool: PgPool,
+) {
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool.clone(), "same-val-secret", Some(r2_cfg)).await;
+    let http = reqwest::Client::new();
+    let dev_a = register_device(&http, &base_url, "same-val-secret", "dev-a").await;
+    let dev_b = register_device(&http, &base_url, "same-val-secret", "dev-b").await;
+
+    let t0 = Utc::now() - chrono::Duration::minutes(10);
+    let p_id = Uuid::new_v4();
+    let t_same_id = Uuid::new_v4();
+    let t_tag_lww_id = Uuid::new_v4();
+
+    let playlist = Playlist {
+        playlist_id: p_id,
+        name: "Morning".to_string(),
+        name_edited_at: t0,
+        name_edited_by: dev_a.device_id,
+        version: 0,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let make_track = |id: Uuid, name: &str, hash: &str| Track {
+        track_id: id,
+        codec: "flac".to_string(),
+        stream_hash: hash.to_string(),
+        byte_size: 256,
+        duration_ms: Some(1000),
+        sample_rate_hz: Some(44_100),
+        channels: Some(2),
+        bit_depth: Some(16),
+        canonical_filename: name.to_string(),
+        filename_edited_at: t0,
+        filename_edited_by: dev_a.device_id,
+        blob_state: "delivered".to_string(),
+        date_added: t0,
+        version: 0,
+        deleted_at: None,
+        deleted_by: None,
+    };
+
+    let t_same = make_track(t_same_id, "same_tag.flac", "h-same");
+    let t_tag_lww = make_track(t_tag_lww_id, "tag_lww.flac", "h-lww");
+    let m1 = PlaylistMembership {
+        playlist_id: p_id,
+        track_id: t_same_id,
+        added_at: t0,
+        added_by: dev_a.device_id,
+        version: 0,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let m2 = PlaylistMembership {
+        playlist_id: p_id,
+        track_id: t_tag_lww_id,
+        added_at: t0,
+        added_by: dev_a.device_id,
+        version: 0,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let tag1 = TrackTag {
+        track_id: t_same_id,
+        field_name: "genre".to_string(),
+        field_value: Some("Rock".to_string()),
+        edited_at: t0,
+        edited_by: dev_a.device_id,
+        version: 0,
+    };
+    let tag2 = TrackTag {
+        track_id: t_tag_lww_id,
+        field_name: "genre".to_string(),
+        field_value: Some("Jazz".to_string()),
+        edited_at: t0,
+        edited_by: dev_a.device_id,
+        version: 0,
+    };
+
+    http.post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&playlist).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_same_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&t_same).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_tag_lww_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&t_tag_lww).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p_id}:{t_same_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&m1).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p_id}:{t_tag_lww_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&m2).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_same_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&tag1).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_tag_lww_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&tag2).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    // Device A updates both tags to new values + renames Playlist with newer timestamp, then tombstones both.
+    let t1 = t0 + chrono::Duration::seconds(30);
+    let tag1_a = TrackTag {
+        field_value: Some("Indie".to_string()),
+        edited_at: t1,
+        ..tag1.clone()
+    };
+    let tag2_a = TrackTag {
+        field_value: Some("Fusion".to_string()),
+        edited_at: t1,
+        ..tag2.clone()
+    };
+    let playlist_a = Playlist {
+        name: "Evening".to_string(),
+        name_edited_at: t1,
+        ..playlist.clone()
+    };
+    http.post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_same_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&tag1_a).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_tag_lww_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&tag2_a).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&playlist_a).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p_id}:{t_same_id}"),
+                    op: MutationOp::Tombstone,
+                    base_version: 1,
+                    payload: serde_json::to_value(&m1).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p_id}:{t_tag_lww_id}"),
+                    op: MutationOp::Tombstone,
+                    base_version: 1,
+                    payload: serde_json::to_value(&m2).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p_id.to_string(),
+                    op: MutationOp::Tombstone,
+                    base_version: 2,
+                    payload: serde_json::to_value(&playlist_a).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    // Offline Device B (at t0/v1) edits:
+    // - tag1 -> "Indie" (SAME value as tombstoned v2! Must STILL resurrect t_same_id!)
+    // - tag2 -> "Bebop" at older timestamp than t1 (loses LWW, must STILL resurrect t_tag_lww_id AND log BOTH Resurrection + LwwCollision!)
+    // - playlist -> "Dawn" at older timestamp than t1 (loses LWW, preserves "Evening" while resurrecting!)
+    let t_older = t0 + chrono::Duration::seconds(10);
+    let tag1_b = TrackTag {
+        field_value: Some("Indie".to_string()),
+        edited_at: t_older,
+        edited_by: dev_b.device_id,
+        ..tag1.clone()
+    };
+    let tag2_b = TrackTag {
+        field_value: Some("Bebop".to_string()),
+        edited_at: t_older,
+        edited_by: dev_b.device_id,
+        ..tag2.clone()
+    };
+    let playlist_b = Playlist {
+        name: "Dawn".to_string(),
+        name_edited_at: t_older,
+        name_edited_by: dev_b.device_id,
+        ..playlist.clone()
+    };
+    let res_deltas_before: CatalogDeltasResponse = http
+        .get(format!("{base_url}/catalog/deltas?since_seq=0"))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    http.post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_b.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_same_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&tag1_b).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_tag_lww_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&tag2_b).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&playlist_b).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    // Verify both tracks & playlist are live again and Playlist kept LWW winner "Evening".
+    let t_same_del: Option<chrono::DateTime<Utc>> = sqlx::query_scalar!(
+        "SELECT deleted_at FROM tracks WHERE track_id = $1",
+        t_same_id
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let t_lww_del: Option<chrono::DateTime<Utc>> = sqlx::query_scalar!(
+        "SELECT deleted_at FROM tracks WHERE track_id = $1",
+        t_tag_lww_id
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let p_row = sqlx::query!(
+        "SELECT name, deleted_at FROM playlists WHERE playlist_id = $1",
+        p_id
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(t_same_del.is_none());
+    assert!(t_lww_del.is_none());
+    assert!(p_row.deleted_at.is_none());
+    assert_eq!(p_row.name, "Evening");
+
+    let after_deltas: CatalogDeltasResponse = http
+        .get(format!(
+            "{base_url}/catalog/deltas?since_seq={}",
+            res_deltas_before.current_seq
+        ))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let conflicts: Vec<SyncConflict> = after_deltas
+        .deltas
+        .iter()
+        .filter(|d| d.entity_type == CatalogEntityType::SyncConflict)
+        .map(|d| serde_json::from_value(d.payload.clone()).unwrap())
+        .collect();
+    assert!(
+        conflicts
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(t_same_id))
+    );
+    assert!(
+        conflicts
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection
+                && c.track_id == Some(t_tag_lww_id))
+    );
+    assert!(
+        conflicts
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::LwwCollision
+                && c.track_id == Some(t_tag_lww_id))
+    );
+    assert!(
+        conflicts
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::LwwCollision && c.playlist_id == Some(p_id))
+    );
+
+    // Part 2: E2E indirect 409 case_collision on TrackTag resurrection recovers cleanly via disambiguation!
+    let tmp = TempDir::new().unwrap();
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+    let lib_c = tmp.path().join("lib_c");
+    let lib_d = tmp.path().join("lib_d");
+    let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
+    let store_d = LocalStore::open(tmp.path().join("d.db")).unwrap();
+    for (st, name, lib) in [(&store_c, "dev-c", &lib_c), (&store_d, "dev-d", &lib_d)] {
+        init_device(
+            st,
+            &creds,
+            InitOptions {
+                server_url: &base_url,
+                name,
+                platform: "linux",
+                bootstrap_secret: "same-val-secret",
+                library_root: lib,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    copy_sample_flac_with_md5(&lib_c.join("Mix").join("collide.flac"), [0x77; 16]);
+    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_d, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    let t_orig_id = store_d
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "collide.flac")
+        .unwrap()
+        .track_id;
+
+    // Device C deletes old `collide.flac` and creates a NEW distinct track also named `collide.flac`.
+    fs::remove_file(lib_c.join("Mix").join("collide.flac")).unwrap();
+    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    copy_sample_flac_with_md5(&lib_c.join("Mix").join("collide.flac"), [0x88; 16]);
+    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    // Offline Device D edits ONLY a TrackTag on old `collide.flac` (`genre = "Synth"`) then syncs.
+    // Server returns 409 case_collision during resurrect_track_if_tombstoned -> client disambiguates!
+    update_track_tags(
+        &store_d,
+        t_orig_id,
+        &[("genre", Some("Synth"))],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device_with_options(&store_d, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    assert!(lib_d.join("Mix").join("collide.flac").exists());
+    assert!(lib_d.join("Mix").join("collide (2).flac").exists());
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_lock_safety(
+    pool: PgPool,
+) {
+    let r2_cfg = load_rustfs_r2_config();
+    let base_url = spawn_test_server_with_r2(pool.clone(), "redown-secret", Some(r2_cfg)).await;
+    let tmp = TempDir::new().unwrap();
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+    let lib_a = tmp.path().join("lib_a");
+    let lib_b = tmp.path().join("lib_b");
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+
+    for (st, name, lib) in [(&store_a, "dev-a", &lib_a), (&store_b, "dev-b", &lib_b)] {
+        init_device(
+            st,
+            &creds,
+            InitOptions {
+                server_url: &base_url,
+                name,
+                platform: "linux",
+                bootstrap_secret: "redown-secret",
+                library_root: lib,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    copy_sample_flac_with_md5(&lib_a.join("Mix").join("phoenix.flac"), [0x91; 16]);
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    let phoenix_id = store_a
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "phoenix.flac")
+        .unwrap()
+        .track_id;
+
+    // Device A tombstones phoenix.flac; Device B moves it to .lomus/trash/ and then 30-day purges it!
+    fs::remove_file(lib_a.join("Mix").join("phoenix.flac")).unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
+    store_b
+        .purge_local_trash(&lib_b, &RealFsOps, Utc::now() + chrono::Duration::days(31))
+        .unwrap();
+    assert!(store_b.list_local_trash().unwrap().is_empty());
+
+    // Device C joins WHILE phoenix.flac is tombstoned (missed init_device 'pending' rows!).
+    let lib_c = tmp.path().join("lib_c");
+    let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
+    init_device(
+        &store_c,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-c",
+            platform: "linux",
+            bootstrap_secret: "redown-secret",
+            library_root: &lib_c,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Device A brings back phoenix.flac locally (resurrecting via Track upsert / membership).
+    copy_sample_flac_with_md5(&lib_a.join("Mix").join("phoenix.flac"), [0x91; 16]);
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    // Device A syncs again (if needed) to stage R2 for B and C, then B and C both re-download it!
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    assert!(
+        lib_b.join("Mix").join("phoenix.flac").exists(),
+        "previously delivered device whose trash purged must re-download after resurrection"
+    );
+    assert!(
+        lib_c.join("Mix").join("phoenix.flac").exists(),
+        "device initialized while track was tombstoned must receive blob_delivery on resurrection"
+    );
+
+    // Verify multi-playlist trash safety when first copy is locked:
+    copy_sample_flac_with_md5(&lib_a.join("Extras").join("phoenix.flac"), [0x91; 16]);
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+    assert!(lib_b.join("Mix").join("phoenix.flac").exists());
+    assert!(lib_b.join("Extras").join("phoenix.flac").exists());
+
+    // Tombstone both memberships on Device A.
+    fs::remove_file(lib_a.join("Mix").join("phoenix.flac")).unwrap();
+    fs::remove_file(lib_a.join("Extras").join("phoenix.flac")).unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
+        .await
+        .unwrap();
+
+    // Lock "Mix/phoenix.flac" on Device B while "Extras/phoenix.flac" is unlocked!
+    let locked = Arc::new(AtomicBool::new(true));
+    let lock_fs = LockableFsOps {
+        locked_substr: "Mix/phoenix.flac".to_string(),
+        locked: locked.clone(),
+    };
+    let b_locked_sync =
+        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
+            .await
+            .unwrap();
+    assert!(b_locked_sync.deferred_fs_ops >= 1);
+    assert!(lib_b.join("Mix").join("phoenix.flac").exists());
+    assert!(!lib_b.join("Extras").join("phoenix.flac").exists());
+    assert_eq!(
+        store_b.list_local_trash().unwrap().len(),
+        1,
+        "unlocked second copy must move to .lomus/trash/ instead of being deleted when first copy is locked"
+    );
+
+    // Unlock Mix/phoenix.flac and sync: deferred MoveToTrash deletes duplicate Mix/phoenix.flac safely.
+    locked.store(false, Ordering::SeqCst);
+    let b_unlocked_sync =
+        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
+            .await
+            .unwrap();
+    assert!(b_unlocked_sync.drained_fs_ops >= 1);
+    assert!(!lib_b.join("Mix").join("phoenix.flac").exists());
+    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
+    let _ = phoenix_id;
+}
+
 #[ignore = "requires local user music library outside workspace"]
 #[sqlx::test(migrations = "../../migrations/postgres")]
 async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(pool: PgPool) {

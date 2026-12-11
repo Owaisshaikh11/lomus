@@ -21,7 +21,7 @@ use crate::scanner::{
     coalesce_track_tag_outbox, enqueue_outbox, update_local_files_for_dir_rename,
 };
 use crate::store::{
-    LocalStore, enqueue_pending_fs_op_tx, read_pending_outbox, upsert_local_cover_art,
+    LocalStore, enqueue_pending_fs_op_tx, parse_dt, read_pending_outbox, upsert_local_cover_art,
 };
 use chrono::Utc;
 use reqwest::StatusCode;
@@ -428,6 +428,7 @@ fn resolve_case_collision_in_outbox(
         }
 
         let outbox = read_pending_outbox(conn)?;
+        let mut resolved_target_in_outbox = false;
 
         for item in &outbox {
             match item.entity_type {
@@ -437,6 +438,9 @@ fn resolve_case_collision_in_outbox(
                         c.entity_type == CatalogEntityType::Playlist
                             && c.entity_id == item.entity_id
                     });
+                    if is_targeted {
+                        resolved_target_in_outbox = true;
+                    }
                     let collides_in_catalog = active_playlists_ci
                         .get(&playlist.name.to_lowercase())
                         .is_some_and(|&id| id != playlist.playlist_id);
@@ -497,6 +501,9 @@ fn resolve_case_collision_in_outbox(
                     let is_targeted = collision.is_some_and(|c| {
                         c.entity_type == CatalogEntityType::Track && c.entity_id == item.entity_id
                     });
+                    if is_targeted {
+                        resolved_target_in_outbox = true;
+                    }
                     let collides_in_catalog = active_tracks_ci
                         .get(&track.canonical_filename.to_lowercase())
                         .is_some_and(|&id| id != track.track_id);
@@ -537,6 +544,128 @@ fn resolve_case_collision_in_outbox(
                         "Disambiguated colliding Canonical Filename '{}' -> '{}'",
                         old_name, disambig
                     ));
+                }
+                _ => {}
+            }
+        }
+
+        // If an indirect TrackTag or PlaylistMembership resurrection hit `case_collision` on a
+        // tombstoned Track or Playlist whose name was reused, disambiguate and prepend a Resurrect op.
+        if !resolved_target_in_outbox && let Some(c) = collision {
+            match c.entity_type {
+                CatalogEntityType::Track => {
+                    if let Ok(track_id) = Uuid::parse_str(&c.entity_id)
+                        && let Some(mut track) = load_track_from_conn(conn, track_id)?
+                    {
+                        let old_name = track.canonical_filename.clone();
+                        let disambig = disambiguate_canonical_filename(&old_name, |cand| {
+                            active_tracks_ci.get(cand).is_some_and(|&id| id != track_id)
+                        });
+                        if disambig != old_name {
+                            rename_local_files_for_track_collision(
+                                conn,
+                                library_root,
+                                &track,
+                                &disambig,
+                                *fs_ops,
+                                deferred_count,
+                            )?;
+                            let base_version = track.version;
+                            let now = Utc::now();
+                            track.canonical_filename = disambig.clone();
+                            track.filename_edited_at = now;
+                            track.deleted_at = None;
+                            track.deleted_by = None;
+                            conn.execute(
+                                "UPDATE tracks
+                                 SET canonical_filename = ?2,
+                                     filename_edited_at = ?3,
+                                     deleted_at = NULL,
+                                     deleted_by = NULL
+                                 WHERE track_id = ?1",
+                                params![c.entity_id, disambig, now.to_rfc3339()],
+                            )?;
+                            prepend_resurrect_outbox(
+                                conn,
+                                CatalogEntityType::Track,
+                                &c.entity_id,
+                                base_version,
+                                &track,
+                            )?;
+                            warnings.push(format!(
+                                "Disambiguated resurrected Canonical Filename '{}' -> '{}'",
+                                old_name, disambig
+                            ));
+                        }
+                    }
+                }
+                CatalogEntityType::Playlist => {
+                    if let Ok(playlist_id) = Uuid::parse_str(&c.entity_id)
+                        && let Some(mut playlist) = load_playlist_from_conn(conn, playlist_id)?
+                    {
+                        let old_name = playlist.name.clone();
+                        let disambig = disambiguate_playlist_name(&old_name, |cand| {
+                            active_playlists_ci
+                                .get(cand)
+                                .is_some_and(|&id| id != playlist_id)
+                        });
+                        if disambig != old_name {
+                            let from_dir = library_root.join(&old_name);
+                            let to_dir = library_root.join(&disambig);
+                            if from_dir.exists() && !to_dir.exists() {
+                                let (res, attempts) = retry_on_sharing_violation(*fs_ops, || {
+                                    fs_ops.rename_dir(&from_dir, &to_dir)
+                                });
+                                match res {
+                                    Ok(()) => {
+                                        update_local_files_for_dir_rename(
+                                            conn, &old_name, &disambig,
+                                        )?;
+                                    }
+                                    Err(err) if fs_ops.is_sharing_violation(&err) => {
+                                        enqueue_pending_fs_op_tx(
+                                            conn,
+                                            &PendingFsOpPayload::RenameDir {
+                                                from_name: old_name.clone(),
+                                                to_name: disambig.clone(),
+                                            },
+                                            attempts as i64,
+                                            &err.to_string(),
+                                            &Utc::now().to_rfc3339(),
+                                        )?;
+                                        *deferred_count += 1;
+                                    }
+                                    Err(err) => return Err(err.into()),
+                                }
+                            }
+                            let base_version = playlist.version;
+                            let now = Utc::now();
+                            playlist.name = disambig.clone();
+                            playlist.name_edited_at = now;
+                            playlist.deleted_at = None;
+                            playlist.deleted_by = None;
+                            conn.execute(
+                                "UPDATE playlists
+                                 SET name = ?2,
+                                     name_edited_at = ?3,
+                                     deleted_at = NULL,
+                                     deleted_by = NULL
+                                 WHERE playlist_id = ?1",
+                                params![c.entity_id, disambig, now.to_rfc3339()],
+                            )?;
+                            prepend_resurrect_outbox(
+                                conn,
+                                CatalogEntityType::Playlist,
+                                &c.entity_id,
+                                base_version,
+                                &playlist,
+                            )?;
+                            warnings.push(format!(
+                                "Disambiguated resurrected Playlist '{}' -> '{}'",
+                                old_name, disambig
+                            ));
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -609,5 +738,70 @@ fn rename_local_files_for_track_collision(
             Err(err) => return Err(err.into()),
         }
     }
+    Ok(())
+}
+
+fn load_playlist_from_conn(
+    conn: &Connection,
+    playlist_id: Uuid,
+) -> Result<Option<Playlist>, CoreError> {
+    let row = conn
+        .query_row(
+            "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
+             FROM playlists WHERE playlist_id = ?1",
+            params![playlist_id.to_string()],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((id, name, edited_at, edited_by, version, deleted_at, deleted_by)) = row else {
+        return Ok(None);
+    };
+    Ok(Some(Playlist {
+        playlist_id: Uuid::parse_str(&id)?,
+        name,
+        name_edited_at: parse_dt(&edited_at)?,
+        name_edited_by: Uuid::parse_str(&edited_by)?,
+        version,
+        deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
+        deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
+    }))
+}
+
+fn prepend_resurrect_outbox<T: serde::Serialize>(
+    conn: &Connection,
+    entity_type: CatalogEntityType,
+    entity_id: &str,
+    base_version: i64,
+    payload: &T,
+) -> Result<(), CoreError> {
+    let min_id: i64 = conn.query_row(
+        "SELECT COALESCE(MIN(outbox_id), 1) - 1 FROM sync_outbox",
+        [],
+        |r| r.get(0),
+    )?;
+    conn.execute(
+        "INSERT INTO sync_outbox (
+            outbox_id, entity_type, entity_id, op, base_version, payload_json, idempotency_key, created_at
+         ) VALUES (?1, ?2, ?3, 'resurrect', ?4, ?5, ?6, ?7)",
+        params![
+            min_id,
+            entity_type.as_str(),
+            entity_id,
+            base_version,
+            serde_json::to_string(payload)?,
+            Uuid::new_v4().to_string(),
+            Utc::now().to_rfc3339(),
+        ],
+    )?;
     Ok(())
 }

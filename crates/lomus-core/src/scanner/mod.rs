@@ -364,6 +364,9 @@ pub(crate) fn scan_library_internal(
             )?;
         }
 
+        // Reload locked paths after walking entries so any RenameFile/RenameDir deferred
+        // during this scan protects the old local_files entry from false deletion tombstones.
+        let locked_after_scan = load_locked_paths(conn)?;
         enqueue_missing_file_tombstones(
             conn,
             &MissingScanContext {
@@ -371,7 +374,7 @@ pub(crate) fn scan_library_internal(
                 next_scan_id,
                 device_id,
                 now: Utc::now(),
-                locked: &locked,
+                locked: &locked_after_scan,
                 known: &known,
             },
             &mut summary,
@@ -418,7 +421,11 @@ fn enqueue_missing_file_tombstones(
     drop(stmt);
 
     for (relative_path, playlist_name, codec, stream_hash, track_id_raw) in missing {
-        if ctx.locked.files.contains(&relative_path) || ctx.locked.dirs.contains(&playlist_name) {
+        if ctx.locked.files.contains(&relative_path)
+            || ctx.locked.target_files.contains(&relative_path)
+            || ctx.locked.dirs.contains(&playlist_name)
+            || ctx.locked.target_dirs.contains(&playlist_name)
+        {
             continue;
         }
         if ctx.library_root.join(&relative_path).exists() {
@@ -430,10 +437,7 @@ fn enqueue_missing_file_tombstones(
             params![relative_path],
         )?;
 
-        let Some(&(playlist_id, _)) = ctx
-            .known
-            .playlist_ids
-            .get(&playlist_name.to_ascii_lowercase())
+        let Some(&(playlist_id, _)) = ctx.known.playlist_ids.get(&playlist_name.to_lowercase())
         else {
             continue;
         };
