@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO devices (device_id, name, platform, token_hash) VALUES ($1, 'orphan', 'linux', 'orphan-hash')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d5a547cbc5022f7bde35e2c45e0a6b456f24a7d3d84c4e8097b05fbd14ac265"
+}

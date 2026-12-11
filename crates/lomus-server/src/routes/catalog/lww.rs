@@ -22,12 +22,12 @@ pub(super) enum LwwOutcome<T> {
         payload: T,
         new_version: i64,
         op: MutationOp,
-        conflict: Option<SyncConflict>,
+        conflicts: Vec<SyncConflict>,
         follow_ups: Vec<CatalogFollowUp>,
     },
     KeptExisting {
         existing_version: i64,
-        conflict: Option<SyncConflict>,
+        conflicts: Vec<SyncConflict>,
         follow_ups: Vec<CatalogFollowUp>,
     },
 }
@@ -36,7 +36,7 @@ impl<T: Serialize> LwwOutcome<T> {
     pub(super) fn kept(existing_version: i64, conflict: Option<SyncConflict>) -> Self {
         Self::KeptExisting {
             existing_version,
-            conflict,
+            conflicts: conflict.into_iter().collect(),
             follow_ups: Vec::new(),
         }
     }
@@ -47,22 +47,22 @@ impl<T: Serialize> LwwOutcome<T> {
                 payload,
                 new_version,
                 op,
-                conflict,
+                conflicts,
                 follow_ups,
             } => Ok(LwwOutcome::Applied {
                 payload: serde_json::to_value(&payload)?,
                 new_version,
                 op,
-                conflict,
+                conflicts,
                 follow_ups,
             }),
             Self::KeptExisting {
                 existing_version,
-                conflict,
+                conflicts,
                 follow_ups,
             } => Ok(LwwOutcome::KeptExisting {
                 existing_version,
-                conflict,
+                conflicts,
                 follow_ups,
             }),
         }

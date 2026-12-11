@@ -15,6 +15,15 @@ pub(super) async fn apply_membership_tombstone(
     membership: &PlaylistMembership,
     r2_keys_to_delete: &mut Vec<String>,
 ) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
+    // Lock the parent Track first (canonical order: playlists -> tracks -> playlist_memberships)
+    // so concurrent membership upserts/tombstones serialize on the Track's orphan check.
+    let _track_lock = sqlx::query_scalar!(
+        "SELECT track_id FROM tracks WHERE track_id = $1 FOR UPDATE",
+        membership.track_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+
     let existing = sqlx::query!(
         "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
          FROM playlist_memberships
@@ -81,7 +90,7 @@ pub(super) async fn apply_membership_tombstone(
         payload: serde_json::to_value(&updated)?,
         new_version: updated.version,
         op: MutationOp::Tombstone,
-        conflict: None,
+        conflicts: Vec::new(),
         follow_ups,
     })
 }
@@ -115,6 +124,19 @@ pub(super) async fn apply_playlist_tombstone(
             "playlist base_version mismatch",
         ));
     }
+
+    // Lock all referenced Tracks in deterministic ID order before updating memberships.
+    let _locked_tracks = sqlx::query_scalar!(
+        "SELECT t.track_id
+         FROM tracks t
+         JOIN playlist_memberships pm ON pm.track_id = t.track_id
+         WHERE pm.playlist_id = $1 AND pm.deleted_at IS NULL
+         ORDER BY t.track_id
+         FOR UPDATE OF t",
+        playlist.playlist_id,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
 
     let deleted_at = truncate_utc_micros(server_now);
     let row = sqlx::query!(
@@ -182,7 +204,7 @@ pub(super) async fn apply_playlist_tombstone(
         payload: serde_json::to_value(&updated)?,
         new_version: updated.version,
         op: MutationOp::Tombstone,
-        conflict: None,
+        conflicts: Vec::new(),
         follow_ups,
     })
 }
@@ -257,7 +279,7 @@ pub(super) async fn apply_track_tombstone(
         payload: follow_up.payload,
         new_version,
         op: MutationOp::Tombstone,
-        conflict: None,
+        conflicts: Vec::new(),
         follow_ups,
     })
 }

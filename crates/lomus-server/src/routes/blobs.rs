@@ -708,6 +708,23 @@ async fn has_pending_active_device(
     tx: &mut Transaction<'_, Postgres>,
     blob: BlobRef<'_>,
 ) -> Result<bool, ServerError> {
+    if blob.kind == BlobKind::Track {
+        let Ok(track_id) = Uuid::parse_str(blob.id) else {
+            return Ok(false);
+        };
+        let is_live = sqlx::query_scalar!(
+            "SELECT deleted_at IS NULL FROM tracks WHERE track_id = $1 FOR UPDATE",
+            track_id,
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten()
+        .unwrap_or(false);
+        if !is_live {
+            return Ok(false);
+        }
+    }
+
     let still_pending = sqlx::query_scalar!(
         "SELECT EXISTS (
             SELECT 1

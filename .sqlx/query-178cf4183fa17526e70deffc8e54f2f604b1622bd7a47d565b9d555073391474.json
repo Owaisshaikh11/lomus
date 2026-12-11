@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE playlist_memberships SET deleted_at = now() - interval '40 days' WHERE playlist_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "178cf4183fa17526e70deffc8e54f2f604b1622bd7a47d565b9d555073391474"
+}

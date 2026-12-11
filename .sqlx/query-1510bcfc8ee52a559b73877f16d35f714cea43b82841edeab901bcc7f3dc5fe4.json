@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state, updated_at)\n         SELECT 'track', $1, d.device_id, 'pending', now()\n         FROM devices d\n         WHERE d.revoked_at IS NULL\n         ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1510bcfc8ee52a559b73877f16d35f714cea43b82841edeab901bcc7f3dc5fe4"
+}

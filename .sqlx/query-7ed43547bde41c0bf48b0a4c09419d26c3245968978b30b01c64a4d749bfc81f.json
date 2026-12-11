@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM playlists p\n         WHERE p.deleted_at IS NOT NULL\n           AND p.deleted_at < $1\n           AND NOT EXISTS (\n               SELECT 1 FROM playlist_memberships pm WHERE pm.playlist_id = p.playlist_id\n           )\n           AND COALESCE((\n               SELECT MAX(c.seq)\n               FROM catalog_changelog c\n               WHERE c.entity_type = 'playlist'\n                 AND c.entity_id = p.playlist_id::text\n                 AND c.op = 'tombstone'\n           ), $3) <= $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ed43547bde41c0bf48b0a4c09419d26c3245968978b30b01c64a4d749bfc81f"
+}

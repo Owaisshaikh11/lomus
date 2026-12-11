@@ -1,4 +1,5 @@
 use super::lww::{CatalogFollowUp, LwwConflictSide, LwwConflictTarget};
+use super::mutations::map_case_collision;
 use crate::error::ServerError;
 use chrono::{DateTime, Utc};
 use lomus_core::{
@@ -35,16 +36,38 @@ pub(super) fn make_resurrection_conflict(
     }
 }
 
-pub(super) async fn reset_not_needed_track_deliveries(
+pub(super) async fn restore_track_deliveries_on_resurrection(
     tx: &mut Transaction<'_, Postgres>,
     track_id: Uuid,
+    origin_device_id: Uuid,
 ) -> Result<(), ServerError> {
     let track_id_str = track_id.to_string();
+    // Reset both 'not_needed' rows and non-origin 'delivered' rows (whose local
+    // .lomus/trash/ copy may have been purged after 30 days) back to 'pending'.
+    // Devices that still hold the copy in trash restore it locally before Phase 5
+    // and re-ack Delivered without re-downloading.
     sqlx::query!(
         "UPDATE blob_deliveries
          SET state = 'pending',
              updated_at = now()
-         WHERE blob_kind = 'track' AND blob_id = $1 AND state = 'not_needed'",
+         WHERE blob_kind = 'track'
+           AND blob_id = $1
+           AND (
+               state = 'not_needed'
+               OR (state = 'delivered' AND device_id <> $2)
+           )",
+        track_id_str,
+        origin_device_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query!(
+        "INSERT INTO blob_deliveries (blob_kind, blob_id, device_id, state, updated_at)
+         SELECT 'track', $1, d.device_id, 'pending', now()
+         FROM devices d
+         WHERE d.revoked_at IS NULL
+         ON CONFLICT (blob_kind, blob_id, device_id) DO NOTHING",
         track_id_str,
     )
     .execute(&mut **tx)
@@ -57,7 +80,17 @@ pub(super) async fn resurrect_playlist_if_tombstoned(
     playlist_id: Uuid,
     follow_ups: &mut Vec<CatalogFollowUp>,
 ) -> Result<(), ServerError> {
-    let Some(row) = sqlx::query!(
+    let Some(tombstoned_name) = sqlx::query_scalar!(
+        "SELECT name FROM playlists WHERE playlist_id = $1 AND deleted_at IS NOT NULL FOR UPDATE",
+        playlist_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(());
+    };
+
+    let row = sqlx::query!(
         "UPDATE playlists
          SET deleted_at = NULL,
              deleted_by = NULL,
@@ -66,11 +99,16 @@ pub(super) async fn resurrect_playlist_if_tombstoned(
          RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
         playlist_id,
     )
-    .fetch_optional(&mut **tx)
-    .await?
-    else {
-        return Ok(());
-    };
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|err| {
+        map_case_collision(
+            err,
+            CatalogEntityType::Playlist,
+            &playlist_id.to_string(),
+            &tombstoned_name,
+        )
+    })?;
 
     let playlist = Playlist {
         playlist_id: row.playlist_id,
@@ -93,9 +131,20 @@ pub(super) async fn resurrect_playlist_if_tombstoned(
 pub(super) async fn resurrect_track_if_tombstoned(
     tx: &mut Transaction<'_, Postgres>,
     track_id: Uuid,
+    origin_device_id: Uuid,
     follow_ups: &mut Vec<CatalogFollowUp>,
 ) -> Result<Option<Track>, ServerError> {
-    let Some(row) = sqlx::query!(
+    let Some(tombstoned_filename) = sqlx::query_scalar!(
+        "SELECT canonical_filename FROM tracks WHERE track_id = $1 AND deleted_at IS NOT NULL FOR UPDATE",
+        track_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(None);
+    };
+
+    let row = sqlx::query!(
         "UPDATE tracks
          SET deleted_at = NULL,
              deleted_by = NULL,
@@ -107,13 +156,18 @@ pub(super) async fn resurrect_track_if_tombstoned(
                    version, deleted_at, deleted_by",
         track_id,
     )
-    .fetch_optional(&mut **tx)
-    .await?
-    else {
-        return Ok(None);
-    };
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|err| {
+        map_case_collision(
+            err,
+            CatalogEntityType::Track,
+            &track_id.to_string(),
+            &tombstoned_filename,
+        )
+    })?;
 
-    reset_not_needed_track_deliveries(tx, track_id).await?;
+    restore_track_deliveries_on_resurrection(tx, track_id, origin_device_id).await?;
 
     let track = Track {
         track_id: row.track_id,

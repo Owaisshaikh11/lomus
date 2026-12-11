@@ -33,9 +33,9 @@ async fn prune_catalog_tx(
 
     // Tombstones require every active (non-revoked) Device to have pulled past tombstone_seq.
     let min_all_devices_seq = sqlx::query_scalar!(
-        "SELECT COALESCE(MIN(s.last_pulled_seq), 0)::BIGINT AS \"min_seq!\"
-         FROM device_sync_state s
-         JOIN devices d ON d.device_id = s.device_id
+        "SELECT COALESCE(MIN(COALESCE(s.last_pulled_seq, 0)), 0)::BIGINT AS \"min_seq!\"
+         FROM devices d
+         LEFT JOIN device_sync_state s ON s.device_id = d.device_id
          WHERE d.revoked_at IS NULL"
     )
     .fetch_one(&mut **tx)
@@ -44,9 +44,9 @@ async fn prune_catalog_tx(
     // Changelog pruning is gated by active Devices seen within the 30-day window so a Device
     // offline >30 days does not hold changelog history unboundedly and instead falls back to 410 + snapshot.
     let min_recent_devices_seq = sqlx::query_scalar!(
-        "SELECT COALESCE(MIN(s.last_pulled_seq), 0)::BIGINT AS \"min_seq!\"
-         FROM device_sync_state s
-         JOIN devices d ON d.device_id = s.device_id
+        "SELECT COALESCE(MIN(COALESCE(s.last_pulled_seq, 0)), 0)::BIGINT AS \"min_seq!\"
+         FROM devices d
+         LEFT JOIN device_sync_state s ON s.device_id = d.device_id
          WHERE d.revoked_at IS NULL
            AND COALESCE(s.last_sync_at, d.created_at) >= $1",
         cutoff,
@@ -56,6 +56,8 @@ async fn prune_catalog_tx(
 
     let mut pruned_tombstones: u64 = 0;
 
+    // Fallback to `retention` when the tombstone changelog row was already pruned on an earlier
+    // run, so offline Devices still below `pruned_through_seq` never lose tombstones prematurely.
     let deleted_memberships = sqlx::query!(
         "DELETE FROM playlist_memberships pm
          WHERE pm.deleted_at IS NOT NULL
@@ -66,9 +68,10 @@ async fn prune_catalog_tx(
                WHERE c.entity_type = 'playlist_membership'
                  AND c.entity_id = (pm.playlist_id::text || ':' || pm.track_id::text)
                  AND c.op = 'tombstone'
-           ), 0) <= $2",
+           ), $3) <= $2",
         cutoff,
         min_all_devices_seq,
+        retention,
     )
     .execute(&mut **tx)
     .await?;
@@ -87,10 +90,11 @@ async fn prune_catalog_tx(
                WHERE c.entity_type = 'track'
                  AND c.entity_id = t.track_id::text
                  AND c.op = 'tombstone'
-           ), 0) <= $2
+           ), $3) <= $2
          RETURNING t.track_id",
         cutoff,
         min_all_devices_seq,
+        retention,
     )
     .fetch_all(&mut **tx)
     .await?;
@@ -130,9 +134,10 @@ async fn prune_catalog_tx(
                WHERE c.entity_type = 'playlist'
                  AND c.entity_id = p.playlist_id::text
                  AND c.op = 'tombstone'
-           ), 0) <= $2",
+           ), $3) <= $2",
         cutoff,
         min_all_devices_seq,
+        retention,
     )
     .execute(&mut **tx)
     .await?;
