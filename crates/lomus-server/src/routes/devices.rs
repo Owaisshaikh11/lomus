@@ -78,16 +78,7 @@ pub async fn init_device(
     .execute(&mut *tx)
     .await?;
 
-    let max_seq =
-        sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) AS \"seq!\" FROM catalog_changelog")
-            .fetch_one(&mut *tx)
-            .await?;
-    let pruned_through_seq = sqlx::query_scalar!(
-        "SELECT COALESCE((SELECT pruned_through_seq FROM catalog_retention WHERE id = 1), 0)::BIGINT AS \"seq!\""
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    let catalog_seq = max_seq.max(pruned_through_seq);
+    let (_, catalog_seq) = crate::routes::catalog::current_catalog_seq(&mut tx).await?;
 
     tx.commit().await?;
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT playlist_id, deleted_at FROM playlists WHERE playlist_id = $1 FOR UPDATE",
+  "query": "SELECT playlist_id, deleted_at, deleted_by FROM playlists WHERE playlist_id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "deleted_at"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "deleted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "deleted_by"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      true,
       true
     ]
   },
-  "hash": "8b589221f8213b9f723b03c5a6ee31db2f01712c64e33042c59e30a4ae8c171c"
+  "hash": "e9534f0ddef1a6ef6dba1a34f3d9ee5fa94cf2c82b3bb1221676417674da3be0"
 }

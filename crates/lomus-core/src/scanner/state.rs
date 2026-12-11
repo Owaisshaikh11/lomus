@@ -259,6 +259,9 @@ pub(super) fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, C
                     }
                     track_ids
                         .entry((t.codec, t.stream_hash))
+                        .and_modify(|entry| {
+                            entry.canonical_filename = t.canonical_filename.clone();
+                        })
                         .or_insert(TrackIdentityEntry {
                             track_id: t.track_id,
                             canonical_filename: t.canonical_filename,

@@ -30,10 +30,7 @@ pub(super) async fn apply_membership_tombstone(
     })?;
 
     if existing.deleted_at.is_some() {
-        return Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: None,
-        });
+        return Ok(LwwOutcome::kept(existing.version, None));
     }
 
     if existing.version != base_version {
@@ -70,26 +67,15 @@ pub(super) async fn apply_membership_tombstone(
     };
 
     let mut follow_ups = Vec::new();
-    let remaining_live: i64 = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM playlist_memberships WHERE track_id = $1 AND deleted_at IS NULL",
+    tombstone_track_if_orphan(
+        tx,
         membership.track_id,
+        device_id,
+        deleted_at,
+        r2_keys_to_delete,
+        &mut follow_ups,
     )
-    .fetch_one(&mut **tx)
-    .await?
-    .unwrap_or(0);
-
-    if remaining_live == 0
-        && let Some(track_follow_up) = tombstone_track_if_live(
-            tx,
-            membership.track_id,
-            device_id,
-            deleted_at,
-            r2_keys_to_delete,
-        )
-        .await?
-    {
-        follow_ups.push(track_follow_up);
-    }
+    .await?;
 
     Ok(LwwOutcome::Applied {
         payload: serde_json::to_value(&updated)?,
@@ -120,10 +106,7 @@ pub(super) async fn apply_playlist_tombstone(
     .ok_or_else(|| ServerError::not_found("playlist_not_found", "playlist does not exist"))?;
 
     if existing.deleted_at.is_some() {
-        return Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: None,
-        });
+        return Ok(LwwOutcome::kept(existing.version, None));
     }
 
     if existing.version != base_version {
@@ -174,37 +157,25 @@ pub(super) async fn apply_playlist_tombstone(
 
     let mut follow_ups = Vec::new();
     for m_row in tombstoned_memberships {
-        let m = PlaylistMembership {
+        let track_id = m_row.track_id;
+        follow_ups.push(membership_follow_up(PlaylistMembership {
             playlist_id: m_row.playlist_id,
-            track_id: m_row.track_id,
+            track_id,
             added_at: m_row.added_at,
             added_by: m_row.added_by,
             version: m_row.version,
             deleted_at: m_row.deleted_at,
             deleted_by: m_row.deleted_by,
-        };
-        follow_ups.push(CatalogFollowUp {
-            entity_type: CatalogEntityType::PlaylistMembership,
-            entity_id: format!("{}:{}", m.playlist_id, m.track_id),
-            op: MutationOp::Tombstone,
-            payload: serde_json::to_value(&m)?,
-        });
-
-        let remaining_live: i64 = sqlx::query_scalar!(
-            "SELECT COUNT(*) FROM playlist_memberships WHERE track_id = $1 AND deleted_at IS NULL",
-            m.track_id,
+        })?);
+        tombstone_track_if_orphan(
+            tx,
+            track_id,
+            device_id,
+            deleted_at,
+            r2_keys_to_delete,
+            &mut follow_ups,
         )
-        .fetch_one(&mut **tx)
-        .await?
-        .unwrap_or(0);
-
-        if remaining_live == 0
-            && let Some(track_follow_up) =
-                tombstone_track_if_live(tx, m.track_id, device_id, deleted_at, r2_keys_to_delete)
-                    .await?
-        {
-            follow_ups.push(track_follow_up);
-        }
+        .await?;
     }
 
     Ok(LwwOutcome::Applied {
@@ -233,10 +204,7 @@ pub(super) async fn apply_track_tombstone(
     .ok_or_else(|| ServerError::not_found("track_not_found", "track does not exist"))?;
 
     if existing.deleted_at.is_some() {
-        return Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: None,
-        });
+        return Ok(LwwOutcome::kept(existing.version, None));
     }
 
     if existing.version != base_version {
@@ -274,7 +242,7 @@ pub(super) async fn apply_track_tombstone(
 
     let mut follow_ups = Vec::with_capacity(tombstoned_memberships.len());
     for m_row in tombstoned_memberships {
-        let m = PlaylistMembership {
+        follow_ups.push(membership_follow_up(PlaylistMembership {
             playlist_id: m_row.playlist_id,
             track_id: m_row.track_id,
             added_at: m_row.added_at,
@@ -282,13 +250,7 @@ pub(super) async fn apply_track_tombstone(
             version: m_row.version,
             deleted_at: m_row.deleted_at,
             deleted_by: m_row.deleted_by,
-        };
-        follow_ups.push(CatalogFollowUp {
-            entity_type: CatalogEntityType::PlaylistMembership,
-            entity_id: format!("{}:{}", m.playlist_id, m.track_id),
-            op: MutationOp::Tombstone,
-            payload: serde_json::to_value(&m)?,
-        });
+        })?);
     }
 
     Ok(LwwOutcome::Applied {
@@ -298,6 +260,40 @@ pub(super) async fn apply_track_tombstone(
         conflict: None,
         follow_ups,
     })
+}
+
+fn membership_follow_up(membership: PlaylistMembership) -> Result<CatalogFollowUp, ServerError> {
+    Ok(CatalogFollowUp {
+        entity_type: CatalogEntityType::PlaylistMembership,
+        entity_id: format!("{}:{}", membership.playlist_id, membership.track_id),
+        op: MutationOp::Tombstone,
+        payload: serde_json::to_value(&membership)?,
+    })
+}
+
+async fn tombstone_track_if_orphan(
+    tx: &mut Transaction<'_, Postgres>,
+    track_id: Uuid,
+    device_id: Uuid,
+    deleted_at: DateTime<Utc>,
+    r2_keys_to_delete: &mut Vec<String>,
+    follow_ups: &mut Vec<CatalogFollowUp>,
+) -> Result<(), ServerError> {
+    let remaining_live: i64 = sqlx::query_scalar!(
+        "SELECT COUNT(*) FROM playlist_memberships WHERE track_id = $1 AND deleted_at IS NULL",
+        track_id,
+    )
+    .fetch_one(&mut **tx)
+    .await?
+    .unwrap_or(0);
+
+    if remaining_live == 0
+        && let Some(track_follow_up) =
+            tombstone_track_if_live(tx, track_id, device_id, deleted_at, r2_keys_to_delete).await?
+    {
+        follow_ups.push(track_follow_up);
+    }
+    Ok(())
 }
 
 async fn tombstone_track_if_live(

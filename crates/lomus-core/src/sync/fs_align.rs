@@ -134,34 +134,13 @@ pub(super) fn drain_pending_fs_ops(ctx: &mut SyncDiskContext<'_>) -> Result<usiz
                     drained += 1;
                 }
             }
-            PendingFsOpPayload::DeleteFile {
-                relative_path,
-                track_id,
-            } => {
-                if drain_delete_file_op(ctx, &op, &relative_path, track_id)? {
+            PendingFsOpPayload::DeleteFile { relative_path } => {
+                if drain_delete_file_op(ctx, &op, &relative_path)? {
                     drained += 1;
                 }
             }
-            PendingFsOpPayload::MoveToTrash {
-                from_relative_path,
-                trash_relative_path,
-                track_id,
-                codec,
-                stream_hash,
-                byte_size,
-            } => {
-                if drain_move_to_trash_op(
-                    ctx,
-                    &op,
-                    &PendingMoveToTrash {
-                        from_relative_path,
-                        trash_relative_path,
-                        track_id,
-                        codec,
-                        stream_hash,
-                        byte_size,
-                    },
-                )? {
+            PendingFsOpPayload::MoveToTrash { .. } => {
+                if drain_move_to_trash_op(ctx, &op)? {
                     drained += 1;
                 }
             }
@@ -171,26 +150,19 @@ pub(super) fn drain_pending_fs_ops(ctx: &mut SyncDiskContext<'_>) -> Result<usiz
     Ok(drained)
 }
 
-struct PendingMoveToTrash {
-    from_relative_path: String,
-    trash_relative_path: String,
-    track_id: Uuid,
-    codec: String,
-    stream_hash: String,
-    byte_size: i64,
+enum DeleteFileOutcome {
+    Removed,
+    Deferred { attempts: i64, error: String },
 }
 
-fn drain_delete_file_op(
-    ctx: &mut SyncDiskContext<'_>,
-    op: &PendingFsOp,
+fn delete_local_file_with_retry(
+    ctx: &SyncDiskContext<'_>,
     relative_path: &str,
-    _track_id: Option<Uuid>,
-) -> Result<bool, CoreError> {
+) -> Result<DeleteFileOutcome, CoreError> {
     let abs_path = ctx.library_root.join(relative_path);
     if !abs_path.exists() {
         ctx.store.remove_local_file_entry(relative_path)?;
-        ctx.store.remove_pending_fs_op(op.op_id)?;
-        return Ok(true);
+        return Ok(DeleteFileOutcome::Removed);
     }
 
     let (res, attempts) =
@@ -198,66 +170,89 @@ fn drain_delete_file_op(
     match res {
         Ok(()) => {
             ctx.store.remove_local_file_entry(relative_path)?;
-            ctx.store.remove_pending_fs_op(op.op_id)?;
-            Ok(true)
+            Ok(DeleteFileOutcome::Removed)
         }
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             ctx.store.remove_local_file_entry(relative_path)?;
+            Ok(DeleteFileOutcome::Removed)
+        }
+        Err(err) if ctx.fs_ops.is_sharing_violation(&err) => Ok(DeleteFileOutcome::Deferred {
+            attempts: attempts as i64,
+            error: err.to_string(),
+        }),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn drain_delete_file_op(
+    ctx: &mut SyncDiskContext<'_>,
+    op: &PendingFsOp,
+    relative_path: &str,
+) -> Result<bool, CoreError> {
+    match delete_local_file_with_retry(ctx, relative_path)? {
+        DeleteFileOutcome::Removed => {
             ctx.store.remove_pending_fs_op(op.op_id)?;
             Ok(true)
         }
-        Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+        DeleteFileOutcome::Deferred { attempts, error } => {
             ctx.store
-                .record_pending_fs_op_error(op.op_id, attempts as i64, &err.to_string())?;
+                .record_pending_fs_op_error(op.op_id, attempts, &error)?;
             ctx.deferred_count += 1;
             ctx.warnings.push(format!(
-                "Deferred file deletion '{}' still locked ({err})",
-                relative_path
+                "Deferred file deletion '{relative_path}' still locked ({error})"
             ));
             Ok(false)
         }
-        Err(err) => Err(err.into()),
     }
 }
 
 fn drain_move_to_trash_op(
     ctx: &mut SyncDiskContext<'_>,
     op: &PendingFsOp,
-    item: &PendingMoveToTrash,
 ) -> Result<bool, CoreError> {
+    let PendingFsOpPayload::MoveToTrash {
+        from_relative_path,
+        trash_relative_path,
+        track_id,
+        codec,
+        stream_hash,
+        byte_size,
+    } = &op.payload
+    else {
+        return Ok(false);
+    };
+
     // If the Track was resurrected while locked, cancel the stale trash move.
     if let Some(track) = ctx
         .store
         .list_tracks()?
         .into_iter()
-        .find(|t| t.track_id == item.track_id)
+        .find(|t| t.track_id == *track_id)
         && track.deleted_at.is_none()
     {
         ctx.store.remove_pending_fs_op(op.op_id)?;
         return Ok(true);
     }
 
-    let from_abs = ctx.library_root.join(&item.from_relative_path);
-    let trash_abs = ctx.library_root.join(&item.trash_relative_path);
+    let from_abs = ctx.library_root.join(from_relative_path);
+    let trash_abs = ctx.library_root.join(trash_relative_path);
     if !from_abs.exists() && trash_abs.exists() {
         ctx.store.record_local_trash(&LocalTrashEntry {
             trash_id: 0,
-            track_id: item.track_id,
-            codec: item.codec.clone(),
-            stream_hash: item.stream_hash.clone(),
-            original_relative_path: item.from_relative_path.clone(),
-            trash_relative_path: item.trash_relative_path.clone(),
-            byte_size: item.byte_size,
+            track_id: *track_id,
+            codec: codec.clone(),
+            stream_hash: stream_hash.clone(),
+            original_relative_path: from_relative_path.clone(),
+            trash_relative_path: trash_relative_path.clone(),
+            byte_size: *byte_size,
             trashed_at: Utc::now(),
         })?;
-        ctx.store
-            .remove_local_file_entry(&item.from_relative_path)?;
+        ctx.store.remove_local_file_entry(from_relative_path)?;
         ctx.store.remove_pending_fs_op(op.op_id)?;
         return Ok(true);
     }
     if !from_abs.exists() {
-        ctx.store
-            .remove_local_file_entry(&item.from_relative_path)?;
+        ctx.store.remove_local_file_entry(from_relative_path)?;
         ctx.store.remove_pending_fs_op(op.op_id)?;
         return Ok(true);
     }
@@ -271,16 +266,15 @@ fn drain_move_to_trash_op(
         Ok(()) => {
             ctx.store.record_local_trash(&LocalTrashEntry {
                 trash_id: 0,
-                track_id: item.track_id,
-                codec: item.codec.clone(),
-                stream_hash: item.stream_hash.clone(),
-                original_relative_path: item.from_relative_path.clone(),
-                trash_relative_path: item.trash_relative_path.clone(),
-                byte_size: item.byte_size,
+                track_id: *track_id,
+                codec: codec.clone(),
+                stream_hash: stream_hash.clone(),
+                original_relative_path: from_relative_path.clone(),
+                trash_relative_path: trash_relative_path.clone(),
+                byte_size: *byte_size,
                 trashed_at: Utc::now(),
             })?;
-            ctx.store
-                .remove_local_file_entry(&item.from_relative_path)?;
+            ctx.store.remove_local_file_entry(from_relative_path)?;
             ctx.store.remove_pending_fs_op(op.op_id)?;
             Ok(true)
         }
@@ -290,7 +284,7 @@ fn drain_move_to_trash_op(
             ctx.deferred_count += 1;
             ctx.warnings.push(format!(
                 "Deferred move to trash '{}' -> '{}' still locked ({err})",
-                item.from_relative_path, item.trash_relative_path
+                from_relative_path, trash_relative_path
             ));
             Ok(false)
         }
@@ -725,7 +719,7 @@ pub(super) fn trash_or_delete_track_files(
     ctx: &mut SyncDiskContext<'_>,
     track: &Track,
 ) -> Result<(), CoreError> {
-    let local_copies: Vec<LocalFileRecord> = ctx
+    let local_files: Vec<LocalFileRecord> = ctx
         .store
         .list_local_files()?
         .into_iter()
@@ -735,7 +729,7 @@ pub(super) fn trash_or_delete_track_files(
         })
         .collect();
 
-    if local_copies.is_empty() {
+    if local_files.is_empty() {
         return Ok(());
     }
 
@@ -744,7 +738,7 @@ pub(super) fn trash_or_delete_track_files(
         .get_local_trash_for_track(track.track_id)?
         .is_some();
 
-    for lf in local_copies {
+    for lf in local_files {
         let abs_path = ctx.library_root.join(&lf.relative_path);
         if !abs_path.exists() {
             ctx.store.remove_local_file_entry(&lf.relative_path)?;
@@ -796,7 +790,7 @@ pub(super) fn trash_or_delete_track_files(
                 Err(err) => return Err(err.into()),
             }
         } else {
-            remove_or_defer_local_file(ctx, &lf.relative_path, Some(track.track_id))?;
+            remove_or_defer_local_file(ctx, &lf.relative_path)?;
         }
     }
 
@@ -829,7 +823,7 @@ pub(super) fn delete_membership_local_file(
         return trash_or_delete_track_files(ctx, &track);
     }
 
-    let copies: Vec<LocalFileRecord> = ctx
+    let membership_files: Vec<LocalFileRecord> = ctx
         .store
         .list_local_files()?
         .into_iter()
@@ -840,8 +834,8 @@ pub(super) fn delete_membership_local_file(
         })
         .collect();
 
-    for lf in copies {
-        remove_or_defer_local_file(ctx, &lf.relative_path, Some(track_id))?;
+    for lf in membership_files {
+        remove_or_defer_local_file(ctx, &lf.relative_path)?;
     }
 
     Ok(())
@@ -850,38 +844,21 @@ pub(super) fn delete_membership_local_file(
 fn remove_or_defer_local_file(
     ctx: &mut SyncDiskContext<'_>,
     relative_path: &str,
-    track_id: Option<Uuid>,
 ) -> Result<(), CoreError> {
-    let abs_path = ctx.library_root.join(relative_path);
-    if !abs_path.exists() {
-        ctx.store.remove_local_file_entry(relative_path)?;
-        return Ok(());
-    }
-    let (res, attempts) =
-        retry_on_sharing_violation(ctx.fs_ops, || ctx.fs_ops.remove_file(&abs_path));
-    match res {
-        Ok(()) => {
-            ctx.store.remove_local_file_entry(relative_path)?;
-        }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            ctx.store.remove_local_file_entry(relative_path)?;
-        }
-        Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
-            ctx.store.enqueue_pending_fs_op(
-                &PendingFsOpPayload::DeleteFile {
-                    relative_path: relative_path.to_string(),
-                    track_id,
-                },
-                attempts as i64,
-                &err.to_string(),
-            )?;
-            ctx.deferred_count += 1;
-            ctx.warnings.push(format!(
-                "Deferred deletion for locked file '{}': {err}",
-                relative_path
-            ));
-        }
-        Err(err) => return Err(err.into()),
+    if let DeleteFileOutcome::Deferred { attempts, error } =
+        delete_local_file_with_retry(ctx, relative_path)?
+    {
+        ctx.store.enqueue_pending_fs_op(
+            &PendingFsOpPayload::DeleteFile {
+                relative_path: relative_path.to_string(),
+            },
+            attempts,
+            &error,
+        )?;
+        ctx.deferred_count += 1;
+        ctx.warnings.push(format!(
+            "Deferred deletion for locked file '{relative_path}': {error}"
+        ));
     }
     Ok(())
 }

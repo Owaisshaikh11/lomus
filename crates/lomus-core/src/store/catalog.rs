@@ -171,38 +171,14 @@ impl LocalStore {
                 .unwrap_or_else(Uuid::nil);
 
             let outbox = read_pending_outbox(conn)?;
-            let mut pending_playlists: HashSet<Uuid> = HashSet::new();
-            let mut pending_tracks: HashSet<Uuid> = HashSet::new();
-            let mut pending_memberships: HashSet<(Uuid, Uuid)> = HashSet::new();
-            let mut pending_tags: HashSet<(Uuid, String)> = HashSet::new();
-            for item in outbox {
-                match item.entity_type {
-                    CatalogEntityType::Playlist => {
-                        if let Ok(p) = serde_json::from_value::<Playlist>(item.payload) {
-                            pending_playlists.insert(p.playlist_id);
-                        }
-                    }
-                    CatalogEntityType::Track => {
-                        if let Ok(t) = serde_json::from_value::<Track>(item.payload) {
-                            pending_tracks.insert(t.track_id);
-                        }
-                    }
-                    CatalogEntityType::PlaylistMembership => {
-                        if let Ok(m) = serde_json::from_value::<PlaylistMembership>(item.payload) {
-                            pending_memberships.insert((m.playlist_id, m.track_id));
-                            pending_tracks.insert(m.track_id);
-                            pending_playlists.insert(m.playlist_id);
-                        }
-                    }
-                    CatalogEntityType::TrackTag => {
-                        if let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload) {
-                            pending_tracks.insert(tag.track_id);
-                            pending_tags.insert((tag.track_id, tag.field_name));
-                        }
-                    }
-                    CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}
-                }
+            let pending = extract_outbox_entity_sets(&outbox);
+            let mut pending_playlists = pending.playlists;
+            for &(pid, _) in &pending.memberships {
+                pending_playlists.insert(pid);
             }
+            let pending_tracks = pending.tracks;
+            let pending_memberships = pending.memberships;
+            let pending_tags = pending.tags;
 
             let snap_playlists: HashSet<Uuid> =
                 snapshot.playlists.iter().map(|p| p.playlist_id).collect();
@@ -882,4 +858,53 @@ fn list_playlist_memberships_conn(conn: &Connection) -> Result<Vec<PlaylistMembe
         });
     }
     Ok(memberships)
+}
+
+pub(crate) struct OutboxEntitySets {
+    pub playlists: HashSet<Uuid>,
+    pub tracks: HashSet<Uuid>,
+    pub memberships: HashSet<(Uuid, Uuid)>,
+    pub tags: HashSet<(Uuid, String)>,
+}
+
+pub(crate) fn extract_outbox_entity_sets(outbox: &[SyncOutboxItem]) -> OutboxEntitySets {
+    let mut playlists = HashSet::new();
+    let mut tracks = HashSet::new();
+    let mut memberships = HashSet::new();
+    let mut tags = HashSet::new();
+
+    for item in outbox {
+        match item.entity_type {
+            CatalogEntityType::Playlist => {
+                if let Ok(p) = serde_json::from_value::<Playlist>(item.payload.clone()) {
+                    playlists.insert(p.playlist_id);
+                }
+            }
+            CatalogEntityType::Track => {
+                if let Ok(t) = serde_json::from_value::<Track>(item.payload.clone()) {
+                    tracks.insert(t.track_id);
+                }
+            }
+            CatalogEntityType::PlaylistMembership => {
+                if let Ok(m) = serde_json::from_value::<PlaylistMembership>(item.payload.clone()) {
+                    memberships.insert((m.playlist_id, m.track_id));
+                    tracks.insert(m.track_id);
+                }
+            }
+            CatalogEntityType::TrackTag => {
+                if let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload.clone()) {
+                    tracks.insert(tag.track_id);
+                    tags.insert((tag.track_id, tag.field_name));
+                }
+            }
+            CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}
+        }
+    }
+
+    OutboxEntitySets {
+        playlists,
+        tracks,
+        memberships,
+        tags,
+    }
 }

@@ -28,10 +28,19 @@ pub(super) enum LwwOutcome<T> {
     KeptExisting {
         existing_version: i64,
         conflict: Option<SyncConflict>,
+        follow_ups: Vec<CatalogFollowUp>,
     },
 }
 
 impl<T: Serialize> LwwOutcome<T> {
+    pub(super) fn kept(existing_version: i64, conflict: Option<SyncConflict>) -> Self {
+        Self::KeptExisting {
+            existing_version,
+            conflict,
+            follow_ups: Vec::new(),
+        }
+    }
+
     pub(super) fn into_json(self) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
         match self {
             Self::Applied {
@@ -50,9 +59,11 @@ impl<T: Serialize> LwwOutcome<T> {
             Self::KeptExisting {
                 existing_version,
                 conflict,
+                follow_ups,
             } => Ok(LwwOutcome::KeptExisting {
                 existing_version,
                 conflict,
+                follow_ups,
             }),
         }
     }

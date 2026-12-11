@@ -9,7 +9,7 @@ use crate::audio::EMBEDDED_TAG_FIELDS;
 use crate::domain::{CatalogEntityType, Playlist, PlaylistMembership, Track, TrackTag};
 use crate::error::CoreError;
 use crate::protocol::{CatalogDeltaEntry, CatalogDeltasResponse, CatalogSnapshotResponse};
-use crate::store::LocalStore;
+use crate::store::{LocalStore, extract_outbox_entity_sets};
 use reqwest::StatusCode;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -77,11 +77,15 @@ async fn pull_snapshot_fallback(
         .send()
         .await?;
     let delta_status = delta_resp.status();
-    if delta_status.is_success() {
-        let body: CatalogDeltasResponse = delta_resp.json().await?;
-        store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
-        combined.extend(body.deltas);
+    if !delta_status.is_success() {
+        return Err(parse_http_error(
+            delta_status,
+            delta_resp.text().await.unwrap_or_default(),
+        ));
     }
+    let body: CatalogDeltasResponse = delta_resp.json().await?;
+    store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
+    combined.extend(body.deltas);
 
     Ok(combined)
 }
@@ -241,32 +245,7 @@ pub(super) fn tracks_with_unscanned_disk_edits(
 pub(super) fn pending_outbox_entity_sets(
     store: &LocalStore,
 ) -> Result<(HashSet<Uuid>, HashSet<Uuid>), CoreError> {
-    let mut track_ids = HashSet::new();
-    let mut playlist_ids = HashSet::new();
-    for item in store.pending_outbox()? {
-        match item.entity_type {
-            CatalogEntityType::Track => {
-                if let Ok(t) = serde_json::from_value::<Track>(item.payload) {
-                    track_ids.insert(t.track_id);
-                }
-            }
-            CatalogEntityType::TrackTag => {
-                if let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload) {
-                    track_ids.insert(tag.track_id);
-                }
-            }
-            CatalogEntityType::Playlist => {
-                if let Ok(p) = serde_json::from_value::<Playlist>(item.payload) {
-                    playlist_ids.insert(p.playlist_id);
-                }
-            }
-            CatalogEntityType::PlaylistMembership => {
-                if let Ok(m) = serde_json::from_value::<PlaylistMembership>(item.payload) {
-                    track_ids.insert(m.track_id);
-                }
-            }
-            CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}
-        }
-    }
-    Ok((track_ids, playlist_ids))
+    let outbox = store.pending_outbox()?;
+    let sets = extract_outbox_entity_sets(&outbox);
+    Ok((sets.tracks, sets.playlists))
 }

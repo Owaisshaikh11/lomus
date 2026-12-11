@@ -1,5 +1,5 @@
 use super::lww::{
-    LwwConflictSide, LwwConflictTarget, LwwOutcome, clamp_edited_at,
+    CatalogFollowUp, LwwConflictSide, LwwConflictTarget, LwwOutcome, clamp_edited_at,
     insert_or_update_sync_conflict, lww_incoming_wins, make_lww_conflict,
     persist_conflict_and_changelog,
 };
@@ -283,17 +283,25 @@ pub async fn post_mutations(
             LwwOutcome::KeptExisting {
                 existing_version,
                 conflict,
+                follow_ups,
             } => {
-                let seq = if let Some(conflict) = conflict {
-                    persist_conflict_and_changelog(&mut tx, &conflict, device.device_id).await?
-                } else {
-                    sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
-                        .fetch_one(&mut *tx)
-                        .await?
-                        .unwrap_or(0)
-                };
-                latest_seq = latest_seq.max(seq);
-                (seq, existing_version)
+                let mut max_seq: i64 = append_follow_ups(&mut tx, &follow_ups, device.device_id)
+                    .await?
+                    .unwrap_or_default();
+                if let Some(conflict) = conflict {
+                    let conflict_seq =
+                        persist_conflict_and_changelog(&mut tx, &conflict, device.device_id)
+                            .await?;
+                    max_seq = max_seq.max(conflict_seq);
+                } else if max_seq == 0 {
+                    max_seq =
+                        sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
+                            .fetch_one(&mut *tx)
+                            .await?
+                            .unwrap_or(0);
+                }
+                latest_seq = latest_seq.max(max_seq);
+                (max_seq, existing_version)
             }
         };
 
@@ -476,10 +484,7 @@ async fn apply_playlist_upsert(
     }
 
     if playlist.name == existing.name {
-        return Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: None,
-        });
+        return Ok(LwwOutcome::kept(existing.version, None));
     }
 
     if lww_incoming_wins(
@@ -572,10 +577,7 @@ async fn apply_playlist_upsert(
             server_now,
         );
 
-        Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: Some(conflict),
-        })
+        Ok(LwwOutcome::kept(existing.version, Some(conflict)))
     }
 }
 
@@ -682,6 +684,22 @@ async fn apply_track_upsert(
     if base_version == existing.version
         || (was_tombstoned && (item_op == MutationOp::Resurrect || filename_edited))
     {
+        let use_incoming = base_version == existing.version
+            || lww_incoming_wins(
+                clamped_ts,
+                device_id,
+                existing.filename_edited_at,
+                existing.filename_edited_by,
+            );
+        let (target_filename, target_ts, target_by) = if use_incoming {
+            (track.canonical_filename.clone(), clamped_ts, device_id)
+        } else {
+            (
+                existing.canonical_filename.clone(),
+                existing.filename_edited_at,
+                existing.filename_edited_by,
+            )
+        };
         let row = sqlx::query!(
             "UPDATE tracks
              SET canonical_filename = $2,
@@ -696,9 +714,9 @@ async fn apply_track_upsert(
                        channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
                        blob_state, date_added, version, deleted_at, deleted_by",
             track.track_id,
-            track.canonical_filename,
-            clamped_ts,
-            device_id,
+            target_filename,
+            target_ts,
+            target_by,
             track.blob_state,
         )
         .fetch_one(&mut **tx)
@@ -783,10 +801,7 @@ async fn apply_track_upsert(
             device_id,
         )
         .await?;
-        return Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: None,
-        });
+        return Ok(LwwOutcome::kept(existing.version, None));
     }
 
     if lww_incoming_wins(
@@ -907,10 +922,7 @@ async fn apply_track_upsert(
             },
             server_now,
         );
-        Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: Some(conflict),
-        })
+        Ok(LwwOutcome::kept(existing.version, Some(conflict)))
     }
 }
 
@@ -923,7 +935,7 @@ async fn apply_membership_upsert(
     membership: &mut PlaylistMembership,
 ) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
     let parent_playlist = sqlx::query!(
-        "SELECT playlist_id, deleted_at FROM playlists WHERE playlist_id = $1 FOR UPDATE",
+        "SELECT playlist_id, deleted_at, deleted_by FROM playlists WHERE playlist_id = $1 FOR UPDATE",
         membership.playlist_id,
     )
     .fetch_optional(&mut **tx)
@@ -953,10 +965,7 @@ async fn apply_membership_upsert(
     {
         if existing.deleted_at.is_none() {
             if base_version == 0 && item_op == MutationOp::Upsert {
-                return Ok(LwwOutcome::KeptExisting {
-                    existing_version: existing.version,
-                    conflict: None,
-                });
+                return Ok(LwwOutcome::kept(existing.version, None));
             }
             if base_version != existing.version && item_op != MutationOp::Resurrect {
                 return Err(ServerError::conflict(
@@ -1098,9 +1107,12 @@ async fn apply_membership_upsert(
     };
 
     let mut follow_ups = Vec::new();
-    if parent_playlist.deleted_at.is_some() {
+    let playlist_resurrected = if parent_playlist.deleted_at.is_some() {
         resurrect_playlist_if_tombstoned(tx, membership.playlist_id, &mut follow_ups).await?;
-    }
+        true
+    } else {
+        false
+    };
     let conflict = if parent_track.deleted_at.is_some() {
         resurrect_track_if_tombstoned(tx, membership.track_id, &mut follow_ups).await?;
         Some(make_resurrection_conflict(
@@ -1118,6 +1130,24 @@ async fn apply_membership_upsert(
             },
             parent_track.deleted_at,
             parent_track.deleted_by,
+            server_now,
+        ))
+    } else if playlist_resurrected {
+        Some(make_resurrection_conflict(
+            LwwConflictTarget {
+                entity_type: CatalogEntityType::Playlist,
+                entity_id: out.playlist_id.to_string(),
+                track_id: Some(out.track_id),
+                playlist_id: Some(out.playlist_id),
+                field_name: "membership",
+            },
+            LwwConflictSide {
+                value: Some("present".to_string()),
+                edited_at: out.added_at,
+                device_id: out.added_by,
+            },
+            parent_playlist.deleted_at,
+            parent_playlist.deleted_by,
             server_now,
         ))
     } else {
@@ -1192,25 +1222,17 @@ async fn apply_track_tag_upsert(
         let new_version = out.version;
         let mut follow_ups = Vec::new();
         let conflict = if parent_track.deleted_at.is_some() {
-            resurrect_track_if_tombstoned(tx, out.track_id, &mut follow_ups).await?;
-            ensure_track_has_live_membership(tx, out.track_id, &mut follow_ups).await?;
-            Some(make_resurrection_conflict(
-                LwwConflictTarget {
-                    entity_type: CatalogEntityType::TrackTag,
-                    entity_id: format!("{}:{}", out.track_id, out.field_name),
-                    track_id: Some(out.track_id),
-                    playlist_id: None,
-                    field_name: &out.field_name,
-                },
-                LwwConflictSide {
-                    value: out.field_value.clone(),
-                    edited_at: out.edited_at,
-                    device_id: out.edited_by,
-                },
-                parent_track.deleted_at,
-                parent_track.deleted_by,
-                server_now,
-            ))
+            Some(
+                resurrect_parent_track_for_tag(
+                    tx,
+                    &out,
+                    parent_track.deleted_at,
+                    parent_track.deleted_by,
+                    server_now,
+                    &mut follow_ups,
+                )
+                .await?,
+            )
         } else {
             None
         };
@@ -1253,25 +1275,17 @@ async fn apply_track_tag_upsert(
         let mut follow_ups = Vec::new();
         let conflict =
             if parent_track.deleted_at.is_some() && out.field_value != existing.field_value {
-                resurrect_track_if_tombstoned(tx, out.track_id, &mut follow_ups).await?;
-                ensure_track_has_live_membership(tx, out.track_id, &mut follow_ups).await?;
-                Some(make_resurrection_conflict(
-                    LwwConflictTarget {
-                        entity_type: CatalogEntityType::TrackTag,
-                        entity_id: format!("{}:{}", out.track_id, out.field_name),
-                        track_id: Some(out.track_id),
-                        playlist_id: None,
-                        field_name: &out.field_name,
-                    },
-                    LwwConflictSide {
-                        value: out.field_value.clone(),
-                        edited_at: out.edited_at,
-                        device_id: out.edited_by,
-                    },
-                    parent_track.deleted_at,
-                    parent_track.deleted_by,
-                    server_now,
-                ))
+                Some(
+                    resurrect_parent_track_for_tag(
+                        tx,
+                        &out,
+                        parent_track.deleted_at,
+                        parent_track.deleted_by,
+                        server_now,
+                        &mut follow_ups,
+                    )
+                    .await?,
+                )
             } else {
                 None
             };
@@ -1285,10 +1299,7 @@ async fn apply_track_tag_upsert(
     }
 
     if tag.field_value == existing.field_value {
-        return Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: None,
-        });
+        return Ok(LwwOutcome::kept(existing.version, None));
     }
 
     let entity_id = format!("{}:{}", tag.track_id, tag.field_name);
@@ -1323,36 +1334,68 @@ async fn apply_track_tag_upsert(
             edited_by: row.edited_by,
             version: row.version,
         };
-        let conflict = make_lww_conflict(
-            LwwConflictTarget {
-                entity_type: CatalogEntityType::TrackTag,
-                entity_id,
-                track_id: Some(out.track_id),
-                playlist_id: None,
-                field_name: &out.field_name,
-            },
-            LwwConflictSide {
-                value: out.field_value.clone(),
-                edited_at: out.edited_at,
-                device_id: out.edited_by,
-            },
-            LwwConflictSide {
-                value: existing.field_value,
-                edited_at: existing.edited_at,
-                device_id: existing.edited_by,
-            },
-            server_now,
-        );
         let new_version = out.version;
         let mut follow_ups = Vec::new();
-        if parent_track.deleted_at.is_some() {
-            resurrect_track_if_tombstoned(tx, out.track_id, &mut follow_ups).await?;
-            ensure_track_has_live_membership(tx, out.track_id, &mut follow_ups).await?;
-        }
+        let conflict = if parent_track.deleted_at.is_some() {
+            resurrect_parent_track_for_tag(
+                tx,
+                &out,
+                parent_track.deleted_at,
+                parent_track.deleted_by,
+                server_now,
+                &mut follow_ups,
+            )
+            .await?
+        } else {
+            make_lww_conflict(
+                LwwConflictTarget {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id,
+                    track_id: Some(out.track_id),
+                    playlist_id: None,
+                    field_name: &out.field_name,
+                },
+                LwwConflictSide {
+                    value: out.field_value.clone(),
+                    edited_at: out.edited_at,
+                    device_id: out.edited_by,
+                },
+                LwwConflictSide {
+                    value: existing.field_value,
+                    edited_at: existing.edited_at,
+                    device_id: existing.edited_by,
+                },
+                server_now,
+            )
+        };
         Ok(LwwOutcome::Applied {
             payload: out,
             new_version,
             op: MutationOp::Upsert,
+            conflict: Some(conflict),
+            follow_ups,
+        })
+    } else if parent_track.deleted_at.is_some() {
+        let existing_tag = TrackTag {
+            track_id: existing.track_id,
+            field_name: existing.field_name,
+            field_value: existing.field_value,
+            edited_at: existing.edited_at,
+            edited_by: existing.edited_by,
+            version: existing.version,
+        };
+        let mut follow_ups = Vec::new();
+        let conflict = resurrect_parent_track_for_tag(
+            tx,
+            &existing_tag,
+            parent_track.deleted_at,
+            parent_track.deleted_by,
+            server_now,
+            &mut follow_ups,
+        )
+        .await?;
+        Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
             conflict: Some(conflict),
             follow_ups,
         })
@@ -1377,11 +1420,37 @@ async fn apply_track_tag_upsert(
             },
             server_now,
         );
-        Ok(LwwOutcome::KeptExisting {
-            existing_version: existing.version,
-            conflict: Some(conflict),
-        })
+        Ok(LwwOutcome::kept(existing.version, Some(conflict)))
     }
+}
+
+async fn resurrect_parent_track_for_tag(
+    tx: &mut Transaction<'_, Postgres>,
+    tag: &TrackTag,
+    deleted_at: Option<DateTime<Utc>>,
+    deleted_by: Option<Uuid>,
+    server_now: DateTime<Utc>,
+    follow_ups: &mut Vec<CatalogFollowUp>,
+) -> Result<SyncConflict, ServerError> {
+    resurrect_track_if_tombstoned(tx, tag.track_id, follow_ups).await?;
+    ensure_track_has_live_membership(tx, tag.track_id, follow_ups).await?;
+    Ok(make_resurrection_conflict(
+        LwwConflictTarget {
+            entity_type: CatalogEntityType::TrackTag,
+            entity_id: format!("{}:{}", tag.track_id, tag.field_name),
+            track_id: Some(tag.track_id),
+            playlist_id: None,
+            field_name: &tag.field_name,
+        },
+        LwwConflictSide {
+            value: tag.field_value.clone(),
+            edited_at: tag.edited_at,
+            device_id: tag.edited_by,
+        },
+        deleted_at,
+        deleted_by,
+        server_now,
+    ))
 }
 
 async fn apply_cover_art_upsert(

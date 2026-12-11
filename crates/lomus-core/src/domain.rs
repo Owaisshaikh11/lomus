@@ -427,7 +427,6 @@ pub enum PendingFsOpPayload {
     },
     DeleteFile {
         relative_path: String,
-        track_id: Option<Uuid>,
     },
     MoveToTrash {
         from_relative_path: String,
