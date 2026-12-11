@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM r2_staged_blobs\n             WHERE blob_kind = 'track' AND blob_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "48c84312f91c7ab70c7027b6b39d321fed7a0b6d783a947adf7af167d2ff4118"
+}

@@ -38,11 +38,12 @@ pub use p2p::{
 pub use protocol::{
     ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,
     CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest, CatalogMutationsResponse,
-    CollisionErrorDetails, CoverArtGcResponse, DeviceInfo, DevicesListResponse, InitDeviceRequest,
-    InitDeviceResponse, MutationItem, P2pHealthResponse, PendingBlobSource, PendingBlobsResponse,
-    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
-    PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse, StageCompleteRequest,
-    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
+    CatalogSnapshotResponse, CollisionErrorDetails, CoverArtGcResponse, DeviceInfo,
+    DevicesListResponse, InitDeviceRequest, InitDeviceResponse, MutationItem, P2pHealthResponse,
+    PendingBlobSource, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
+    PresignUploadResponse, PresignUploadStatus, PruneCatalogResponse, PruneConflictsResponse,
+    ResolveConflictRequest, ResolveConflictResponse, StageCompleteRequest, StageCompleteResponse,
+    StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,

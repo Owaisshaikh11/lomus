@@ -24,10 +24,26 @@ pub async fn get_deltas(
         .execute(&mut *tx)
         .await?;
 
-    let current_seq =
+    let pruned_through_seq = sqlx::query_scalar!(
+        "SELECT COALESCE((SELECT pruned_through_seq FROM catalog_retention WHERE id = 1), 0)::BIGINT AS \"seq!\""
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if since_seq < pruned_through_seq {
+        return Err(ServerError::gone(
+            "changelog_pruned",
+            format!(
+                "since_seq {since_seq} is behind catalog retention floor {pruned_through_seq}; fetch /catalog/snapshot"
+            ),
+        ));
+    }
+
+    let max_seq =
         sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) AS \"seq!\" FROM catalog_changelog")
             .fetch_one(&mut *tx)
             .await?;
+    let current_seq = max_seq.max(pruned_through_seq);
 
     let rows = sqlx::query!(
         "SELECT seq, entity_type, entity_id, op, payload, origin_device_id, created_at

@@ -1,10 +1,10 @@
 use chrono::Utc;
 use lomus_core::{
-    BlobKind, CatalogDeltasResponse, CatalogEntityType, CatalogMutationsRequest,
-    CatalogMutationsResponse, ConflictKind, InitDeviceRequest, InitDeviceResponse, MutationItem,
-    MutationOp, PendingBlobsResponse, Playlist, PlaylistMembership, PresignBlobRequest,
-    PresignUploadResponse, PresignUploadStatus, StageCompleteRequest, SyncConflict, Track,
-    TrackTag,
+    ApiErrorBody, BlobKind, CatalogDeltasResponse, CatalogEntityType, CatalogMutationsRequest,
+    CatalogMutationsResponse, CatalogSnapshotResponse, ConflictKind, InitDeviceRequest,
+    InitDeviceResponse, MutationItem, MutationOp, PendingBlobsResponse, Playlist,
+    PlaylistMembership, PresignBlobRequest, PresignUploadResponse, PresignUploadStatus,
+    PruneCatalogResponse, StageCompleteRequest, SyncConflict, Track, TrackTag,
 };
 use lomus_server::r2::{R2Client, R2Config, blob_r2_key};
 use lomus_server::{ServerConfig, router};
@@ -747,4 +747,335 @@ async fn concurrent_unseen_tag_filename_and_membership_edits_resurrect_tombstone
             .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(t_mem_id)),
         "expected Resurrection conflict notice for Playlist Membership addition"
     );
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn ack_gated_tombstones_prune_behind_min_pulled_seq_and_30_days_then_deltas_return_410_with_snapshot(
+    pool: PgPool,
+) {
+    let base_url = spawn_test_server_with_r2(pool.clone(), "prune-secret", None).await;
+    let http = reqwest::Client::new();
+    let dev_a = register_device(&http, &base_url, "prune-secret", "desktop-a").await;
+    let dev_b = register_device(&http, &base_url, "prune-secret", "laptop-b").await;
+    let dev_c = register_device(&http, &base_url, "prune-secret", "phone-c").await;
+
+    let t0 = Utc::now();
+    let p_id = Uuid::new_v4();
+    let t_live_id = Uuid::new_v4();
+    let t_dead_id = Uuid::new_v4();
+    let mk_track = |id: Uuid, name: &str| Track {
+        track_id: id,
+        codec: "flac".to_string(),
+        stream_hash: hex::encode(Sha256::digest(id.as_bytes())),
+        byte_size: 2048,
+        duration_ms: Some(90_000),
+        sample_rate_hz: Some(44_100),
+        channels: Some(2),
+        bit_depth: Some(16),
+        canonical_filename: name.to_string(),
+        filename_edited_at: t0,
+        filename_edited_by: dev_a.device_id,
+        blob_state: "delivered".to_string(),
+        date_added: t0,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let playlist = Playlist {
+        playlist_id: p_id,
+        name: "Mix".to_string(),
+        name_edited_at: t0,
+        name_edited_by: dev_a.device_id,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let t_live = mk_track(t_live_id, "live.flac");
+    let t_dead = mk_track(t_dead_id, "dead.flac");
+    let m_live = PlaylistMembership {
+        playlist_id: p_id,
+        track_id: t_live_id,
+        added_at: t0,
+        added_by: dev_a.device_id,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let m_dead = PlaylistMembership {
+        playlist_id: p_id,
+        track_id: t_dead_id,
+        added_at: t0,
+        added_by: dev_a.device_id,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let live_tag = TrackTag {
+        track_id: t_live_id,
+        field_name: "title".to_string(),
+        field_value: Some("Stay Alive".to_string()),
+        edited_at: t0,
+        edited_by: dev_a.device_id,
+        version: 1,
+    };
+
+    http.post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&playlist).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_live_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&t_live).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_dead_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&t_dead).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p_id}:{t_live_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&m_live).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p_id}:{t_dead_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&m_dead).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_live_id}:title"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&live_tag).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    // Tombstone t_dead_id's last membership.
+    let del_res: CatalogMutationsResponse = http
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![MutationItem {
+                entity_type: CatalogEntityType::PlaylistMembership,
+                entity_id: format!("{p_id}:{t_dead_id}"),
+                op: MutationOp::Tombstone,
+                base_version: 1,
+                payload: serde_json::to_value(&m_dead).unwrap(),
+            }],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tombstone_seq = del_res.batch_seq;
+
+    // Device A & B acknowledge up to tombstone_seq, while Device C stays at 0.
+    for dev in [&dev_a, &dev_b] {
+        http.get(format!(
+            "{base_url}/catalog/deltas?since_seq={tombstone_seq}"
+        ))
+        .bearer_auth(&dev.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    }
+
+    // Even when older than 30 days, Device C (< tombstone_seq) must prevent pruning!
+    sqlx::query!(
+        "UPDATE tracks SET deleted_at = now() - interval '35 days' WHERE track_id = $1",
+        t_dead_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE playlist_memberships SET deleted_at = now() - interval '35 days' WHERE track_id = $1",
+        t_dead_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE catalog_changelog SET created_at = now() - interval '35 days' WHERE seq <= $1",
+        tombstone_seq
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let prune_blocked: PruneCatalogResponse = http
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(prune_blocked.pruned_tombstones, 0);
+    assert_eq!(prune_blocked.pruned_changelog_entries, 0);
+
+    // Once Device C pulls through tombstone_seq, check the 30-day floor on a fresh tombstone too:
+    let d_recent = http
+        .get(format!(
+            "{base_url}/catalog/deltas?since_seq={tombstone_seq}"
+        ))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<CatalogDeltasResponse>()
+        .await
+        .unwrap();
+    assert_eq!(d_recent.current_seq, tombstone_seq);
+
+    // Add a recent (< 30 days) changelog entry after tombstone_seq so we verify 30-day floor retention.
+    let recent_tag = TrackTag {
+        track_id: t_live_id,
+        field_name: "genre".to_string(),
+        field_value: Some("Jazz".to_string()),
+        edited_at: Utc::now(),
+        edited_by: dev_a.device_id,
+        version: 1,
+    };
+    let recent_res: CatalogMutationsResponse = http
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![MutationItem {
+                entity_type: CatalogEntityType::TrackTag,
+                entity_id: format!("{t_live_id}:genre"),
+                op: MutationOp::Upsert,
+                base_version: 0,
+                payload: serde_json::to_value(&recent_tag).unwrap(),
+            }],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let latest_seq = recent_res.batch_seq;
+    for dev in [&dev_a, &dev_b, &dev_c] {
+        http.get(format!("{base_url}/catalog/deltas?since_seq={latest_seq}"))
+            .bearer_auth(&dev.bearer_token)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+    }
+
+    // Now prune: entries <= tombstone_seq (>30 days old) and dead track tombstone must be pruned,
+    // while the recent (<30 days) entry at latest_seq must be retained!
+    let prune_ok: PruneCatalogResponse = http
+        .post(format!("{base_url}/catalog/prune"))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(prune_ok.pruned_tombstones >= 1);
+    assert!(prune_ok.pruned_changelog_entries >= 1);
+    assert_eq!(prune_ok.pruned_through_seq, tombstone_seq);
+
+    let dead_track_exists: Option<Uuid> =
+        sqlx::query_scalar!("SELECT track_id FROM tracks WHERE track_id = $1", t_dead_id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+    assert!(
+        dead_track_exists.is_none(),
+        "acked Tombstone >30 days old must be purged"
+    );
+
+    // Stale cursor behind retention floor returns 410 Gone.
+    let stale_resp = http
+        .get(format!("{base_url}/catalog/deltas?since_seq=0"))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale_resp.status(), StatusCode::GONE);
+    let err_body: ApiErrorBody = stale_resp.json().await.unwrap();
+    assert_eq!(err_body.code, "changelog_pruned");
+
+    // Cursor at exact pruned_through_seq still succeeds and returns deltas after it.
+    let edge_deltas: CatalogDeltasResponse = http
+        .get(format!(
+            "{base_url}/catalog/deltas?since_seq={tombstone_seq}"
+        ))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(edge_deltas.deltas.len(), 1);
+    assert_eq!(edge_deltas.deltas[0].seq, latest_seq);
+
+    // Snapshot returns the full live Catalog without the purged tombstoned track.
+    let snapshot: CatalogSnapshotResponse = http
+        .get(format!("{base_url}/catalog/snapshot"))
+        .bearer_auth(&dev_c.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snapshot.current_seq, latest_seq);
+    assert_eq!(snapshot.playlists.len(), 1);
+    assert_eq!(snapshot.tracks.len(), 1);
+    assert_eq!(snapshot.tracks[0].track_id, t_live_id);
+    assert_eq!(snapshot.playlist_memberships.len(), 1);
+    assert_eq!(snapshot.track_tags.len(), 2);
 }

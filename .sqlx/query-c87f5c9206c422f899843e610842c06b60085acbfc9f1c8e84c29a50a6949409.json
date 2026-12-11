@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM blob_deliveries\n             WHERE blob_kind = 'track' AND blob_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c87f5c9206c422f899843e610842c06b60085acbfc9f1c8e84c29a50a6949409"
+}

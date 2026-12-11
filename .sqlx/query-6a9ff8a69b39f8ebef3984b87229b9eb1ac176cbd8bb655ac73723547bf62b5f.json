@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tracks SET deleted_at = now() - interval '35 days' WHERE track_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a9ff8a69b39f8ebef3984b87229b9eb1ac176cbd8bb655ac73723547bf62b5f"
+}
