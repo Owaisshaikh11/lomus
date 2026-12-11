@@ -40,7 +40,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     let db_path = tmp.path().join("lomus.db");
 
     let store = LocalStore::open(&db_path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 4);
+    assert_eq!(store.schema_version().unwrap(), 5);
     assert_eq!(store.journal_mode().unwrap().to_lowercase(), "wal");
     assert!(store.foreign_keys_enabled().unwrap());
     assert_eq!(store.get_last_pulled_seq().unwrap(), 0);
@@ -52,7 +52,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     // Reopening is idempotent and preserves schema version and persisted sync_mode.
     drop(store);
     let reopened = LocalStore::open(&db_path).unwrap();
-    assert_eq!(reopened.schema_version().unwrap(), 4);
+    assert_eq!(reopened.schema_version().unwrap(), 5);
     assert_eq!(reopened.get_sync_mode().unwrap(), SyncMode::LocalOnly);
 
     reopened.set_sync_mode(SyncMode::CloudOnly).unwrap();

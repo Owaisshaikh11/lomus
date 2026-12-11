@@ -1,9 +1,10 @@
 use chrono::Utc;
 use lomus_core::{
     BlobKind, CatalogDeltasResponse, CatalogEntityType, CatalogMutationsRequest,
-    CatalogMutationsResponse, InitDeviceRequest, InitDeviceResponse, MutationItem, MutationOp,
-    PendingBlobsResponse, Playlist, PlaylistMembership, PresignBlobRequest, PresignUploadResponse,
-    PresignUploadStatus, StageCompleteRequest, Track,
+    CatalogMutationsResponse, ConflictKind, InitDeviceRequest, InitDeviceResponse, MutationItem,
+    MutationOp, PendingBlobsResponse, Playlist, PlaylistMembership, PresignBlobRequest,
+    PresignUploadResponse, PresignUploadStatus, StageCompleteRequest, SyncConflict, Track,
+    TrackTag,
 };
 use lomus_server::r2::{R2Client, R2Config, blob_r2_key};
 use lomus_server::{ServerConfig, router};
@@ -399,5 +400,351 @@ async fn membership_tombstone_deletes_only_membership_until_last_membership_tomb
             .iter()
             .any(|p| p.blob_id == track_id.to_string()),
         "tombstoned Track must not appear in pending downloads"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn concurrent_unseen_tag_filename_and_membership_edits_resurrect_tombstoned_entities_and_log_conflict(
+    pool: PgPool,
+) {
+    let base_url = spawn_test_server_with_r2(pool.clone(), "resurrect-secret", None).await;
+    let http = reqwest::Client::new();
+    let dev_a = register_device(&http, &base_url, "resurrect-secret", "desktop-a").await;
+    let dev_b = register_device(&http, &base_url, "resurrect-secret", "phone-b").await;
+
+    let t0 = Utc::now();
+    let p1_id = Uuid::new_v4();
+    let p2_id = Uuid::new_v4();
+    let t_tag_id = Uuid::new_v4();
+    let t_name_id = Uuid::new_v4();
+    let t_mem_id = Uuid::new_v4();
+
+    let make_track = |id: Uuid, name: &str| Track {
+        track_id: id,
+        codec: "flac".to_string(),
+        stream_hash: hex::encode(Sha256::digest(id.as_bytes())),
+        byte_size: 1024,
+        duration_ms: Some(120_000),
+        sample_rate_hz: Some(44_100),
+        channels: Some(2),
+        bit_depth: Some(16),
+        canonical_filename: name.to_string(),
+        filename_edited_at: t0,
+        filename_edited_by: dev_a.device_id,
+        blob_state: "delivered".to_string(),
+        date_added: t0,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+
+    let p1 = Playlist {
+        playlist_id: p1_id,
+        name: "Favorites".to_string(),
+        name_edited_at: t0,
+        name_edited_by: dev_a.device_id,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let p2 = Playlist {
+        playlist_id: p2_id,
+        name: "Workout".to_string(),
+        name_edited_at: t0,
+        name_edited_by: dev_a.device_id,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let t_tag = make_track(t_tag_id, "tag_track.flac");
+    let t_name = make_track(t_name_id, "name_track.flac");
+    let t_mem = make_track(t_mem_id, "mem_track.flac");
+
+    let mk_mem = |playlist_id: Uuid, track_id: Uuid| PlaylistMembership {
+        playlist_id,
+        track_id,
+        added_at: t0,
+        added_by: dev_a.device_id,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+    let m_tag = mk_mem(p1_id, t_tag_id);
+    let m_name = mk_mem(p1_id, t_name_id);
+    let m_mem = mk_mem(p1_id, t_mem_id);
+
+    let initial_genre = TrackTag {
+        track_id: t_tag_id,
+        field_name: "genre".to_string(),
+        field_value: Some("Rock".to_string()),
+        edited_at: t0,
+        edited_by: dev_a.device_id,
+        version: 1,
+    };
+
+    // Initial shared state seen by both Device A and Device B.
+    http.post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p1_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&p1).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Playlist,
+                    entity_id: p2_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&p2).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_tag_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&t_tag).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_name_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&t_name).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_mem_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&t_mem).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p1_id}:{t_tag_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&m_tag).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p1_id}:{t_name_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&m_name).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p1_id}:{t_mem_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&m_mem).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_tag_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&initial_genre).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let baseline: CatalogDeltasResponse = http
+        .get(format!("{base_url}/catalog/deltas?since_seq=0"))
+        .bearer_auth(&dev_b.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // Device A deletes the last membership for all 3 tracks (tombstoning memberships + tracks).
+    http.post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p1_id}:{t_tag_id}"),
+                    op: MutationOp::Tombstone,
+                    base_version: 1,
+                    payload: serde_json::to_value(&m_tag).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p1_id}:{t_name_id}"),
+                    op: MutationOp::Tombstone,
+                    base_version: 1,
+                    payload: serde_json::to_value(&m_name).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p1_id}:{t_mem_id}"),
+                    op: MutationOp::Tombstone,
+                    base_version: 1,
+                    payload: serde_json::to_value(&m_mem).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    // Offline Device B has unseen concurrent edits/additions referencing pre-tombstone base_versions:
+    // 1) Tag edit on t_tag_id (genre -> "Indie", base_version=1)
+    // 2) Canonical Filename edit on t_name_id (base_version=1)
+    // 3) Re-adding tombstoned membership (p1, t_mem_id) with base_version=0
+    //    AND adding (p2, t_mem_id) with base_version=0
+    let t1 = Utc::now();
+    let mut edited_tag = initial_genre;
+    edited_tag.field_value = Some("Indie".to_string());
+    edited_tag.edited_at = t1;
+    edited_tag.edited_by = dev_b.device_id;
+
+    let mut edited_track = t_name.clone();
+    edited_track.canonical_filename = "name_track_remastered.flac".to_string();
+    edited_track.filename_edited_at = t1;
+    edited_track.filename_edited_by = dev_b.device_id;
+
+    let mut readded_m_mem = m_mem.clone();
+    readded_m_mem.added_at = t1;
+    readded_m_mem.added_by = dev_b.device_id;
+
+    let added_p2_mem = PlaylistMembership {
+        playlist_id: p2_id,
+        track_id: t_mem_id,
+        added_at: t1,
+        added_by: dev_b.device_id,
+        version: 1,
+        deleted_at: None,
+        deleted_by: None,
+    };
+
+    let res = http
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_b.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![
+                MutationItem {
+                    entity_type: CatalogEntityType::TrackTag,
+                    entity_id: format!("{t_tag_id}:genre"),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&edited_tag).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::Track,
+                    entity_id: t_name_id.to_string(),
+                    op: MutationOp::Upsert,
+                    base_version: 1,
+                    payload: serde_json::to_value(&edited_track).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p1_id}:{t_mem_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&readded_m_mem).unwrap(),
+                },
+                MutationItem {
+                    entity_type: CatalogEntityType::PlaylistMembership,
+                    entity_id: format!("{p2_id}:{t_mem_id}"),
+                    op: MutationOp::Upsert,
+                    base_version: 0,
+                    payload: serde_json::to_value(&added_p2_mem).unwrap(),
+                },
+            ],
+        })
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    // All 3 tracks must now be live (deleted_at IS NULL) in Postgres.
+    for (label, tid) in [
+        ("tag-edited", t_tag_id),
+        ("filename-edited", t_name_id),
+        ("membership-added", t_mem_id),
+    ] {
+        let deleted_at: Option<chrono::DateTime<Utc>> =
+            sqlx::query_scalar!("SELECT deleted_at FROM tracks WHERE track_id = $1", tid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(deleted_at.is_none(), "{label} track must be resurrected");
+    }
+
+    // Changelog since baseline must emit `MutationOp::Resurrect` and `ConflictKind::Resurrection` notices.
+    let after: CatalogDeltasResponse = http
+        .get(format!(
+            "{base_url}/catalog/deltas?since_seq={}",
+            baseline.current_seq
+        ))
+        .bearer_auth(&dev_a.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    for tid in [t_tag_id, t_name_id, t_mem_id] {
+        assert!(
+            after.deltas.iter().any(|d| {
+                d.entity_type == CatalogEntityType::Track
+                    && d.entity_id == tid.to_string()
+                    && d.op == MutationOp::Resurrect
+            }),
+            "expected Track Resurrect delta for {tid}"
+        );
+    }
+    assert!(after.deltas.iter().any(|d| {
+        d.entity_type == CatalogEntityType::PlaylistMembership
+            && d.entity_id == format!("{p1_id}:{t_mem_id}")
+            && d.op == MutationOp::Resurrect
+    }));
+
+    let conflicts: Vec<SyncConflict> = after
+        .deltas
+        .iter()
+        .filter(|d| d.entity_type == CatalogEntityType::SyncConflict)
+        .map(|d| serde_json::from_value(d.payload.clone()).unwrap())
+        .collect();
+    assert!(
+        conflicts
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(t_tag_id)),
+        "expected Resurrection conflict notice for tag edit"
+    );
+    assert!(
+        conflicts
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(t_name_id)),
+        "expected Resurrection conflict notice for Canonical Filename edit"
+    );
+    assert!(
+        conflicts
+            .iter()
+            .any(|c| c.conflict_kind == ConflictKind::Resurrection && c.track_id == Some(t_mem_id)),
+        "expected Resurrection conflict notice for Playlist Membership addition"
     );
 }

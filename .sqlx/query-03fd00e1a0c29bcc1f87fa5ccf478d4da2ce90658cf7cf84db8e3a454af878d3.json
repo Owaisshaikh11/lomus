@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by\n             FROM playlist_memberships\n             WHERE playlist_id = $1 AND track_id = $2\n             FOR UPDATE",
+  "query": "UPDATE playlist_memberships\n         SET deleted_at = NULL,\n             deleted_by = NULL,\n             version = version + 1\n         WHERE playlist_id = $1 AND track_id = $2\n         RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
   "describe": {
     "columns": [
       {
@@ -97,5 +97,5 @@
       true
     ]
   },
-  "hash": "c78a5b18520c0d1bd4559104ee38e110e6a345e0bebe03912202139fe1cddabe"
+  "hash": "03fd00e1a0c29bcc1f87fa5ccf478d4da2ce90658cf7cf84db8e3a454af878d3"
 }

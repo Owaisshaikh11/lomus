@@ -1,6 +1,7 @@
 mod deltas;
 mod lww;
 mod mutations;
+mod resurrect;
 mod tombstone;
 
 pub use deltas::{DeltasQuery, get_deltas};
@@ -34,4 +35,25 @@ pub(crate) async fn append_changelog(
     .fetch_one(&mut **tx)
     .await?;
     Ok(seq)
+}
+
+async fn append_follow_ups(
+    tx: &mut Transaction<'_, Postgres>,
+    follow_ups: &[lww::CatalogFollowUp],
+    origin_device_id: Uuid,
+) -> Result<Option<i64>, ServerError> {
+    let mut last_seq = None;
+    for follow_up in follow_ups {
+        let seq = append_changelog(
+            tx,
+            follow_up.entity_type,
+            &follow_up.entity_id,
+            follow_up.op,
+            &follow_up.payload,
+            origin_device_id,
+        )
+        .await?;
+        last_seq = Some(seq);
+    }
+    Ok(last_seq)
 }

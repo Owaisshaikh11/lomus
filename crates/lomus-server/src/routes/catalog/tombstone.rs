@@ -1,5 +1,4 @@
-use super::append_changelog;
-use super::lww::LwwOutcome;
+use super::lww::{CatalogFollowUp, LwwOutcome};
 use crate::error::ServerError;
 use chrono::{DateTime, Utc};
 use lomus_core::{
@@ -8,17 +7,6 @@ use lomus_core::{
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-pub(super) struct TombstoneFollowUp {
-    pub entity_type: CatalogEntityType,
-    pub entity_id: String,
-    pub payload: serde_json::Value,
-}
-
-pub(super) struct TombstoneResult {
-    pub outcome: LwwOutcome<serde_json::Value>,
-    pub follow_ups: Vec<TombstoneFollowUp>,
-}
-
 pub(super) async fn apply_membership_tombstone(
     tx: &mut Transaction<'_, Postgres>,
     device_id: Uuid,
@@ -26,7 +14,7 @@ pub(super) async fn apply_membership_tombstone(
     server_now: DateTime<Utc>,
     membership: &PlaylistMembership,
     r2_keys_to_delete: &mut Vec<String>,
-) -> Result<TombstoneResult, ServerError> {
+) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
     let existing = sqlx::query!(
         "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
          FROM playlist_memberships
@@ -42,12 +30,9 @@ pub(super) async fn apply_membership_tombstone(
     })?;
 
     if existing.deleted_at.is_some() {
-        return Ok(TombstoneResult {
-            outcome: LwwOutcome::KeptExisting {
-                existing_version: existing.version,
-                conflict: None,
-            },
-            follow_ups: Vec::new(),
+        return Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: None,
         });
     }
 
@@ -106,12 +91,11 @@ pub(super) async fn apply_membership_tombstone(
         follow_ups.push(track_follow_up);
     }
 
-    Ok(TombstoneResult {
-        outcome: LwwOutcome::Applied {
-            payload: serde_json::to_value(&updated)?,
-            new_version: updated.version,
-            conflict: None,
-        },
+    Ok(LwwOutcome::Applied {
+        payload: serde_json::to_value(&updated)?,
+        new_version: updated.version,
+        op: MutationOp::Tombstone,
+        conflict: None,
         follow_ups,
     })
 }
@@ -123,7 +107,7 @@ pub(super) async fn apply_playlist_tombstone(
     server_now: DateTime<Utc>,
     playlist: &Playlist,
     r2_keys_to_delete: &mut Vec<String>,
-) -> Result<TombstoneResult, ServerError> {
+) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
     let existing = sqlx::query!(
         "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
          FROM playlists
@@ -136,12 +120,9 @@ pub(super) async fn apply_playlist_tombstone(
     .ok_or_else(|| ServerError::not_found("playlist_not_found", "playlist does not exist"))?;
 
     if existing.deleted_at.is_some() {
-        return Ok(TombstoneResult {
-            outcome: LwwOutcome::KeptExisting {
-                existing_version: existing.version,
-                conflict: None,
-            },
-            follow_ups: Vec::new(),
+        return Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: None,
         });
     }
 
@@ -202,9 +183,10 @@ pub(super) async fn apply_playlist_tombstone(
             deleted_at: m_row.deleted_at,
             deleted_by: m_row.deleted_by,
         };
-        follow_ups.push(TombstoneFollowUp {
+        follow_ups.push(CatalogFollowUp {
             entity_type: CatalogEntityType::PlaylistMembership,
             entity_id: format!("{}:{}", m.playlist_id, m.track_id),
+            op: MutationOp::Tombstone,
             payload: serde_json::to_value(&m)?,
         });
 
@@ -225,12 +207,11 @@ pub(super) async fn apply_playlist_tombstone(
         }
     }
 
-    Ok(TombstoneResult {
-        outcome: LwwOutcome::Applied {
-            payload: serde_json::to_value(&updated)?,
-            new_version: updated.version,
-            conflict: None,
-        },
+    Ok(LwwOutcome::Applied {
+        payload: serde_json::to_value(&updated)?,
+        new_version: updated.version,
+        op: MutationOp::Tombstone,
+        conflict: None,
         follow_ups,
     })
 }
@@ -242,7 +223,7 @@ pub(super) async fn apply_track_tombstone(
     server_now: DateTime<Utc>,
     track: &Track,
     r2_keys_to_delete: &mut Vec<String>,
-) -> Result<TombstoneResult, ServerError> {
+) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
     let existing = sqlx::query!(
         "SELECT version, deleted_at FROM tracks WHERE track_id = $1 FOR UPDATE",
         track.track_id,
@@ -252,12 +233,9 @@ pub(super) async fn apply_track_tombstone(
     .ok_or_else(|| ServerError::not_found("track_not_found", "track does not exist"))?;
 
     if existing.deleted_at.is_some() {
-        return Ok(TombstoneResult {
-            outcome: LwwOutcome::KeptExisting {
-                existing_version: existing.version,
-                conflict: None,
-            },
-            follow_ups: Vec::new(),
+        return Ok(LwwOutcome::KeptExisting {
+            existing_version: existing.version,
+            conflict: None,
         });
     }
 
@@ -305,19 +283,19 @@ pub(super) async fn apply_track_tombstone(
             deleted_at: m_row.deleted_at,
             deleted_by: m_row.deleted_by,
         };
-        follow_ups.push(TombstoneFollowUp {
+        follow_ups.push(CatalogFollowUp {
             entity_type: CatalogEntityType::PlaylistMembership,
             entity_id: format!("{}:{}", m.playlist_id, m.track_id),
+            op: MutationOp::Tombstone,
             payload: serde_json::to_value(&m)?,
         });
     }
 
-    Ok(TombstoneResult {
-        outcome: LwwOutcome::Applied {
-            payload: follow_up.payload,
-            new_version,
-            conflict: None,
-        },
+    Ok(LwwOutcome::Applied {
+        payload: follow_up.payload,
+        new_version,
+        op: MutationOp::Tombstone,
+        conflict: None,
         follow_ups,
     })
 }
@@ -328,7 +306,7 @@ async fn tombstone_track_if_live(
     device_id: Uuid,
     deleted_at: DateTime<Utc>,
     r2_keys_to_delete: &mut Vec<String>,
-) -> Result<Option<TombstoneFollowUp>, ServerError> {
+) -> Result<Option<CatalogFollowUp>, ServerError> {
     let Some(row) = sqlx::query!(
         "UPDATE tracks
          SET deleted_at = $2,
@@ -391,30 +369,10 @@ async fn tombstone_track_if_live(
         deleted_by: row.deleted_by,
     };
 
-    Ok(Some(TombstoneFollowUp {
+    Ok(Some(CatalogFollowUp {
         entity_type: CatalogEntityType::Track,
         entity_id: track_id_str,
+        op: MutationOp::Tombstone,
         payload: serde_json::to_value(&track)?,
     }))
-}
-
-pub(super) async fn append_tombstone_follow_ups(
-    tx: &mut Transaction<'_, Postgres>,
-    follow_ups: &[TombstoneFollowUp],
-    origin_device_id: Uuid,
-) -> Result<Option<i64>, ServerError> {
-    let mut last_seq = None;
-    for follow_up in follow_ups {
-        let seq = append_changelog(
-            tx,
-            follow_up.entity_type,
-            &follow_up.entity_id,
-            MutationOp::Tombstone,
-            &follow_up.payload,
-            origin_device_id,
-        )
-        .await?;
-        last_seq = Some(seq);
-    }
-    Ok(last_seq)
 }

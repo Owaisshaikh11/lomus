@@ -247,6 +247,7 @@ impl CatalogEntityType {
 pub enum ConflictKind {
     LwwCollision,
     InitialDivergence,
+    Resurrection,
 }
 
 impl ConflictKind {
@@ -254,6 +255,7 @@ impl ConflictKind {
         match self {
             Self::LwwCollision => "lww_collision",
             Self::InitialDivergence => "initial_divergence",
+            Self::Resurrection => "resurrection",
         }
     }
 
@@ -261,6 +263,7 @@ impl ConflictKind {
         match value {
             "lww_collision" => Some(Self::LwwCollision),
             "initial_divergence" => Some(Self::InitialDivergence),
+            "resurrection" => Some(Self::Resurrection),
             _ => None,
         }
     }
@@ -319,6 +322,7 @@ pub struct SyncConflict {
 pub enum MutationOp {
     Upsert,
     Tombstone,
+    Resurrect,
 }
 
 impl MutationOp {
@@ -326,6 +330,7 @@ impl MutationOp {
         match self {
             Self::Upsert => "upsert",
             Self::Tombstone => "tombstone",
+            Self::Resurrect => "resurrect",
         }
     }
 
@@ -333,6 +338,7 @@ impl MutationOp {
         match value {
             "upsert" => Some(Self::Upsert),
             "tombstone" => Some(Self::Tombstone),
+            "resurrect" => Some(Self::Resurrect),
             _ => None,
         }
     }

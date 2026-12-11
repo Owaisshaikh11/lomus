@@ -10,11 +10,20 @@ use sqlx::{Postgres, Transaction};
 use std::cmp::Ordering;
 use uuid::Uuid;
 
+pub(super) struct CatalogFollowUp {
+    pub entity_type: CatalogEntityType,
+    pub entity_id: String,
+    pub op: MutationOp,
+    pub payload: serde_json::Value,
+}
+
 pub(super) enum LwwOutcome<T> {
     Applied {
         payload: T,
         new_version: i64,
+        op: MutationOp,
         conflict: Option<SyncConflict>,
+        follow_ups: Vec<CatalogFollowUp>,
     },
     KeptExisting {
         existing_version: i64,
@@ -28,11 +37,15 @@ impl<T: Serialize> LwwOutcome<T> {
             Self::Applied {
                 payload,
                 new_version,
+                op,
                 conflict,
+                follow_ups,
             } => Ok(LwwOutcome::Applied {
                 payload: serde_json::to_value(&payload)?,
                 new_version,
+                op,
                 conflict,
+                follow_ups,
             }),
             Self::KeptExisting {
                 existing_version,
