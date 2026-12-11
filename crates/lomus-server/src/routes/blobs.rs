@@ -896,7 +896,7 @@ async fn sync_catalog_blob_state(
     Ok(())
 }
 
-async fn delete_r2_objects(r2: &R2Client, keys: &[String]) {
+pub(crate) async fn delete_r2_objects(r2: &R2Client, keys: &[String]) {
     for key in keys {
         if let Err(err) = r2.delete_object(key).await {
             tracing::warn!(r2_key = %key, error = %err, "failed deleting staged R2 object");

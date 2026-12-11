@@ -1,6 +1,7 @@
 mod deltas;
 mod lww;
 mod mutations;
+mod tombstone;
 
 pub use deltas::{DeltasQuery, get_deltas};
 pub(crate) use lww::SyncConflictRow;

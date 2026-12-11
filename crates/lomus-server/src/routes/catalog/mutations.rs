@@ -4,9 +4,14 @@ use super::lww::{
     insert_or_update_sync_conflict, lww_incoming_wins, make_lww_conflict,
     persist_conflict_and_changelog,
 };
+use super::tombstone::{
+    TombstoneFollowUp, append_tombstone_follow_ups, apply_membership_tombstone,
+    apply_playlist_tombstone, apply_track_tombstone,
+};
 use crate::AppState;
 use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
+use crate::routes::blobs::delete_r2_objects;
 use axum::Json;
 use axum::extract::State;
 use chrono::{DateTime, Utc};
@@ -53,129 +58,203 @@ pub async fn post_mutations(
 
     let server_now = Utc::now();
     let mut applied = Vec::with_capacity(req.mutations.len());
+    let mut r2_keys_to_delete = Vec::new();
+    let mut latest_seq: i64 = 0;
 
     for item in &req.mutations {
-        if item.op != MutationOp::Upsert {
-            return Err(ServerError::bad_request(
-                "unsupported_op",
-                "only upsert mutations are supported in this endpoint",
-            ));
-        }
-
-        let outcome: LwwOutcome<serde_json::Value> = match item.entity_type {
-            CatalogEntityType::Playlist => {
-                let mut playlist: Playlist = serde_json::from_value(item.payload.clone())?;
-                if playlist.playlist_id.to_string() != item.entity_id {
+        let (outcome, follow_ups): (LwwOutcome<serde_json::Value>, Vec<TombstoneFollowUp>) =
+            match (item.op, item.entity_type) {
+                (MutationOp::Upsert, CatalogEntityType::Playlist) => {
+                    let mut playlist: Playlist = serde_json::from_value(item.payload.clone())?;
+                    if playlist.playlist_id.to_string() != item.entity_id {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "playlist entity_id does not match payload.playlist_id",
+                        ));
+                    }
+                    let outcome = apply_playlist_upsert(
+                        &mut tx,
+                        device.device_id,
+                        item.base_version,
+                        server_now,
+                        &mut playlist,
+                    )
+                    .await?
+                    .into_json()?;
+                    (outcome, Vec::new())
+                }
+                (MutationOp::Upsert, CatalogEntityType::Track) => {
+                    let mut track: Track = serde_json::from_value(item.payload.clone())?;
+                    if track.track_id.to_string() != item.entity_id {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "track entity_id does not match payload.track_id",
+                        ));
+                    }
+                    let outcome = apply_track_upsert(
+                        &mut tx,
+                        device.device_id,
+                        item.base_version,
+                        server_now,
+                        &mut track,
+                    )
+                    .await?
+                    .into_json()?;
+                    (outcome, Vec::new())
+                }
+                (MutationOp::Upsert, CatalogEntityType::PlaylistMembership) => {
+                    let mut membership: PlaylistMembership =
+                        serde_json::from_value(item.payload.clone())?;
+                    if format!("{}:{}", membership.playlist_id, membership.track_id)
+                        != item.entity_id
+                    {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "playlist_membership entity_id must be '<playlist_id>:<track_id>'",
+                        ));
+                    }
+                    let outcome = apply_membership_upsert(
+                        &mut tx,
+                        device.device_id,
+                        item.base_version,
+                        &mut membership,
+                    )
+                    .await?;
+                    (outcome, Vec::new())
+                }
+                (MutationOp::Upsert, CatalogEntityType::TrackTag) => {
+                    let mut tag: TrackTag = serde_json::from_value(item.payload.clone())?;
+                    if format!("{}:{}", tag.track_id, tag.field_name) != item.entity_id {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "track_tag entity_id must be '<track_id>:<field_name>'",
+                        ));
+                    }
+                    if let Err(msg) =
+                        validate_track_tag_field(&tag.field_name, tag.field_value.as_deref())
+                    {
+                        return Err(ServerError::bad_request("invalid_tag_field", msg));
+                    }
+                    let outcome = apply_track_tag_upsert(
+                        &mut tx,
+                        device.device_id,
+                        item.base_version,
+                        server_now,
+                        &mut tag,
+                    )
+                    .await?
+                    .into_json()?;
+                    (outcome, Vec::new())
+                }
+                (MutationOp::Upsert, CatalogEntityType::CoverArt) => {
+                    let art: CoverArtBlob = serde_json::from_value(item.payload.clone())?;
+                    if art.art_hash != item.entity_id {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "cover_art entity_id does not match payload.art_hash",
+                        ));
+                    }
+                    if art.byte_size <= 0 {
+                        return Err(ServerError::bad_request(
+                            "invalid_cover_art",
+                            "cover_art byte_size must be positive",
+                        ));
+                    }
+                    let updated = apply_cover_art_upsert(&mut tx, device.device_id, &art).await?;
+                    (
+                        LwwOutcome::Applied {
+                            payload: serde_json::to_value(&updated)?,
+                            new_version: 1,
+                            conflict: None,
+                        },
+                        Vec::new(),
+                    )
+                }
+                (MutationOp::Upsert, CatalogEntityType::SyncConflict) => {
+                    let conflict: SyncConflict = serde_json::from_value(item.payload.clone())?;
+                    if conflict.conflict_id.to_string() != item.entity_id {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "sync_conflict entity_id does not match payload.conflict_id",
+                        ));
+                    }
+                    let persisted = insert_or_update_sync_conflict(&mut tx, &conflict).await?;
+                    (
+                        LwwOutcome::Applied {
+                            payload: serde_json::to_value(&persisted)?,
+                            new_version: 1,
+                            conflict: None,
+                        },
+                        Vec::new(),
+                    )
+                }
+                (MutationOp::Tombstone, CatalogEntityType::PlaylistMembership) => {
+                    let membership: PlaylistMembership =
+                        serde_json::from_value(item.payload.clone())?;
+                    if format!("{}:{}", membership.playlist_id, membership.track_id)
+                        != item.entity_id
+                    {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "playlist_membership entity_id must be '<playlist_id>:<track_id>'",
+                        ));
+                    }
+                    let res = apply_membership_tombstone(
+                        &mut tx,
+                        device.device_id,
+                        item.base_version,
+                        server_now,
+                        &membership,
+                        &mut r2_keys_to_delete,
+                    )
+                    .await?;
+                    (res.outcome, res.follow_ups)
+                }
+                (MutationOp::Tombstone, CatalogEntityType::Playlist) => {
+                    let playlist: Playlist = serde_json::from_value(item.payload.clone())?;
+                    if playlist.playlist_id.to_string() != item.entity_id {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "playlist entity_id does not match payload.playlist_id",
+                        ));
+                    }
+                    let res = apply_playlist_tombstone(
+                        &mut tx,
+                        device.device_id,
+                        item.base_version,
+                        server_now,
+                        &playlist,
+                        &mut r2_keys_to_delete,
+                    )
+                    .await?;
+                    (res.outcome, res.follow_ups)
+                }
+                (MutationOp::Tombstone, CatalogEntityType::Track) => {
+                    let track: Track = serde_json::from_value(item.payload.clone())?;
+                    if track.track_id.to_string() != item.entity_id {
+                        return Err(ServerError::bad_request(
+                            "entity_id_mismatch",
+                            "track entity_id does not match payload.track_id",
+                        ));
+                    }
+                    let res = apply_track_tombstone(
+                        &mut tx,
+                        device.device_id,
+                        item.base_version,
+                        server_now,
+                        &track,
+                        &mut r2_keys_to_delete,
+                    )
+                    .await?;
+                    (res.outcome, res.follow_ups)
+                }
+                (MutationOp::Tombstone, _) => {
                     return Err(ServerError::bad_request(
-                        "entity_id_mismatch",
-                        "playlist entity_id does not match payload.playlist_id",
+                        "unsupported_op",
+                        "tombstone is only supported for playlist, track, and playlist_membership",
                     ));
                 }
-                apply_playlist_upsert(
-                    &mut tx,
-                    device.device_id,
-                    item.base_version,
-                    server_now,
-                    &mut playlist,
-                )
-                .await?
-                .into_json()?
-            }
-            CatalogEntityType::Track => {
-                let mut track: Track = serde_json::from_value(item.payload.clone())?;
-                if track.track_id.to_string() != item.entity_id {
-                    return Err(ServerError::bad_request(
-                        "entity_id_mismatch",
-                        "track entity_id does not match payload.track_id",
-                    ));
-                }
-                apply_track_upsert(
-                    &mut tx,
-                    device.device_id,
-                    item.base_version,
-                    server_now,
-                    &mut track,
-                )
-                .await?
-                .into_json()?
-            }
-            CatalogEntityType::PlaylistMembership => {
-                let mut membership: PlaylistMembership =
-                    serde_json::from_value(item.payload.clone())?;
-                if format!("{}:{}", membership.playlist_id, membership.track_id) != item.entity_id {
-                    return Err(ServerError::bad_request(
-                        "entity_id_mismatch",
-                        "playlist_membership entity_id must be '<playlist_id>:<track_id>'",
-                    ));
-                }
-                apply_membership_upsert(
-                    &mut tx,
-                    device.device_id,
-                    item.base_version,
-                    &mut membership,
-                )
-                .await?
-            }
-            CatalogEntityType::TrackTag => {
-                let mut tag: TrackTag = serde_json::from_value(item.payload.clone())?;
-                if format!("{}:{}", tag.track_id, tag.field_name) != item.entity_id {
-                    return Err(ServerError::bad_request(
-                        "entity_id_mismatch",
-                        "track_tag entity_id must be '<track_id>:<field_name>'",
-                    ));
-                }
-                if let Err(msg) =
-                    validate_track_tag_field(&tag.field_name, tag.field_value.as_deref())
-                {
-                    return Err(ServerError::bad_request("invalid_tag_field", msg));
-                }
-                apply_track_tag_upsert(
-                    &mut tx,
-                    device.device_id,
-                    item.base_version,
-                    server_now,
-                    &mut tag,
-                )
-                .await?
-                .into_json()?
-            }
-            CatalogEntityType::CoverArt => {
-                let art: CoverArtBlob = serde_json::from_value(item.payload.clone())?;
-                if art.art_hash != item.entity_id {
-                    return Err(ServerError::bad_request(
-                        "entity_id_mismatch",
-                        "cover_art entity_id does not match payload.art_hash",
-                    ));
-                }
-                if art.byte_size <= 0 {
-                    return Err(ServerError::bad_request(
-                        "invalid_cover_art",
-                        "cover_art byte_size must be positive",
-                    ));
-                }
-                let updated = apply_cover_art_upsert(&mut tx, device.device_id, &art).await?;
-                LwwOutcome::Applied {
-                    payload: serde_json::to_value(&updated)?,
-                    new_version: 1,
-                    conflict: None,
-                }
-            }
-            CatalogEntityType::SyncConflict => {
-                let conflict: SyncConflict = serde_json::from_value(item.payload.clone())?;
-                if conflict.conflict_id.to_string() != item.entity_id {
-                    return Err(ServerError::bad_request(
-                        "entity_id_mismatch",
-                        "sync_conflict entity_id does not match payload.conflict_id",
-                    ));
-                }
-                let persisted = insert_or_update_sync_conflict(&mut tx, &conflict).await?;
-                LwwOutcome::Applied {
-                    payload: serde_json::to_value(&persisted)?,
-                    new_version: 1,
-                    conflict: None,
-                }
-            }
-        };
+            };
 
         let (seq, new_version) = match outcome {
             LwwOutcome::Applied {
@@ -183,7 +262,7 @@ pub async fn post_mutations(
                 new_version,
                 conflict,
             } => {
-                let seq = append_changelog(
+                let mut max_seq = append_changelog(
                     &mut tx,
                     item.entity_type,
                     &item.entity_id,
@@ -192,10 +271,19 @@ pub async fn post_mutations(
                     device.device_id,
                 )
                 .await?;
-                if let Some(conflict) = conflict {
-                    persist_conflict_and_changelog(&mut tx, &conflict, device.device_id).await?;
+                if let Some(follow_up_seq) =
+                    append_tombstone_follow_ups(&mut tx, &follow_ups, device.device_id).await?
+                {
+                    max_seq = max_seq.max(follow_up_seq);
                 }
-                (seq, new_version)
+                if let Some(conflict) = conflict {
+                    let conflict_seq =
+                        persist_conflict_and_changelog(&mut tx, &conflict, device.device_id)
+                            .await?;
+                    max_seq = max_seq.max(conflict_seq);
+                }
+                latest_seq = latest_seq.max(max_seq);
+                (max_seq, new_version)
             }
             LwwOutcome::KeptExisting {
                 existing_version,
@@ -209,6 +297,7 @@ pub async fn post_mutations(
                         .await?
                         .unwrap_or(0)
                 };
+                latest_seq = latest_seq.max(seq);
                 (seq, existing_version)
             }
         };
@@ -221,7 +310,7 @@ pub async fn post_mutations(
         });
     }
 
-    let batch_seq = applied.last().map(|a| a.seq).unwrap_or(0);
+    let batch_seq = latest_seq;
     let response = CatalogMutationsResponse { batch_seq, applied };
     let response_json = serde_json::to_value(&response)?;
 
@@ -244,6 +333,12 @@ pub async fn post_mutations(
     .await?;
 
     tx.commit().await?;
+
+    if !r2_keys_to_delete.is_empty()
+        && let Some(r2) = &state.r2
+    {
+        delete_r2_objects(r2, &r2_keys_to_delete).await;
+    }
 
     Ok(Json(response))
 }
