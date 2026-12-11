@@ -9,6 +9,9 @@ use uuid::Uuid;
 pub trait FsOps: Send + Sync {
     fn rename_file(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()>;
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        fs::remove_file(path)
+    }
 
     fn is_sharing_violation(&self, err: &io::Error) -> bool {
         is_os_sharing_violation(err)
@@ -35,6 +38,10 @@ impl FsOps for RealFsOps {
 
     fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()> {
         fs::rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        fs::remove_file(path)
     }
 }
 

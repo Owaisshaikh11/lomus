@@ -18,10 +18,10 @@ use crate::sanitize::{disambiguate_canonical_filename, sanitize_canonical_filena
 use crate::store::{LocalStore, get_kv, set_kv};
 use chrono::{DateTime, Utc};
 use divergence::{TagDiffContext, enqueue_tag_diffs, reconcile_overlapping_track_divergence};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use state::{
-    TrackIdentityEntry, catalog_has_embedded_tags, get_local_tags_digest, is_cached_unchanged,
-    load_known_state, load_locked_paths,
+    KnownCatalogState, LockedPaths, TrackIdentityEntry, catalog_has_embedded_tags,
+    get_local_tags_digest, is_cached_unchanged, load_known_state, load_locked_paths,
 };
 use std::path::Path;
 use uuid::Uuid;
@@ -364,8 +364,168 @@ pub(crate) fn scan_library_internal(
             )?;
         }
 
+        enqueue_missing_file_tombstones(
+            conn,
+            &MissingScanContext {
+                library_root,
+                next_scan_id,
+                device_id,
+                now: Utc::now(),
+                locked: &locked,
+                known: &known,
+            },
+            &mut summary,
+        )?;
+
         Ok((summary, tracks_needing_catalog_tags, diverged_tracks))
     })
+}
+
+struct MissingScanContext<'a> {
+    library_root: &'a Path,
+    next_scan_id: i64,
+    device_id: Uuid,
+    now: DateTime<Utc>,
+    locked: &'a LockedPaths,
+    known: &'a KnownCatalogState,
+}
+
+fn enqueue_missing_file_tombstones(
+    conn: &Connection,
+    ctx: &MissingScanContext<'_>,
+    summary: &mut ScanSummary,
+) -> Result<(), CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT relative_path, playlist_name, codec, stream_hash, track_id
+         FROM local_files
+         WHERE last_seen_scan_id < ?1
+         ORDER BY relative_path ASC",
+    )?;
+    let rows = stmt.query_map(params![ctx.next_scan_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<String>>(4)?,
+        ))
+    })?;
+
+    let mut missing = Vec::new();
+    for row in rows {
+        missing.push(row?);
+    }
+    drop(stmt);
+
+    for (relative_path, playlist_name, codec, stream_hash, track_id_raw) in missing {
+        if ctx.locked.files.contains(&relative_path) || ctx.locked.dirs.contains(&playlist_name) {
+            continue;
+        }
+        if ctx.library_root.join(&relative_path).exists() {
+            continue;
+        }
+
+        conn.execute(
+            "DELETE FROM local_files WHERE relative_path = ?1",
+            params![relative_path],
+        )?;
+
+        let Some(&(playlist_id, _)) = ctx
+            .known
+            .playlist_ids
+            .get(&playlist_name.to_ascii_lowercase())
+        else {
+            continue;
+        };
+        let track_id = if let Some(raw) = track_id_raw {
+            Uuid::parse_str(&raw).ok()
+        } else {
+            ctx.known
+                .track_ids
+                .get(&(codec, stream_hash))
+                .map(|entry| entry.track_id)
+        };
+        let Some(track_id) = track_id else {
+            continue;
+        };
+
+        let entity_id = format!("{playlist_id}:{track_id}");
+        let live_membership = conn
+            .query_row(
+                "SELECT added_at, added_by, version
+                 FROM playlist_memberships
+                 WHERE playlist_id = ?1 AND track_id = ?2 AND deleted_at IS NULL",
+                params![playlist_id.to_string(), track_id.to_string()],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+
+        if let Some((added_at_raw, added_by_raw, version)) = live_membership {
+            let already_queued: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM sync_outbox
+                 WHERE entity_type = 'playlist_membership'
+                   AND entity_id = ?1
+                   AND op = 'tombstone'",
+                params![entity_id],
+                |row| row.get(0),
+            )?;
+            if already_queued == 0 {
+                let added_at = DateTime::parse_from_rfc3339(&added_at_raw)
+                    .map(|dt| dt.with_timezone(&Utc))
+                    .unwrap_or(ctx.now);
+                let added_by = Uuid::parse_str(&added_by_raw).unwrap_or(ctx.device_id);
+                let now_str = ctx.now.to_rfc3339();
+                conn.execute(
+                    "UPDATE playlist_memberships
+                     SET deleted_at = ?3,
+                         deleted_by = ?4
+                     WHERE playlist_id = ?1 AND track_id = ?2",
+                    params![
+                        playlist_id.to_string(),
+                        track_id.to_string(),
+                        now_str,
+                        ctx.device_id.to_string(),
+                    ],
+                )?;
+                let payload = PlaylistMembership {
+                    playlist_id,
+                    track_id,
+                    added_at,
+                    added_by,
+                    version,
+                    deleted_at: Some(ctx.now),
+                    deleted_by: Some(ctx.device_id),
+                };
+                enqueue_outbox(
+                    conn,
+                    CatalogEntityType::PlaylistMembership,
+                    &entity_id,
+                    MutationOp::Tombstone,
+                    version,
+                    serde_json::to_value(&payload)?,
+                    ctx.now,
+                )?;
+                summary.enqueued_mutations += 1;
+            }
+        } else {
+            conn.execute(
+                "DELETE FROM sync_outbox
+                 WHERE entity_type = 'playlist_membership'
+                   AND entity_id = ?1
+                   AND op = 'upsert'
+                   AND base_version = 0",
+                params![entity_id],
+            )?;
+        }
+    }
+
+    Ok(())
 }
 
 pub(crate) fn enqueue_outbox(

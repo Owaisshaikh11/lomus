@@ -332,8 +332,11 @@ async fn tombstone_track_if_live(
         "UPDATE blob_deliveries
          SET state = 'not_needed',
              updated_at = now()
-         WHERE blob_kind = 'track' AND blob_id = $1 AND state = 'pending'",
+         WHERE blob_kind = 'track'
+           AND blob_id = $1
+           AND (state = 'pending' OR device_id = $2)",
         track_id_str,
+        device_id,
     )
     .execute(&mut **tx)
     .await?;

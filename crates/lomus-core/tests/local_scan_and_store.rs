@@ -1,4 +1,7 @@
-use lomus_core::{CatalogEntityType, CoreError, LocalStore, MutationOp, SyncMode, scan_library};
+use lomus_core::{
+    CatalogDeltaEntry, CatalogEntityType, CoreError, LocalStore, LocalTrashEntry, MutationOp,
+    RealFsOps, SyncMode, scan_library,
+};
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
@@ -40,7 +43,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     let db_path = tmp.path().join("lomus.db");
 
     let store = LocalStore::open(&db_path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 5);
+    assert_eq!(store.schema_version().unwrap(), 6);
     assert_eq!(store.journal_mode().unwrap().to_lowercase(), "wal");
     assert!(store.foreign_keys_enabled().unwrap());
     assert_eq!(store.get_last_pulled_seq().unwrap(), 0);
@@ -52,7 +55,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     // Reopening is idempotent and preserves schema version and persisted sync_mode.
     drop(store);
     let reopened = LocalStore::open(&db_path).unwrap();
-    assert_eq!(reopened.schema_version().unwrap(), 5);
+    assert_eq!(reopened.schema_version().unwrap(), 6);
     assert_eq!(reopened.get_sync_mode().unwrap(), SyncMode::LocalOnly);
 
     reopened.set_sync_mode(SyncMode::CloudOnly).unwrap();
@@ -595,4 +598,126 @@ fn scan_library_detects_initial_divergence_picks_non_empty_then_newest_mtime_and
         newer_after.tags.album.as_deref(),
         Some("Older NonEmpty Album")
     );
+}
+
+#[test]
+fn scan_library_detects_missing_local_file_and_enqueues_membership_tombstone_while_ignoring_trash()
+{
+    let tmp = TempDir::new().unwrap();
+    let lib = tmp.path().join("library");
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let device_id = Uuid::new_v4();
+    store
+        .set_device_registration(device_id, "http://127.0.0.1:0", &lib)
+        .unwrap();
+
+    let track_path = lib.join("Roadtrip").join("track.flac");
+    write_minimal_flac(&track_path, [7u8; 16], 44_100, 2, 16, 44_100);
+    // Files inside .lomus/trash/ must be ignored by Local Scan.
+    write_minimal_flac(
+        &lib.join(".lomus").join("trash").join("ignored.flac"),
+        [8u8; 16],
+        44_100,
+        2,
+        16,
+        44_100,
+    );
+
+    let first = scan_library(&store, &lib).unwrap();
+    assert_eq!(first.scanned_files, 1);
+
+    let outbox = store.pending_outbox().unwrap();
+    assert_eq!(outbox.len(), 3);
+    // Simulate completed sync: apply server-confirmed versions (1) and clear outbox.
+    let now = chrono::Utc::now();
+    let deltas: Vec<CatalogDeltaEntry> = outbox
+        .iter()
+        .enumerate()
+        .map(|(idx, item)| {
+            let mut payload = item.payload.clone();
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("version".to_string(), serde_json::json!(1));
+            }
+            CatalogDeltaEntry {
+                seq: (idx + 1) as i64,
+                entity_type: item.entity_type,
+                entity_id: item.entity_id.clone(),
+                op: MutationOp::Upsert,
+                payload,
+                origin_device_id: device_id,
+                created_at: now,
+            }
+        })
+        .collect();
+    store.apply_deltas_and_advance_seq(&deltas, 3).unwrap();
+    let outbox_ids: Vec<i64> = outbox.iter().map(|i| i.outbox_id).collect();
+    store.remove_outbox_items(&outbox_ids).unwrap();
+
+    // Remove the file locally and re-scan.
+    fs::remove_file(&track_path).unwrap();
+    let second = scan_library(&store, &lib).unwrap();
+    assert_eq!(second.scanned_files, 0);
+    assert_eq!(second.enqueued_mutations, 1);
+
+    let after_outbox = store.pending_outbox().unwrap();
+    assert_eq!(after_outbox.len(), 1);
+    assert_eq!(
+        after_outbox[0].entity_type,
+        CatalogEntityType::PlaylistMembership
+    );
+    assert_eq!(after_outbox[0].op, MutationOp::Tombstone);
+    assert_eq!(after_outbox[0].base_version, 1);
+    assert!(store.list_local_files().unwrap().is_empty());
+
+    // Re-scanning does not enqueue duplicate tombstones.
+    let third = scan_library(&store, &lib).unwrap();
+    assert_eq!(third.enqueued_mutations, 0);
+    assert_eq!(store.pending_outbox().unwrap().len(), 1);
+}
+
+#[test]
+fn local_trash_retains_for_30_days_and_purges_expired_entries() {
+    let tmp = TempDir::new().unwrap();
+    let lib = tmp.path().join("library");
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let device_id = Uuid::new_v4();
+    store
+        .set_device_registration(device_id, "http://127.0.0.1:0", &lib)
+        .unwrap();
+
+    let track_id = Uuid::new_v4();
+    let trash_rel = format!(".lomus/trash/{track_id}_track.flac");
+    let trash_abs = lib.join(&trash_rel);
+    write_minimal_flac(&trash_abs, [9u8; 16], 44_100, 2, 16, 44_100);
+
+    let t0 = chrono::Utc::now();
+    store
+        .record_local_trash(&LocalTrashEntry {
+            trash_id: 0,
+            track_id,
+            codec: "flac".to_string(),
+            stream_hash: "hash-9".to_string(),
+            original_relative_path: "Roadtrip/track.flac".to_string(),
+            trash_relative_path: trash_rel.clone(),
+            byte_size: 42,
+            trashed_at: t0,
+        })
+        .unwrap();
+    assert_eq!(store.list_local_trash().unwrap().len(), 1);
+
+    // Within 30 days: must not purge.
+    let purged_early = store
+        .purge_local_trash(&lib, &RealFsOps, t0 + chrono::Duration::days(15))
+        .unwrap();
+    assert_eq!(purged_early, 0);
+    assert!(trash_abs.exists());
+    assert_eq!(store.list_local_trash().unwrap().len(), 1);
+
+    // Past 30 days: file and local_trash record must both be purged.
+    let purged_expired = store
+        .purge_local_trash(&lib, &RealFsOps, t0 + chrono::Duration::days(31))
+        .unwrap();
+    assert_eq!(purged_expired, 1);
+    assert!(!trash_abs.exists());
+    assert!(store.list_local_trash().unwrap().is_empty());
 }

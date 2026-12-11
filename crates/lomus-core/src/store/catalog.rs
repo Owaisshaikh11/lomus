@@ -356,6 +356,16 @@ impl LocalStore {
             Ok(())
         })
     }
+
+    pub fn remove_local_file_entry(&self, relative_path: &str) -> Result<(), CoreError> {
+        self.with_tx(|conn| {
+            conn.execute(
+                "DELETE FROM local_files WHERE relative_path = ?1",
+                params![relative_path],
+            )?;
+            Ok(())
+        })
+    }
 }
 
 fn free_ci_slot_for_incoming(

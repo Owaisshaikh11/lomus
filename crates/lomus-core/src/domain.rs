@@ -105,6 +105,22 @@ pub const DEFAULT_MAX_CLOCK_SKEW_SECS: i64 = 300;
 /// Retention period (days) for resolved `sync_conflicts` entries before pruning.
 pub const CONFLICT_PRUNE_DAYS: i64 = 30;
 
+/// Retention period (days) for quarantined files in `<Library Root>/.lomus/trash/`.
+pub const TRASH_RETENTION_DAYS: i64 = 30;
+
+/// Locally quarantined audio file moved into `<Library Root>/.lomus/trash/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalTrashEntry {
+    pub trash_id: i64,
+    pub track_id: Uuid,
+    pub codec: String,
+    pub stream_hash: String,
+    pub original_relative_path: String,
+    pub trash_relative_path: String,
+    pub byte_size: i64,
+    pub trashed_at: DateTime<Utc>,
+}
+
 /// Entity kind carried by `sync_outbox` and `catalog_changelog`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -366,6 +382,8 @@ pub enum PendingFsOpKind {
     WriteTags,
     RenameFile,
     RenameDir,
+    DeleteFile,
+    MoveToTrash,
 }
 
 impl PendingFsOpKind {
@@ -374,6 +392,8 @@ impl PendingFsOpKind {
             Self::WriteTags => "write_tags",
             Self::RenameFile => "rename_file",
             Self::RenameDir => "rename_dir",
+            Self::DeleteFile => "delete_file",
+            Self::MoveToTrash => "move_to_trash",
         }
     }
 
@@ -382,6 +402,8 @@ impl PendingFsOpKind {
             "write_tags" => Some(Self::WriteTags),
             "rename_file" => Some(Self::RenameFile),
             "rename_dir" => Some(Self::RenameDir),
+            "delete_file" => Some(Self::DeleteFile),
+            "move_to_trash" => Some(Self::MoveToTrash),
             _ => None,
         }
     }
@@ -403,6 +425,18 @@ pub enum PendingFsOpPayload {
         from_name: String,
         to_name: String,
     },
+    DeleteFile {
+        relative_path: String,
+        track_id: Option<Uuid>,
+    },
+    MoveToTrash {
+        from_relative_path: String,
+        trash_relative_path: String,
+        track_id: Uuid,
+        codec: String,
+        stream_hash: String,
+        byte_size: i64,
+    },
 }
 
 impl PendingFsOpPayload {
@@ -411,6 +445,8 @@ impl PendingFsOpPayload {
             Self::WriteTags { .. } => PendingFsOpKind::WriteTags,
             Self::RenameFile { .. } => PendingFsOpKind::RenameFile,
             Self::RenameDir { .. } => PendingFsOpKind::RenameDir,
+            Self::DeleteFile { .. } => PendingFsOpKind::DeleteFile,
+            Self::MoveToTrash { .. } => PendingFsOpKind::MoveToTrash,
         }
     }
 }

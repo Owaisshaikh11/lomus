@@ -310,6 +310,7 @@ pub async fn sync_device_with_options(
 
     let _ = store.prune_resolved_conflicts(Utc::now())?;
     let _ = store.gc_local_cover_art(&library_root)?;
+    let _ = store.purge_local_trash(&library_root, opts.fs_ops, Utc::now())?;
 
     let last_pulled_seq = store.get_last_pulled_seq()?;
     Ok(SyncSummary {

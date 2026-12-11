@@ -95,10 +95,14 @@ pub(super) fn load_locked_paths(conn: &Connection) -> Result<LockedPaths, CoreEr
             && let Ok(payload) = serde_json::from_str::<PendingFsOpPayload>(&raw_payload)
         {
             match payload {
-                PendingFsOpPayload::WriteTags { relative_path, .. } => {
+                PendingFsOpPayload::WriteTags { relative_path, .. }
+                | PendingFsOpPayload::DeleteFile { relative_path, .. } => {
                     files.insert(relative_path);
                 }
                 PendingFsOpPayload::RenameFile {
+                    from_relative_path, ..
+                }
+                | PendingFsOpPayload::MoveToTrash {
                     from_relative_path, ..
                 } => {
                     files.insert(from_relative_path);
