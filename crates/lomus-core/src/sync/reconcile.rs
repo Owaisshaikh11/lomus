@@ -5,12 +5,14 @@ use crate::domain::{
 };
 use crate::error::CoreError;
 use crate::scanner::{
-    DivergenceCandidate, build_initial_divergence_conflict, enqueue_outbox,
-    normalize_divergence_value, resolve_initial_divergence_winner,
+    DivergenceCandidate, build_initial_divergence_conflict, normalize_divergence_value,
+    resolve_initial_divergence_winner,
 };
-use crate::store::{LocalStore, read_pending_outbox, upsert_local_sync_conflict};
+use crate::store::{
+    LocalStore, enqueue_outbox, list_tracks_conn, read_pending_outbox, upsert_local_sync_conflict,
+};
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -18,11 +20,7 @@ pub(super) fn find_track_in_catalog_or_outbox(
     store: &LocalStore,
     track_id: Uuid,
 ) -> Result<Option<Track>, CoreError> {
-    if let Some(t) = store
-        .list_tracks()?
-        .into_iter()
-        .find(|t| t.track_id == track_id)
-    {
+    if let Some(t) = store.get_track(track_id)? {
         return Ok(Some(t));
     }
     for item in store.pending_outbox()? {
@@ -35,52 +33,6 @@ pub(super) fn find_track_in_catalog_or_outbox(
         }
     }
     Ok(None)
-}
-
-pub(super) fn load_track_from_conn(
-    conn: &Connection,
-    track_id: Uuid,
-) -> Result<Option<Track>, CoreError> {
-    conn.query_row(
-        "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
-                channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
-                blob_state, date_added, version, deleted_at, deleted_by
-         FROM tracks WHERE track_id = ?1",
-        params![track_id.to_string()],
-        |row| {
-            let parse_dt = |raw: String| -> DateTime<Utc> {
-                DateTime::parse_from_rfc3339(&raw)
-                    .map(|dt| dt.with_timezone(&Utc))
-                    .unwrap_or_else(|_| Utc::now())
-            };
-            let tid_raw: String = row.get(0)?;
-            let edited_at_raw: String = row.get(9)?;
-            let edited_by_raw: String = row.get(10)?;
-            let date_added_raw: String = row.get(12)?;
-            let deleted_at_raw: Option<String> = row.get(14)?;
-            let deleted_by_raw: Option<String> = row.get(15)?;
-            Ok(Track {
-                track_id: Uuid::parse_str(&tid_raw).unwrap_or(track_id),
-                codec: row.get(1)?,
-                stream_hash: row.get(2)?,
-                byte_size: row.get(3)?,
-                duration_ms: row.get(4)?,
-                sample_rate_hz: row.get(5)?,
-                channels: row.get(6)?,
-                bit_depth: row.get(7)?,
-                canonical_filename: row.get(8)?,
-                filename_edited_at: parse_dt(edited_at_raw),
-                filename_edited_by: Uuid::parse_str(&edited_by_raw).unwrap_or_else(|_| Uuid::nil()),
-                blob_state: row.get(11)?,
-                date_added: parse_dt(date_added_raw),
-                version: row.get(13)?,
-                deleted_at: deleted_at_raw.map(parse_dt),
-                deleted_by: deleted_by_raw.and_then(|s| Uuid::parse_str(&s).ok()),
-            })
-        },
-    )
-    .optional()
-    .map_err(CoreError::from)
 }
 
 pub(super) fn reconcile_outbox_with_catalog(
@@ -97,17 +49,9 @@ pub(super) fn reconcile_outbox_with_catalog(
 
         // Load Catalog tracks indexed by (codec, stream_hash).
         let mut catalog_tracks_by_stream: HashMap<(String, String), Track> = HashMap::new();
-        {
-            let mut stmt = conn.prepare("SELECT track_id FROM tracks")?;
-            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-            for row in rows {
-                if let Ok(tid) = Uuid::parse_str(&row?)
-                    && let Some(track) = load_track_from_conn(conn, tid)?
-                {
-                    catalog_tracks_by_stream
-                        .insert((track.codec.clone(), track.stream_hash.clone()), track);
-                }
-            }
+        for track in list_tracks_conn(conn)? {
+            catalog_tracks_by_stream
+                .insert((track.codec.clone(), track.stream_hash.clone()), track);
         }
 
         let mut track_remap: HashMap<Uuid, Track> = HashMap::new();

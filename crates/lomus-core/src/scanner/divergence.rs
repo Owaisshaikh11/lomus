@@ -1,4 +1,3 @@
-use super::enqueue_outbox;
 use super::state::{KnownCatalogState, TrackTagState};
 use crate::audio::{EMBEDDED_TAG_FIELDS, EmbeddedTags};
 use crate::domain::{
@@ -6,6 +5,7 @@ use crate::domain::{
     SyncConflict, TrackTag, truncate_utc_micros,
 };
 use crate::error::CoreError;
+use crate::store::enqueue_outbox;
 use crate::store::{cache_cover_art_tx, upsert_local_sync_conflict, upsert_local_track_tag};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};

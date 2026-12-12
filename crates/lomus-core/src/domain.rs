@@ -438,6 +438,12 @@ pub enum PendingFsOpPayload {
     },
 }
 
+pub(crate) enum LockedTarget<'a> {
+    File(&'a str),
+    FileMove { from: &'a str, to: &'a str },
+    DirMove { from: &'a str, to: &'a str },
+}
+
 impl PendingFsOpPayload {
     pub fn kind(&self) -> PendingFsOpKind {
         match self {
@@ -446,6 +452,29 @@ impl PendingFsOpPayload {
             Self::RenameDir { .. } => PendingFsOpKind::RenameDir,
             Self::DeleteFile { .. } => PendingFsOpKind::DeleteFile,
             Self::MoveToTrash { .. } => PendingFsOpKind::MoveToTrash,
+        }
+    }
+
+    pub(crate) fn locked_target(&self) -> LockedTarget<'_> {
+        match self {
+            Self::WriteTags { relative_path, .. } | Self::DeleteFile { relative_path } => {
+                LockedTarget::File(relative_path)
+            }
+            Self::RenameFile {
+                from_relative_path,
+                to_relative_path,
+                ..
+            } => LockedTarget::FileMove {
+                from: from_relative_path,
+                to: to_relative_path,
+            },
+            Self::MoveToTrash {
+                from_relative_path, ..
+            } => LockedTarget::File(from_relative_path),
+            Self::RenameDir { from_name, to_name } => LockedTarget::DirMove {
+                from: from_name,
+                to: to_name,
+            },
         }
     }
 }

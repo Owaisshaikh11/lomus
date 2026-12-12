@@ -1,3 +1,5 @@
+//! `<Library Root>/.lomus/trash/` SQLite quarantine index with 30-day retention purge.
+
 use super::{LocalStore, parse_dt};
 use crate::domain::{LocalTrashEntry, TRASH_RETENTION_DAYS};
 use crate::error::CoreError;

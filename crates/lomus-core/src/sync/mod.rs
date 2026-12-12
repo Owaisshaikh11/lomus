@@ -1,3 +1,5 @@
+//! Five-phase Library sync orchestrator: pending op recovery, pull, scan, reconcile, push, and blob transfer.
+
 mod conflicts;
 mod fs_align;
 mod pull;
@@ -10,7 +12,7 @@ pub use push::{update_canonical_filename, update_track_tags};
 
 use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
-use crate::domain::{ScanSummary, SyncMode};
+use crate::domain::{PendingFsOpPayload, ScanSummary, SyncMode};
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
 use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery, generate_tls_identity};
@@ -116,6 +118,38 @@ pub(crate) struct SyncDiskContext<'a> {
     pub fs_ops: &'a dyn FsOps,
     pub deferred_count: usize,
     pub warnings: Vec<String>,
+}
+
+impl SyncDiskContext<'_> {
+    pub(crate) fn defer_op(
+        &mut self,
+        payload: &PendingFsOpPayload,
+        attempts: i64,
+        error: &str,
+        warning: String,
+    ) -> Result<(), CoreError> {
+        self.store.enqueue_pending_fs_op(payload, attempts, error)?;
+        self.note_deferred(warning);
+        Ok(())
+    }
+
+    pub(crate) fn record_retry_deferred(
+        &mut self,
+        op_id: i64,
+        attempts: i64,
+        error: &str,
+        warning: String,
+    ) -> Result<(), CoreError> {
+        self.store
+            .record_pending_fs_op_error(op_id, attempts, error)?;
+        self.note_deferred(warning);
+        Ok(())
+    }
+
+    pub(crate) fn note_deferred(&mut self, warning: String) {
+        self.deferred_count += 1;
+        self.warnings.push(warning);
+    }
 }
 
 /// Registers a **Device** with `lomus-server` and persists credentials + registration locally.

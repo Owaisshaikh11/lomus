@@ -1,8 +1,16 @@
 use super::{LocalStore, parse_dt};
-use crate::domain::{PendingFsOp, PendingFsOpKind, PendingFsOpPayload};
+use crate::domain::{LockedTarget, PendingFsOp, PendingFsOpKind, PendingFsOpPayload};
 use crate::error::CoreError;
 use chrono::Utc;
 use rusqlite::{Connection, params};
+use std::collections::HashSet;
+
+pub(crate) struct LockedPaths {
+    pub(crate) files: HashSet<String>,
+    pub(crate) target_files: HashSet<String>,
+    pub(crate) dirs: HashSet<String>,
+    pub(crate) target_dirs: HashSet<String>,
+}
 
 impl LocalStore {
     pub fn list_pending_fs_ops(&self) -> Result<Vec<PendingFsOp>, CoreError> {
@@ -80,6 +88,48 @@ impl LocalStore {
             Ok(())
         })
     }
+
+    pub(crate) fn load_locked_paths(&self) -> Result<LockedPaths, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        load_locked_paths_tx(&conn)
+    }
+}
+
+pub(crate) fn load_locked_paths_tx(conn: &Connection) -> Result<LockedPaths, CoreError> {
+    let mut files = HashSet::new();
+    let mut target_files = HashSet::new();
+    let mut dirs = HashSet::new();
+    let mut target_dirs = HashSet::new();
+    let mut stmt = conn.prepare("SELECT op_kind, payload_json FROM pending_fs_ops")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (kind_raw, raw_payload) = row?;
+        if PendingFsOpKind::parse(&kind_raw).is_some()
+            && let Ok(payload) = serde_json::from_str::<PendingFsOpPayload>(&raw_payload)
+        {
+            match payload.locked_target() {
+                LockedTarget::File(path) => {
+                    files.insert(path.to_string());
+                }
+                LockedTarget::FileMove { from, to } => {
+                    files.insert(from.to_string());
+                    target_files.insert(to.to_string());
+                }
+                LockedTarget::DirMove { from, to } => {
+                    dirs.insert(from.to_string());
+                    target_dirs.insert(to.to_string());
+                }
+            }
+        }
+    }
+    Ok(LockedPaths {
+        files,
+        target_files,
+        dirs,
+        target_dirs,
+    })
 }
 
 pub(crate) fn enqueue_pending_fs_op_tx(
