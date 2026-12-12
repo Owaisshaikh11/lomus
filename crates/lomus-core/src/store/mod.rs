@@ -2,15 +2,19 @@ mod blobs;
 mod catalog;
 mod conflicts;
 mod fs_ops;
+mod hygiene;
 mod migrations;
 mod trash;
 
 pub(crate) use blobs::cache_cover_art_tx;
 pub(crate) use catalog::{
-    extract_outbox_entity_sets, read_pending_outbox, upsert_local_cover_art, upsert_local_track_tag,
+    extract_outbox_entity_sets, list_all_track_tags_conn, list_playlist_memberships_conn,
+    list_playlists_conn, list_tracks_conn, read_pending_outbox, upsert_local_cover_art,
+    upsert_local_track_tag,
 };
 pub(crate) use conflicts::upsert_local_sync_conflict;
 pub(crate) use fs_ops::enqueue_pending_fs_op_tx;
+pub(crate) use hygiene::{delete_local_duplicate_ignore, upsert_local_duplicate_ignore};
 pub(crate) use trash::remove_local_trash_tx;
 
 use crate::domain::SyncMode;

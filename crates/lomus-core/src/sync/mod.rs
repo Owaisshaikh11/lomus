@@ -1,11 +1,13 @@
 mod conflicts;
 mod fs_align;
+mod hygiene;
 mod pull;
 mod push;
 mod reconcile;
 
 pub use conflicts::resolve_conflict;
 pub(crate) use fs_align::materialize_track_tags_on_disk;
+pub use hygiene::{ignore_duplicate_pair, remove_duplicate_ignore};
 pub use push::{update_canonical_filename, update_track_tags};
 
 use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};

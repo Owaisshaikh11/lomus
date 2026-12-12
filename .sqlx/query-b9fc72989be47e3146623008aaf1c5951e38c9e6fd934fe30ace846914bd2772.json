@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM duplicate_ignores\n         WHERE track_a_id = $1 AND track_b_id = $2\n         RETURNING track_a_id, track_b_id, created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_a_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "track_a_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "track_b_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "track_b_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b9fc72989be47e3146623008aaf1c5951e38c9e6fd934fe30ace846914bd2772"
+}

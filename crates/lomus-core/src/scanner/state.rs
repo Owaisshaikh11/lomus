@@ -317,7 +317,7 @@ pub(super) fn load_known_state(conn: &Connection) -> Result<KnownCatalogState, C
                     cover_arts.insert(art.art_hash);
                 }
             }
-            CatalogEntityType::SyncConflict => {}
+            CatalogEntityType::SyncConflict | CatalogEntityType::DuplicateIgnore => {}
         }
     }
 

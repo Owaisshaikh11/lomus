@@ -35,6 +35,9 @@ pub enum CoreError {
     #[error("invalid tag field or value: {0}")]
     InvalidTagField(String),
 
+    #[error("invalid argument: {0}")]
+    InvalidArgument(String),
+
     #[error("track {0} not found in local catalog")]
     TrackNotFound(uuid::Uuid),
 

@@ -1,7 +1,10 @@
-use super::{LocalStore, get_kv, parse_dt, set_kv, upsert_local_sync_conflict};
+use super::{
+    LocalStore, delete_local_duplicate_ignore, get_kv, parse_dt, set_kv,
+    upsert_local_duplicate_ignore, upsert_local_sync_conflict,
+};
 use crate::domain::{
-    CatalogEntityType, CoverArtBlob, LocalFileRecord, MutationOp, Playlist, PlaylistMembership,
-    SyncConflict, SyncOutboxItem, Track, TrackTag,
+    CatalogEntityType, CoverArtBlob, DuplicateIgnore, LocalFileRecord, MutationOp, Playlist,
+    PlaylistMembership, SyncConflict, SyncOutboxItem, Track, TrackTag,
 };
 use crate::error::CoreError;
 use crate::protocol::{CatalogDeltaEntry, CatalogSnapshotResponse};
@@ -97,12 +100,7 @@ impl LocalStore {
 
     pub fn list_all_track_tags(&self) -> Result<Vec<TrackTag>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT track_id, field_name, field_value, edited_at, edited_by, version
-             FROM track_tags
-             ORDER BY track_id ASC, field_name ASC",
-        )?;
-        map_track_tag_rows(stmt.query([])?)
+        list_all_track_tags_conn(&conn)
     }
 
     /// Applies pulled **Catalog** deltas and advances `last_pulled_seq` in one transaction.
@@ -141,6 +139,22 @@ impl LocalStore {
                     CatalogEntityType::SyncConflict => {
                         let conflict: SyncConflict = serde_json::from_value(delta.payload.clone())?;
                         upsert_local_sync_conflict(conn, &conflict)?;
+                    }
+                    CatalogEntityType::DuplicateIgnore => {
+                        let ignore: DuplicateIgnore =
+                            serde_json::from_value(delta.payload.clone())?;
+                        match delta.op {
+                            MutationOp::Tombstone => {
+                                let _ = delete_local_duplicate_ignore(
+                                    conn,
+                                    ignore.track_a_id,
+                                    ignore.track_b_id,
+                                )?;
+                            }
+                            MutationOp::Upsert | MutationOp::Resurrect => {
+                                upsert_local_duplicate_ignore(conn, &ignore)?;
+                            }
+                        }
                     }
                 }
             }
@@ -361,6 +375,24 @@ impl LocalStore {
             }
             for conflict in &snapshot.sync_conflicts {
                 upsert_local_sync_conflict(conn, conflict)?;
+            }
+
+            let snap_ignores: HashSet<(Uuid, Uuid)> = snapshot
+                .duplicate_ignores
+                .iter()
+                .filter_map(|ig| DuplicateIgnore::canonical_pair(ig.track_a_id, ig.track_b_id).ok())
+                .collect();
+            for existing in super::hygiene::list_duplicate_ignores_conn(conn)? {
+                if !snap_ignores.contains(&(existing.track_a_id, existing.track_b_id)) {
+                    let _ = delete_local_duplicate_ignore(
+                        conn,
+                        existing.track_a_id,
+                        existing.track_b_id,
+                    )?;
+                }
+            }
+            for ignore in &snapshot.duplicate_ignores {
+                upsert_local_duplicate_ignore(conn, ignore)?;
             }
 
             let target_seq = snapshot.current_seq.max(previous_seq);
@@ -720,7 +752,16 @@ pub(crate) fn read_pending_outbox(conn: &Connection) -> Result<Vec<SyncOutboxIte
     Ok(items)
 }
 
-fn list_tracks_conn(conn: &Connection) -> Result<Vec<Track>, CoreError> {
+pub(crate) fn list_all_track_tags_conn(conn: &Connection) -> Result<Vec<TrackTag>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT track_id, field_name, field_value, edited_at, edited_by, version
+         FROM track_tags
+         ORDER BY track_id ASC, field_name ASC",
+    )?;
+    map_track_tag_rows(stmt.query([])?)
+}
+
+pub(crate) fn list_tracks_conn(conn: &Connection) -> Result<Vec<Track>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
                 channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
@@ -791,7 +832,7 @@ fn list_tracks_conn(conn: &Connection) -> Result<Vec<Track>, CoreError> {
     Ok(tracks)
 }
 
-fn list_playlists_conn(conn: &Connection) -> Result<Vec<Playlist>, CoreError> {
+pub(crate) fn list_playlists_conn(conn: &Connection) -> Result<Vec<Playlist>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
          FROM playlists
@@ -826,7 +867,9 @@ fn list_playlists_conn(conn: &Connection) -> Result<Vec<Playlist>, CoreError> {
     Ok(playlists)
 }
 
-fn list_playlist_memberships_conn(conn: &Connection) -> Result<Vec<PlaylistMembership>, CoreError> {
+pub(crate) fn list_playlist_memberships_conn(
+    conn: &Connection,
+) -> Result<Vec<PlaylistMembership>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
          FROM playlist_memberships
@@ -897,7 +940,9 @@ pub(crate) fn extract_outbox_entity_sets(outbox: &[SyncOutboxItem]) -> OutboxEnt
                     tags.insert((tag.track_id, tag.field_name));
                 }
             }
-            CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}
+            CatalogEntityType::CoverArt
+            | CatalogEntityType::SyncConflict
+            | CatalogEntityType::DuplicateIgnore => {}
         }
     }
 

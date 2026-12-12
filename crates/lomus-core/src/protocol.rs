@@ -1,6 +1,6 @@
 use crate::domain::{
-    BlobDeliveryState, BlobKind, CatalogEntityType, ConflictResolution, CoverArtBlob, MutationOp,
-    Playlist, PlaylistMembership, SyncConflict, Track, TrackTag,
+    BlobDeliveryState, BlobKind, CatalogEntityType, ConflictResolution, CoverArtBlob,
+    DuplicateIgnore, MutationOp, Playlist, PlaylistMembership, SyncConflict, Track, TrackTag,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -250,6 +250,29 @@ pub struct PruneConflictsResponse {
     pub pruned_count: u64,
 }
 
+/// Request payload for `POST /hygiene/duplicate-ignores` and `DELETE /hygiene/duplicate-ignores`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateIgnoreRequest {
+    pub track_a_id: Uuid,
+    pub track_b_id: Uuid,
+}
+
+/// Response body for `POST /hygiene/duplicate-ignores`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateIgnoreResponse {
+    pub ignore: DuplicateIgnore,
+    pub seq: i64,
+}
+
+/// Response body for `DELETE /hygiene/duplicate-ignores`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteDuplicateIgnoreResponse {
+    pub track_a_id: Uuid,
+    pub track_b_id: Uuid,
+    pub removed: bool,
+    pub seq: Option<i64>,
+}
+
 /// Response body for `POST /blobs/gc-cover-art` (and local/server Cover Art GC reports).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverArtGcResponse {
@@ -267,6 +290,8 @@ pub struct CatalogSnapshotResponse {
     pub track_tags: Vec<TrackTag>,
     pub cover_art_blobs: Vec<CoverArtBlob>,
     pub sync_conflicts: Vec<SyncConflict>,
+    #[serde(default)]
+    pub duplicate_ignores: Vec<DuplicateIgnore>,
 }
 
 /// Response body for `POST /catalog/prune`.

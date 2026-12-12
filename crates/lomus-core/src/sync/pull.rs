@@ -172,7 +172,9 @@ pub(super) fn materialize_pulled_deltas_filtering(
                     touched_tracks.insert(m.track_id);
                 }
             }
-            CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}
+            CatalogEntityType::CoverArt
+            | CatalogEntityType::SyncConflict
+            | CatalogEntityType::DuplicateIgnore => {}
         }
     }
 

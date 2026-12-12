@@ -345,6 +345,7 @@ pub(super) fn reconcile_outbox_with_catalog(
                         upsert_local_sync_conflict(conn, &sc)?;
                     }
                 }
+                CatalogEntityType::DuplicateIgnore => {}
                 CatalogEntityType::Playlist
                 | CatalogEntityType::Track
                 | CatalogEntityType::CoverArt => {}

@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT track_a_id, track_b_id, created_at\n             FROM duplicate_ignores\n             WHERE track_a_id = $1 AND track_b_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_a_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "track_a_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "track_b_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "track_b_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "053c3d81535e473a169cbde4d960069710cb01fb3b5d459d6c555f798e149500"
+}

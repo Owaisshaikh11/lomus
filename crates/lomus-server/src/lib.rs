@@ -56,6 +56,11 @@ pub fn try_router(pool: PgPool, config: ServerConfig) -> Result<Router, ServerEr
             "/conflicts/prune",
             post(routes::conflicts::post_prune_conflicts),
         )
+        .route(
+            "/hygiene/duplicate-ignores",
+            post(routes::hygiene::post_duplicate_ignore)
+                .delete(routes::hygiene::delete_duplicate_ignore),
+        )
         .route("/blobs/pending", get(routes::blobs::get_pending_blobs))
         .route(
             "/blobs/gc-cover-art",

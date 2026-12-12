@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO duplicate_ignores (track_a_id, track_b_id, created_at)\n         VALUES ($1, $2, $3)\n         ON CONFLICT (track_a_id, track_b_id) DO NOTHING\n         RETURNING track_a_id, track_b_id, created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_a_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "track_a_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "track_b_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "track_b_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "duplicate_ignores",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8da54ce312930365fe2cf214f73c57ad52cbbec5d1a4879059bfb298a7cd00f6"
+}

@@ -6,7 +6,8 @@ use crate::error::ServerError;
 use axum::Json;
 use axum::extract::State;
 use lomus_core::{
-    CatalogSnapshotResponse, CoverArtBlob, Playlist, PlaylistMembership, Track, TrackTag,
+    CatalogSnapshotResponse, CoverArtBlob, DuplicateIgnore, Playlist, PlaylistMembership, Track,
+    TrackTag,
 };
 
 /// `GET /catalog/snapshot` — returns a consistent full snapshot of all live **Catalog** entities.
@@ -153,6 +154,22 @@ pub async fn get_snapshot(
         sync_conflicts.push(row.into_sync_conflict()?);
     }
 
+    let duplicate_ignore_rows = sqlx::query!(
+        "SELECT track_a_id, track_b_id, created_at
+         FROM duplicate_ignores
+         ORDER BY track_a_id ASC, track_b_id ASC"
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let duplicate_ignores = duplicate_ignore_rows
+        .into_iter()
+        .map(|row| DuplicateIgnore {
+            track_a_id: row.track_a_id,
+            track_b_id: row.track_b_id,
+            created_at: row.created_at,
+        })
+        .collect();
+
     sqlx::query!(
         "UPDATE device_sync_state SET last_sync_at = now() WHERE device_id = $1",
         device.device_id,
@@ -170,5 +187,6 @@ pub async fn get_snapshot(
         track_tags,
         cover_art_blobs,
         sync_conflicts,
+        duplicate_ignores,
     }))
 }

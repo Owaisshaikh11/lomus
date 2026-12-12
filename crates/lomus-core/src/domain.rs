@@ -131,6 +131,7 @@ pub enum CatalogEntityType {
     TrackTag,
     CoverArt,
     SyncConflict,
+    DuplicateIgnore,
 }
 
 /// User-selectable blob transport policy during Phase 5 sync (ADR-0002).
@@ -241,6 +242,7 @@ impl CatalogEntityType {
             Self::TrackTag => "track_tag",
             Self::CoverArt => "cover_art",
             Self::SyncConflict => "sync_conflict",
+            Self::DuplicateIgnore => "duplicate_ignore",
         }
     }
 
@@ -252,6 +254,7 @@ impl CatalogEntityType {
             "track_tag" => Some(Self::TrackTag),
             "cover_art" => Some(Self::CoverArt),
             "sync_conflict" => Some(Self::SyncConflict),
+            "duplicate_ignore" => Some(Self::DuplicateIgnore),
             _ => None,
         }
     }
@@ -330,6 +333,40 @@ pub struct SyncConflict {
     pub resolved_at: Option<DateTime<Utc>>,
     pub resolution: Option<ConflictResolution>,
     pub resolved_by: Option<Uuid>,
+}
+
+/// Synced `"Not a Duplicate"` dismissal pair (`duplicate_ignores`) enforcing `track_a_id < track_b_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateIgnore {
+    pub track_a_id: Uuid,
+    pub track_b_id: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+impl DuplicateIgnore {
+    /// Returns `(min, max)` when the two **Track** IDs are distinct, or an error when equal.
+    pub fn canonical_pair(a: Uuid, b: Uuid) -> Result<(Uuid, Uuid), crate::error::CoreError> {
+        if a == b {
+            return Err(crate::error::CoreError::InvalidArgument(format!(
+                "duplicate ignore pair requires two distinct track IDs, got {a}"
+            )));
+        }
+        if a < b { Ok((a, b)) } else { Ok((b, a)) }
+    }
+
+    /// Constructs a canonical `DuplicateIgnore` enforcing `track_a_id < track_b_id`.
+    pub fn new(
+        a: Uuid,
+        b: Uuid,
+        created_at: DateTime<Utc>,
+    ) -> Result<Self, crate::error::CoreError> {
+        let (track_a_id, track_b_id) = Self::canonical_pair(a, b)?;
+        Ok(Self {
+            track_a_id,
+            track_b_id,
+            created_at: truncate_utc_micros(created_at),
+        })
+    }
 }
 
 /// Mutation operation kind in `sync_outbox` and `catalog_changelog`.

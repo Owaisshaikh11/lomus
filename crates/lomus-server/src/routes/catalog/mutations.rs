@@ -239,6 +239,12 @@ pub async fn post_mutations(
                 )
                 .await?
             }
+            (MutationOp::Upsert, CatalogEntityType::DuplicateIgnore) => {
+                return Err(ServerError::bad_request(
+                    "unsupported_op",
+                    "duplicate_ignores are managed via /hygiene/duplicate-ignores",
+                ));
+            }
             (MutationOp::Tombstone | MutationOp::Resurrect, _) => {
                 return Err(ServerError::bad_request(
                     "unsupported_op",
