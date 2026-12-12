@@ -15,12 +15,36 @@ pub struct InitDeviceRequest {
     pub tls_fingerprint: Option<String>,
 }
 
-/// Response body for `POST /devices/init`.
+/// Response body for `POST /devices/init` and `POST /devices/pair`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InitDeviceResponse {
     pub device_id: Uuid,
     pub bearer_token: String,
     pub catalog_seq: i64,
+}
+
+/// Request body for `POST /devices/pairing-codes`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatePairingCodeRequest {
+    #[serde(default)]
+    pub ttl_secs: Option<u64>,
+}
+
+/// Response body for `POST /devices/pairing-codes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatePairingCodeResponse {
+    pub code: String,
+    pub expires_at: DateTime<Utc>,
+    pub ttl_secs: u64,
+}
+
+/// Request body for `POST /devices/pair`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairDeviceRequest {
+    pub code: String,
+    pub name: String,
+    pub platform: String,
+    pub tls_fingerprint: Option<String>,
 }
 
 /// Single mutation inside `POST /catalog/mutations`.
@@ -194,7 +218,7 @@ pub struct PresignDownloadResponse {
     pub expires_in_secs: u64,
 }
 
-/// Active **Device** summary returned by `GET /devices`.
+/// Active **Device** summary and fleet health returned by `GET /devices`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceInfo {
     pub device_id: Uuid,
@@ -202,6 +226,31 @@ pub struct DeviceInfo {
     pub platform: String,
     pub tls_fingerprint: Option<String>,
     pub p2p_addr: Option<String>,
+    #[serde(default)]
+    pub last_pulled_seq: i64,
+    #[serde(default)]
+    pub last_sync_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub pending_blob_deliveries: i64,
+    #[serde(default)]
+    pub last_seen_ip: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+/// Request body for `POST /devices/{id}/tls-fingerprint` to rotate a **Device**'s LAN TLS fingerprint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RotateTlsFingerprintRequest {
+    pub tls_fingerprint: String,
+}
+
+/// Response body for `DELETE /devices/{id}` revoking a **Device**.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevokeDeviceResponse {
+    pub device_id: Uuid,
+    pub revoked_at: DateTime<Utc>,
+    pub cleaned_blob_deliveries: u64,
+    pub cleaned_r2_objects: usize,
 }
 
 /// Response body for `GET /devices`.

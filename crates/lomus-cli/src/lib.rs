@@ -1,11 +1,16 @@
+mod credentials;
+
+pub use credentials::{
+    DesktopCredentialStore, FileCredentialStore, KeyringError, KeyringPort, OsKeyringPort,
+};
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use lomus_core::{
-    CoreError, CredentialStore, InitOptions, LocalStore, MdnsDeviceDiscovery, ServeOptions,
-    SyncMode, SyncOptions, TlsIdentity, init_device, start_serve_session, sync_device_with_options,
+    InitOptions, LocalStore, MdnsDeviceDiscovery, PairOptions, ServeOptions, SyncMode, SyncOptions,
+    build_pairing_uri, init_device, list_devices, mint_pairing_code, pair_device, revoke_device,
+    start_serve_session, sync_device_with_options,
 };
-use serde::{Serialize, de::DeserializeOwned};
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::net::SocketAddr;
@@ -46,6 +51,37 @@ pub enum Command {
         #[arg(long, env = "LOMUS_BOOTSTRAP_SECRET")]
         bootstrap_secret: String,
     },
+    /// Mint a short-lived QR/text pairing code (default) or redeem one on a new Device (`--code`).
+    Pair {
+        /// Pairing code to redeem on a new Device (omit on an already-paired Device to mint a code).
+        #[arg(long)]
+        code: Option<String>,
+
+        /// Server URL when redeeming a pairing code (`--code`).
+        #[arg(long, env = "LOMUS_SERVER_URL")]
+        server_url: Option<String>,
+
+        /// Device name when redeeming a pairing code (`--code`).
+        #[arg(long, env = "LOMUS_DEVICE_NAME")]
+        name: Option<String>,
+
+        /// Device platform when redeeming a pairing code (`--code`).
+        #[arg(long, default_value = std::env::consts::OS)]
+        platform: String,
+
+        /// Local Library Root path when redeeming a pairing code (`--code`).
+        #[arg(long)]
+        library_root: Option<PathBuf>,
+
+        /// Pairing code TTL in seconds when minting (30..=3600, default 600).
+        #[arg(long)]
+        ttl_secs: Option<u64>,
+    },
+    /// List active Devices or revoke a wiped/replaced Device.
+    Devices {
+        #[command(subcommand)]
+        action: DevicesCommand,
+    },
     /// Scan local audio files, push outbox mutations, pull Catalog deltas, and transfer missing blobs.
     Sync {
         /// Override persisted Sync Mode for this run (`auto`, `local-only`, or `cloud-only`).
@@ -78,6 +114,17 @@ pub enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum DevicesCommand {
+    /// List active Devices and fleet sync health.
+    List,
+    /// Revoke a wiped or replaced Device by UUID or active Device name.
+    Revoke {
+        /// Target Device UUID or active Device name.
+        device: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
     /// Get or set the persistent Sync Mode (`auto`, `local-only`, or `cloud-only`).
     SyncMode {
@@ -104,82 +151,17 @@ impl From<CliSyncMode> for SyncMode {
     }
 }
 
-/// File-backed [`CredentialStore`] storing bearer tokens and TLS identities with `0600` permissions on Unix.
-pub struct FileCredentialStore {
-    path: PathBuf,
-    tls_path: PathBuf,
+/// Runtime options for [`run_from_with_options`] / [`run_with_options`].
+#[derive(Debug, Clone, Copy)]
+pub struct CliRunOptions {
+    pub use_os_keyring: bool,
 }
 
-impl FileCredentialStore {
-    pub fn new(path: impl AsRef<Path>) -> Self {
-        let token_path = path.as_ref().to_path_buf();
-        let tls_path = token_path.with_file_name("tls_identities.json");
+impl Default for CliRunOptions {
+    fn default() -> Self {
         Self {
-            path: token_path,
-            tls_path,
+            use_os_keyring: true,
         }
-    }
-
-    fn read_json_map<V: DeserializeOwned>(path: &Path) -> Result<HashMap<String, V>, CoreError> {
-        if !path.exists() {
-            return Ok(HashMap::new());
-        }
-        let raw = fs::read_to_string(path)?;
-        if raw.trim().is_empty() {
-            return Ok(HashMap::new());
-        }
-        Ok(serde_json::from_str(&raw)?)
-    }
-
-    fn write_json_map<V: Serialize>(
-        path: &Path,
-        map: &HashMap<String, V>,
-    ) -> Result<(), CoreError> {
-        use std::io::Write;
-
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-        let body = serde_json::to_string_pretty(map)?;
-        let tmp_path = path.with_extension("json.tmp");
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut file = opts.open(&tmp_path)?;
-        file.write_all(body.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&tmp_path, path)?;
-        Ok(())
-    }
-}
-
-impl CredentialStore for FileCredentialStore {
-    fn save_token(&self, device_id: Uuid, token: &str) -> Result<(), CoreError> {
-        let mut map = Self::read_json_map::<String>(&self.path)?;
-        map.insert(device_id.to_string(), token.to_string());
-        Self::write_json_map(&self.path, &map)
-    }
-
-    fn load_token(&self, device_id: Uuid) -> Result<Option<String>, CoreError> {
-        let map = Self::read_json_map::<String>(&self.path)?;
-        Ok(map.get(&device_id.to_string()).cloned())
-    }
-
-    fn save_tls_identity(&self, device_id: Uuid, identity: &TlsIdentity) -> Result<(), CoreError> {
-        let mut map = Self::read_json_map::<TlsIdentity>(&self.tls_path)?;
-        map.insert(device_id.to_string(), identity.clone());
-        Self::write_json_map(&self.tls_path, &map)
-    }
-
-    fn load_tls_identity(&self, device_id: Uuid) -> Result<Option<TlsIdentity>, CoreError> {
-        let map = Self::read_json_map::<TlsIdentity>(&self.tls_path)?;
-        Ok(map.get(&device_id.to_string()).cloned())
     }
 }
 
@@ -189,18 +171,44 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    run_from_with_options(args, CliRunOptions::default()).await
+}
+
+/// Parses CLI arguments from an iterator and runs the selected command with explicit options.
+pub async fn run_from_with_options<I, T>(args: I, opts: CliRunOptions) -> Result<String>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
     let cli = Cli::parse_from(args);
-    run(cli).await
+    run_with_options(cli, opts).await
 }
 
 /// Executes a parsed [`Cli`] command.
 pub async fn run(cli: Cli) -> Result<String> {
+    run_with_options(cli, CliRunOptions::default()).await
+}
+
+/// Executes a parsed [`Cli`] command with explicit runtime options.
+pub async fn run_with_options(cli: Cli, opts: CliRunOptions) -> Result<String> {
+    let explicit_data_dir = cli.data_dir.is_some();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
     fs::create_dir_all(&data_dir)
         .with_context(|| format!("failed to create data directory {}", data_dir.display()))?;
 
+    let fallback_dir = if explicit_data_dir {
+        data_dir.clone()
+    } else {
+        default_fallback_config_dir(&data_dir)
+    };
+    let credentials_path = fallback_dir.join("credentials.json");
+
     let store = LocalStore::open(data_dir.join("lomus.db"))?;
-    let credentials = FileCredentialStore::new(data_dir.join("credentials.json"));
+    let credentials = if opts.use_os_keyring {
+        DesktopCredentialStore::with_os_keyring(credentials_path)
+    } else {
+        DesktopCredentialStore::file_only(credentials_path)
+    };
 
     match cli.command {
         Command::Init {
@@ -233,6 +241,112 @@ pub async fn run(cli: Cli) -> Result<String> {
                 resp.catalog_seq
             ))
         }
+        Command::Pair {
+            code,
+            server_url,
+            name,
+            platform,
+            library_root,
+            ttl_secs,
+        } => {
+            if let Some(code) = code {
+                let server_url =
+                    server_url.context("--server-url is required when redeeming --code")?;
+                let name = name.context("--name is required when redeeming --code")?;
+                let library_root =
+                    library_root.context("--library-root is required when redeeming --code")?;
+                fs::create_dir_all(&library_root).with_context(|| {
+                    format!("failed to ensure library root {}", library_root.display())
+                })?;
+                let resp = pair_device(
+                    &store,
+                    &credentials,
+                    PairOptions {
+                        server_url: &server_url,
+                        code: &code,
+                        name: &name,
+                        platform: &platform,
+                        library_root: &library_root,
+                    },
+                )
+                .await?;
+                Ok(format!(
+                    "Paired device {} ({}) at {} (catalog_seq={})",
+                    name,
+                    resp.device_id,
+                    library_root.display(),
+                    resp.catalog_seq
+                ))
+            } else {
+                let server_url = store.get_server_url()?.context(
+                    "device is not initialized; run `lomus init` or `lomus pair --code` first",
+                )?;
+                let minted = mint_pairing_code(&store, &credentials, ttl_secs).await?;
+                let uri = build_pairing_uri(&server_url, &minted.code);
+                let qr = qrcode::QrCode::new(uri.as_bytes())
+                    .map_err(|err| {
+                        anyhow::anyhow!("failed encoding pairing URI into QR code: {err}")
+                    })?
+                    .render::<qrcode::render::unicode::Dense1x2>()
+                    .quiet_zone(true)
+                    .build();
+                Ok(format!(
+                    "{qr}\nCode: {}\nServer: {}\nURI: {}\nExpires: {}",
+                    minted.code,
+                    server_url.trim_end_matches('/'),
+                    uri,
+                    minted.expires_at.to_rfc3339(),
+                ))
+            }
+        }
+        Command::Devices { action } => match action {
+            DevicesCommand::List => {
+                let devices = list_devices(&store, &credentials).await?;
+                if devices.is_empty() {
+                    return Ok("No active devices.".to_string());
+                }
+                let lines: Vec<String> = devices
+                    .iter()
+                    .map(|d| {
+                        let last_sync = d
+                            .last_sync_at
+                            .map(|t| t.to_rfc3339())
+                            .unwrap_or_else(|| "never".to_string());
+                        let ip = d.last_seen_ip.as_deref().unwrap_or("-");
+                        let tls = d.tls_fingerprint.as_deref().unwrap_or("-");
+                        format!(
+                            "{} ({}) platform={} seq={} pending_blobs={} last_sync={} ip={} tls={}",
+                            d.name,
+                            d.device_id,
+                            d.platform,
+                            d.last_pulled_seq,
+                            d.pending_blob_deliveries,
+                            last_sync,
+                            ip,
+                            tls,
+                        )
+                    })
+                    .collect();
+                Ok(lines.join("\n"))
+            }
+            DevicesCommand::Revoke { device } => {
+                let target_id = if let Ok(id) = Uuid::parse_str(device.trim()) {
+                    id
+                } else {
+                    let devices = list_devices(&store, &credentials).await?;
+                    devices
+                        .into_iter()
+                        .find(|d| d.name == device.trim())
+                        .map(|d| d.device_id)
+                        .with_context(|| format!("no active device named '{}'", device.trim()))?
+                };
+                let resp = revoke_device(&store, &credentials, target_id).await?;
+                Ok(format!(
+                    "Revoked device {} (cleaned_blob_deliveries={}, cleaned_r2_objects={})",
+                    resp.device_id, resp.cleaned_blob_deliveries, resp.cleaned_r2_objects
+                ))
+            }
+        },
         Command::Sync { mode } => {
             let summary = sync_device_with_options(
                 &store,
@@ -335,4 +449,21 @@ fn default_data_dir() -> PathBuf {
         return PathBuf::from(local_app_data).join("lomus");
     }
     PathBuf::from(".lomus-data")
+}
+
+fn default_fallback_config_dir(data_dir: &Path) -> PathBuf {
+    #[cfg(unix)]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
+            && !xdg.trim().is_empty()
+        {
+            return PathBuf::from(xdg).join("lomus");
+        }
+        if let Ok(home) = std::env::var("HOME")
+            && !home.trim().is_empty()
+        {
+            return PathBuf::from(home).join(".config/lomus");
+        }
+    }
+    data_dir.to_path_buf()
 }

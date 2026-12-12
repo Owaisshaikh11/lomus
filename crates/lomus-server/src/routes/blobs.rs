@@ -913,6 +913,45 @@ async fn sync_catalog_blob_state(
     Ok(())
 }
 
+pub(crate) async fn cleanup_unneeded_staged_blobs(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<Vec<String>, ServerError> {
+    let staged = sqlx::query!("SELECT blob_kind, blob_id, r2_key FROM r2_staged_blobs")
+        .fetch_all(&mut **tx)
+        .await?;
+
+    let mut r2_keys_to_delete = Vec::new();
+    for row in staged {
+        let Some(kind) = BlobKind::parse(&row.blob_kind) else {
+            continue;
+        };
+        let blob = BlobRef {
+            kind,
+            id: &row.blob_id,
+        };
+        if !has_pending_active_device(tx, blob).await? {
+            let update = match blob.kind {
+                BlobKind::Track => CatalogBlobUpdate::TrackDelivered,
+                BlobKind::CoverArt => CatalogBlobUpdate::CoverArtKey(None),
+            };
+            sync_catalog_blob_state(tx, blob, update).await?;
+            if let Some(deleted_key) = sqlx::query_scalar!(
+                "DELETE FROM r2_staged_blobs
+                 WHERE blob_kind = $1 AND blob_id = $2
+                 RETURNING r2_key",
+                blob.kind.as_str(),
+                blob.id,
+            )
+            .fetch_optional(&mut **tx)
+            .await?
+            {
+                r2_keys_to_delete.push(deleted_key);
+            }
+        }
+    }
+    Ok(r2_keys_to_delete)
+}
+
 pub(crate) async fn delete_r2_objects(r2: &R2Client, keys: &[String]) {
     for key in keys {
         if let Err(err) = r2.delete_object(key).await {
