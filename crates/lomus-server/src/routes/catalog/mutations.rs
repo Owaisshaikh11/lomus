@@ -291,7 +291,7 @@ pub async fn post_mutations(
                     max_seq = max_seq.max(conflict_seq);
                 }
                 if max_seq == 0 {
-                    max_seq = current_catalog_seq(&mut tx).await?.0;
+                    max_seq = current_catalog_seq(&mut tx).await?.1;
                 }
                 latest_seq = latest_seq.max(max_seq);
                 (max_seq, existing_version)

@@ -1989,7 +1989,8 @@ async fn same_value_concurrent_edits_and_lww_resurrection_conflicts_and_indirect
         version: 0,
     };
 
-    http.post(format!("{base_url}/catalog/mutations"))
+    let seed_res: CatalogMutationsResponse = http
+        .post(format!("{base_url}/catalog/mutations"))
         .bearer_auth(&dev_a.bearer_token)
         .json(&CatalogMutationsRequest {
             idempotency_key: Uuid::new_v4(),
@@ -2049,7 +2050,37 @@ async fn same_value_concurrent_edits_and_lww_resurrection_conflicts_and_indirect
         .await
         .unwrap()
         .error_for_status()
+        .unwrap()
+        .json()
+        .await
         .unwrap();
+
+    // Re-adding an already-live membership hits KeptExisting with no conflicts or follow-ups;
+    // batch_seq must equal the current catalog seq rather than pruned_through_seq (0).
+    let noop_res: CatalogMutationsResponse = http
+        .post(format!("{base_url}/catalog/mutations"))
+        .bearer_auth(&dev_b.bearer_token)
+        .json(&CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: vec![MutationItem {
+                entity_type: CatalogEntityType::PlaylistMembership,
+                entity_id: format!("{p_id}:{t_same_id}"),
+                op: MutationOp::Upsert,
+                base_version: 0,
+                payload: serde_json::to_value(&m1).unwrap(),
+            }],
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(seed_res.batch_seq > 0);
+    assert_eq!(noop_res.batch_seq, seed_res.batch_seq);
+    assert_eq!(noop_res.applied[0].seq, seed_res.batch_seq);
 
     // Device A updates both tags to new values + renames Playlist with newer timestamp, then tombstones both.
     let t1 = t0 + chrono::Duration::seconds(30);
