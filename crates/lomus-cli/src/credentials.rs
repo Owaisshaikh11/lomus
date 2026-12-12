@@ -16,9 +16,8 @@ pub enum KeyringError {
 
 /// Edge port abstracting OS-native secret storage (Linux Secret Service / Windows Credential Manager).
 pub trait KeyringPort: Send + Sync {
-    fn set_secret(&self, service: &str, key: &str, value: &str) -> Result<(), KeyringError>;
-    fn get_secret(&self, service: &str, key: &str) -> Result<Option<String>, KeyringError>;
-    fn delete_secret(&self, service: &str, key: &str) -> Result<(), KeyringError>;
+    fn set_secret(&self, key: &str, value: &str) -> Result<(), KeyringError>;
+    fn get_secret(&self, key: &str) -> Result<Option<String>, KeyringError>;
 }
 
 /// Production [`KeyringPort`] backed by the `keyring` crate (Secret Service on Linux, Credential Manager on Windows).
@@ -36,31 +35,15 @@ impl OsKeyringPort {
         }
     }
 
-    fn entry(service: &str, key: &str) -> Result<keyring::Entry, KeyringError> {
+    fn entry(key: &str) -> Result<keyring::Entry, KeyringError> {
         if let Err(err) = keyring::Entry::store_status() {
             return Err(KeyringError::Unavailable(err.to_string()));
         }
-        keyring::Entry::new(service, key).map_err(Self::map_error)
-    }
-}
-
-impl KeyringPort for OsKeyringPort {
-    fn set_secret(&self, service: &str, key: &str, value: &str) -> Result<(), KeyringError> {
-        let entry = Self::entry(service, key)?;
-        entry.set_password(value).map_err(Self::map_error)
+        keyring::Entry::new(KEYRING_SERVICE, key).map_err(Self::map_error)
     }
 
-    fn get_secret(&self, service: &str, key: &str) -> Result<Option<String>, KeyringError> {
-        let entry = Self::entry(service, key)?;
-        match entry.get_password() {
-            Ok(secret) => Ok(Some(secret)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(err) => Err(Self::map_error(err)),
-        }
-    }
-
-    fn delete_secret(&self, service: &str, key: &str) -> Result<(), KeyringError> {
-        let entry = Self::entry(service, key)?;
+    pub fn delete_secret(&self, key: &str) -> Result<(), KeyringError> {
+        let entry = Self::entry(key)?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(err) => Err(Self::map_error(err)),
@@ -68,18 +51,35 @@ impl KeyringPort for OsKeyringPort {
     }
 }
 
+impl KeyringPort for OsKeyringPort {
+    fn set_secret(&self, key: &str, value: &str) -> Result<(), KeyringError> {
+        let entry = Self::entry(key)?;
+        entry.set_password(value).map_err(Self::map_error)
+    }
+
+    fn get_secret(&self, key: &str) -> Result<Option<String>, KeyringError> {
+        let entry = Self::entry(key)?;
+        match entry.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(Self::map_error(err)),
+        }
+    }
+}
+
 /// File-backed [`CredentialStore`] storing bearer tokens and TLS identities with `0600` permissions on Unix.
 pub struct FileCredentialStore {
-    path: PathBuf,
+    tokens_path: PathBuf,
     tls_path: PathBuf,
 }
 
 impl FileCredentialStore {
-    pub fn new(path: impl AsRef<Path>) -> Self {
-        let token_path = path.as_ref().to_path_buf();
-        let tls_path = token_path.with_file_name("tls_identities.json");
+    /// Creates a file store rooted at `tokens_path`, placing TLS identities in a sibling `tls_identities.json`.
+    pub fn new(tokens_path: impl AsRef<Path>) -> Self {
+        let tokens_path = tokens_path.as_ref().to_path_buf();
+        let tls_path = tokens_path.with_file_name("tls_identities.json");
         Self {
-            path: token_path,
+            tokens_path,
             tls_path,
         }
     }
@@ -125,13 +125,13 @@ impl FileCredentialStore {
 
 impl CredentialStore for FileCredentialStore {
     fn save_token(&self, device_id: Uuid, token: &str) -> Result<(), CoreError> {
-        let mut map = Self::read_json_map::<String>(&self.path)?;
+        let mut map = Self::read_json_map::<String>(&self.tokens_path)?;
         map.insert(device_id.to_string(), token.to_string());
-        Self::write_json_map(&self.path, &map)
+        Self::write_json_map(&self.tokens_path, &map)
     }
 
     fn load_token(&self, device_id: Uuid) -> Result<Option<String>, CoreError> {
-        let map = Self::read_json_map::<String>(&self.path)?;
+        let map = Self::read_json_map::<String>(&self.tokens_path)?;
         Ok(map.get(&device_id.to_string()).cloned())
     }
 
@@ -187,12 +187,10 @@ impl<K: KeyringPort> DesktopCredentialStore<K> {
         on_fallback: impl FnOnce(&FileCredentialStore) -> Result<(), CoreError>,
     ) -> Result<(), CoreError> {
         if let Some(kr) = &self.keyring {
-            match kr.set_secret(KEYRING_SERVICE, key, value) {
+            match kr.set_secret(key, value) {
                 Ok(()) => return Ok(()),
                 Err(KeyringError::Unavailable(_)) => {}
-                Err(KeyringError::Other(msg)) => {
-                    return Err(CoreError::Io(std::io::Error::other(msg)));
-                }
+                Err(KeyringError::Other(msg)) => return Err(CoreError::CredentialStore(msg)),
             }
         }
         on_fallback(&self.fallback)
@@ -205,12 +203,10 @@ impl<K: KeyringPort> DesktopCredentialStore<K> {
         on_fallback: impl FnOnce(&FileCredentialStore) -> Result<Option<T>, CoreError>,
     ) -> Result<Option<T>, CoreError> {
         if let Some(kr) = &self.keyring {
-            match kr.get_secret(KEYRING_SERVICE, key) {
+            match kr.get_secret(key) {
                 Ok(Some(raw)) => return Ok(Some(parse(&raw)?)),
                 Ok(None) | Err(KeyringError::Unavailable(_)) => {}
-                Err(KeyringError::Other(msg)) => {
-                    return Err(CoreError::Io(std::io::Error::other(msg)));
-                }
+                Err(KeyringError::Other(msg)) => return Err(CoreError::CredentialStore(msg)),
             }
         }
         on_fallback(&self.fallback)

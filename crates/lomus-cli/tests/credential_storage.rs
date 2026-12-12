@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 struct MockKeyringPort {
     available: bool,
-    entries: Mutex<HashMap<(String, String), String>>,
+    entries: Mutex<HashMap<String, String>>,
 }
 
 impl MockKeyringPort {
@@ -27,7 +27,7 @@ impl MockKeyringPort {
 }
 
 impl KeyringPort for MockKeyringPort {
-    fn set_secret(&self, service: &str, key: &str, value: &str) -> Result<(), KeyringError> {
+    fn set_secret(&self, key: &str, value: &str) -> Result<(), KeyringError> {
         if !self.available {
             return Err(KeyringError::Unavailable(
                 "no secret service daemon".to_string(),
@@ -36,35 +36,17 @@ impl KeyringPort for MockKeyringPort {
         self.entries
             .lock()
             .unwrap()
-            .insert((service.to_string(), key.to_string()), value.to_string());
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
 
-    fn get_secret(&self, service: &str, key: &str) -> Result<Option<String>, KeyringError> {
+    fn get_secret(&self, key: &str) -> Result<Option<String>, KeyringError> {
         if !self.available {
             return Err(KeyringError::Unavailable(
                 "no secret service daemon".to_string(),
             ));
         }
-        Ok(self
-            .entries
-            .lock()
-            .unwrap()
-            .get(&(service.to_string(), key.to_string()))
-            .cloned())
-    }
-
-    fn delete_secret(&self, service: &str, key: &str) -> Result<(), KeyringError> {
-        if !self.available {
-            return Err(KeyringError::Unavailable(
-                "no secret service daemon".to_string(),
-            ));
-        }
-        self.entries
-            .lock()
-            .unwrap()
-            .remove(&(service.to_string(), key.to_string()));
-        Ok(())
+        Ok(self.entries.lock().unwrap().get(key).cloned())
     }
 }
 
@@ -158,5 +140,5 @@ fn os_keyring_adapter_round_trip_or_clean_fallback() {
     );
 
     // Clean up if a real Secret Service daemon was active on the host.
-    let _ = OsKeyringPort.delete_secret("lomus", &format!("token:{device_id}"));
+    let _ = OsKeyringPort.delete_secret(&format!("token:{device_id}"));
 }

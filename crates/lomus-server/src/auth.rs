@@ -51,7 +51,7 @@ impl FromRequestParts<AppState> for AuthenticatedDevice {
             ServerError::unauthorized("invalid_bearer_token", "invalid or revoked device token")
         })?;
 
-        if let Some(ip) = extract_client_ip(parts) {
+        if let Some(ip) = extract_device_ip(parts) {
             sqlx::query!(
                 "UPDATE device_sync_state SET last_seen_ip = $2 WHERE device_id = $1",
                 device_id,
@@ -65,7 +65,7 @@ impl FromRequestParts<AppState> for AuthenticatedDevice {
     }
 }
 
-fn extract_client_ip(parts: &Parts) -> Option<String> {
+fn extract_device_ip(parts: &Parts) -> Option<String> {
     if let Some(forwarded) = parts
         .headers
         .get("x-forwarded-for")

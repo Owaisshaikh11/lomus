@@ -1,5 +1,5 @@
 use super::parse_http_error;
-use crate::credentials::{CredentialStore, TlsIdentity};
+use crate::credentials::CredentialStore;
 use crate::error::CoreError;
 use crate::p2p::generate_tls_identity;
 use crate::protocol::{
@@ -8,6 +8,7 @@ use crate::protocol::{
     RotateTlsFingerprintRequest,
 };
 use crate::store::LocalStore;
+use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -57,14 +58,9 @@ pub(crate) fn load_auth_device_context(
     })
 }
 
-async fn complete_device_registration(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    base_url: &str,
-    library_root: &Path,
-    tls_identity: &TlsIdentity,
+async fn decode_json_response<T: DeserializeOwned>(
     resp: reqwest::Response,
-) -> Result<InitDeviceResponse, CoreError> {
+) -> Result<T, CoreError> {
     let status = resp.status();
     if !status.is_success() {
         return Err(parse_http_error(
@@ -72,10 +68,30 @@ async fn complete_device_registration(
             resp.text().await.unwrap_or_default(),
         ));
     }
+    Ok(resp.json().await?)
+}
 
-    let body: InitDeviceResponse = resp.json().await?;
+async fn post_device_registration<B: Serialize>(
+    store: &LocalStore,
+    credentials: &dyn CredentialStore,
+    server_url: &str,
+    name: &str,
+    library_root: &Path,
+    endpoint_path: &str,
+    build_body: impl FnOnce(String) -> B,
+) -> Result<InitDeviceResponse, CoreError> {
+    let base_url = server_url.trim_end_matches('/');
+    let tls_identity = generate_tls_identity(name)?;
+    let req_body = build_body(tls_identity.fingerprint.clone());
+    let resp = reqwest::Client::new()
+        .post(format!("{base_url}{endpoint_path}"))
+        .json(&req_body)
+        .send()
+        .await?;
+
+    let body: InitDeviceResponse = decode_json_response(resp).await?;
     credentials.save_token(body.device_id, &body.bearer_token)?;
-    credentials.save_tls_identity(body.device_id, tls_identity)?;
+    credentials.save_tls_identity(body.device_id, &tls_identity)?;
     store.set_device_registration(body.device_id, base_url, library_root)?;
 
     Ok(body)
@@ -87,27 +103,19 @@ pub async fn init_device(
     credentials: &dyn CredentialStore,
     opts: InitOptions<'_>,
 ) -> Result<InitDeviceResponse, CoreError> {
-    let base_url = opts.server_url.trim_end_matches('/');
-    let tls_identity = generate_tls_identity(opts.name)?;
-    let client = reqwest::Client::new();
-    let resp = client
-        .post(format!("{base_url}/devices/init"))
-        .json(&InitDeviceRequest {
+    post_device_registration(
+        store,
+        credentials,
+        opts.server_url,
+        opts.name,
+        opts.library_root,
+        "/devices/init",
+        |fp| InitDeviceRequest {
             name: opts.name.to_string(),
             platform: opts.platform.to_string(),
             bootstrap_secret: opts.bootstrap_secret.to_string(),
-            tls_fingerprint: Some(tls_identity.fingerprint.clone()),
-        })
-        .send()
-        .await?;
-
-    complete_device_registration(
-        store,
-        credentials,
-        base_url,
-        opts.library_root,
-        &tls_identity,
-        resp,
+            tls_fingerprint: Some(fp),
+        },
     )
     .await
 }
@@ -126,15 +134,7 @@ pub async fn mint_pairing_code(
         .json(&CreatePairingCodeRequest { ttl_secs })
         .send()
         .await?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    Ok(resp.json().await?)
+    decode_json_response(resp).await
 }
 
 /// Redeems a single-use pairing code to register a new **Device** and persist its credentials locally.
@@ -143,27 +143,19 @@ pub async fn pair_device(
     credentials: &dyn CredentialStore,
     opts: PairOptions<'_>,
 ) -> Result<InitDeviceResponse, CoreError> {
-    let base_url = opts.server_url.trim_end_matches('/');
-    let tls_identity = generate_tls_identity(opts.name)?;
-    let client = reqwest::Client::new();
-    let resp = client
-        .post(format!("{base_url}/devices/pair"))
-        .json(&PairDeviceRequest {
+    post_device_registration(
+        store,
+        credentials,
+        opts.server_url,
+        opts.name,
+        opts.library_root,
+        "/devices/pair",
+        |fp| PairDeviceRequest {
             code: opts.code.to_string(),
             name: opts.name.to_string(),
             platform: opts.platform.to_string(),
-            tls_fingerprint: Some(tls_identity.fingerprint.clone()),
-        })
-        .send()
-        .await?;
-
-    complete_device_registration(
-        store,
-        credentials,
-        base_url,
-        opts.library_root,
-        &tls_identity,
-        resp,
+            tls_fingerprint: Some(fp),
+        },
     )
     .await
 }
@@ -180,15 +172,7 @@ pub async fn list_devices(
         .bearer_auth(&ctx.token)
         .send()
         .await?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    let body: DevicesListResponse = resp.json().await?;
+    let body: DevicesListResponse = decode_json_response(resp).await?;
     Ok(body.devices)
 }
 
@@ -214,14 +198,7 @@ pub async fn rotate_tls_identity(
         .send()
         .await?;
 
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    let info: DeviceInfo = resp.json().await?;
+    let info: DeviceInfo = decode_json_response(resp).await?;
     credentials.save_tls_identity(ctx.device_id, &new_identity)?;
     Ok(info)
 }
@@ -239,15 +216,7 @@ pub async fn revoke_device(
         .bearer_auth(&ctx.token)
         .send()
         .await?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    Ok(resp.json().await?)
+    decode_json_response(resp).await
 }
 
 /// Builds a compact `lomus://pair?...` payload URI suitable for QR encoding.
