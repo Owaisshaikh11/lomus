@@ -1,14 +1,17 @@
 use super::SyncDiskContext;
 use super::fs_align::{
-    align_local_playlist_dir, align_local_track_filenames, materialize_track_tags_on_disk,
+    align_local_playlist_dir, align_local_track_filenames, delete_membership_local_file,
+    materialize_track_tags_on_disk, restore_track_from_trash_if_needed,
+    trash_or_delete_track_files,
 };
 use super::parse_http_error;
 use crate::audio::EMBEDDED_TAG_FIELDS;
-use crate::domain::{CatalogEntityType, Playlist, Track, TrackTag};
+use crate::domain::{CatalogEntityType, Playlist, PlaylistMembership, Track, TrackTag};
 use crate::error::CoreError;
-use crate::protocol::{CatalogDeltaEntry, CatalogDeltasResponse};
-use crate::store::LocalStore;
-use std::collections::HashSet;
+use crate::protocol::{CatalogDeltaEntry, CatalogDeltasResponse, CatalogSnapshotResponse};
+use crate::store::{LocalStore, extract_outbox_entity_sets};
+use reqwest::StatusCode;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
@@ -29,6 +32,9 @@ pub(super) async fn pull_deltas(
         .await?;
 
     let status = resp.status();
+    if status == StatusCode::GONE {
+        return pull_snapshot_fallback(store, client, server_url, token).await;
+    }
     if !status.is_success() {
         return Err(parse_http_error(
             status,
@@ -39,6 +45,56 @@ pub(super) async fn pull_deltas(
     let body: CatalogDeltasResponse = resp.json().await?;
     store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
     Ok(body.deltas)
+}
+
+async fn pull_snapshot_fallback(
+    store: &LocalStore,
+    client: &reqwest::Client,
+    server_url: &str,
+    token: &str,
+) -> Result<Vec<CatalogDeltaEntry>, CoreError> {
+    for attempt in 0..2 {
+        let snap_resp = client
+            .get(format!("{server_url}/catalog/snapshot"))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        let snap_status = snap_resp.status();
+        if !snap_status.is_success() {
+            return Err(parse_http_error(
+                snap_status,
+                snap_resp.text().await.unwrap_or_default(),
+            ));
+        }
+        let snapshot: CatalogSnapshotResponse = snap_resp.json().await?;
+        let mut combined = store.apply_snapshot_and_advance_seq(&snapshot)?;
+
+        // Confirm the snapshot cursor to the server via /catalog/deltas so device_sync_state.last_pulled_seq
+        // advances and any deltas committed concurrently during snapshot fetch are captured.
+        let delta_resp = client
+            .get(format!("{server_url}/catalog/deltas"))
+            .query(&[("since_seq", snapshot.current_seq)])
+            .bearer_auth(token)
+            .send()
+            .await?;
+        let delta_status = delta_resp.status();
+        if delta_status == StatusCode::GONE && attempt == 0 {
+            continue;
+        }
+        if !delta_status.is_success() {
+            return Err(parse_http_error(
+                delta_status,
+                delta_resp.text().await.unwrap_or_default(),
+            ));
+        }
+        let body: CatalogDeltasResponse = delta_resp.json().await?;
+        store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
+        combined.extend(body.deltas);
+
+        return Ok(combined);
+    }
+
+    unreachable!("pull_snapshot_fallback returns on success or non-retryable error")
 }
 
 pub(super) fn materialize_pulled_deltas(
@@ -60,60 +116,104 @@ pub(super) fn materialize_pulled_deltas_filtering(
         return Ok((Vec::new(), Vec::new()));
     }
 
-    let mut renamed_tracks = HashSet::new();
+    let mut touched_tracks = HashSet::new();
     let mut tagged_tracks = HashSet::new();
+    let mut touched_memberships = HashSet::new();
     let mut deferred_tracks = Vec::new();
     let mut deferred_playlists = Vec::new();
 
     for delta in deltas {
         match delta.entity_type {
             CatalogEntityType::Track => {
-                if let Ok(t) = serde_json::from_value::<Track>(delta.payload.clone()) {
-                    if skip_tracks.contains(&t.track_id) {
-                        if !deferred_tracks.contains(&t.track_id) {
-                            deferred_tracks.push(t.track_id);
-                        }
-                    } else {
-                        renamed_tracks.insert(t.track_id);
+                let t: Track = serde_json::from_value(delta.payload.clone())?;
+                if skip_tracks.contains(&t.track_id) {
+                    if !deferred_tracks.contains(&t.track_id) {
+                        deferred_tracks.push(t.track_id);
                     }
+                } else {
+                    touched_tracks.insert(t.track_id);
                 }
             }
             CatalogEntityType::TrackTag => {
-                if let Ok(tag) = serde_json::from_value::<TrackTag>(delta.payload.clone())
-                    && EMBEDDED_TAG_FIELDS.contains(&tag.field_name.as_str())
-                {
+                let tag: TrackTag = serde_json::from_value(delta.payload.clone())?;
+                if EMBEDDED_TAG_FIELDS.contains(&tag.field_name.as_str()) {
                     if skip_tracks.contains(&tag.track_id) {
                         if !deferred_tracks.contains(&tag.track_id) {
                             deferred_tracks.push(tag.track_id);
                         }
                     } else {
                         tagged_tracks.insert(tag.track_id);
+                        touched_tracks.insert(tag.track_id);
                     }
                 }
             }
             CatalogEntityType::Playlist => {
-                if let Ok(playlist) = serde_json::from_value::<Playlist>(delta.payload.clone()) {
-                    if skip_playlists.contains(&playlist.playlist_id) {
-                        if !deferred_playlists.contains(&playlist.playlist_id) {
-                            deferred_playlists.push(playlist.playlist_id);
-                        }
-                    } else {
-                        align_local_playlist_dir(ctx, &playlist)?;
+                let playlist: Playlist = serde_json::from_value(delta.payload.clone())?;
+                if skip_playlists.contains(&playlist.playlist_id) {
+                    if !deferred_playlists.contains(&playlist.playlist_id) {
+                        deferred_playlists.push(playlist.playlist_id);
                     }
+                } else {
+                    align_local_playlist_dir(ctx, &playlist)?;
                 }
             }
-            CatalogEntityType::PlaylistMembership
-            | CatalogEntityType::CoverArt
-            | CatalogEntityType::SyncConflict => {}
+            CatalogEntityType::PlaylistMembership => {
+                let m: PlaylistMembership = serde_json::from_value(delta.payload.clone())?;
+                if skip_tracks.contains(&m.track_id) {
+                    if !deferred_tracks.contains(&m.track_id) {
+                        deferred_tracks.push(m.track_id);
+                    }
+                } else if skip_playlists.contains(&m.playlist_id) {
+                    if !deferred_playlists.contains(&m.playlist_id) {
+                        deferred_playlists.push(m.playlist_id);
+                    }
+                } else {
+                    touched_memberships.insert((m.playlist_id, m.track_id));
+                    touched_tracks.insert(m.track_id);
+                }
+            }
+            CatalogEntityType::CoverArt | CatalogEntityType::SyncConflict => {}
         }
     }
 
-    for track_id in renamed_tracks {
-        align_local_track_filenames(ctx, track_id)?;
+    let tracks_by_id: HashMap<Uuid, Track> = ctx
+        .store
+        .list_tracks()?
+        .into_iter()
+        .map(|t| (t.track_id, t))
+        .collect();
+    let memberships_by_key: HashMap<(Uuid, Uuid), PlaylistMembership> = ctx
+        .store
+        .list_playlist_memberships()?
+        .into_iter()
+        .map(|m| ((m.playlist_id, m.track_id), m))
+        .collect();
+
+    for (playlist_id, track_id) in touched_memberships {
+        let track_live = tracks_by_id
+            .get(&track_id)
+            .is_some_and(|t| t.deleted_at.is_none());
+        let membership_deleted = memberships_by_key
+            .get(&(playlist_id, track_id))
+            .is_some_and(|m| m.deleted_at.is_some());
+        if track_live && membership_deleted {
+            delete_membership_local_file(ctx, playlist_id, track_id)?;
+        }
     }
 
-    for track_id in tagged_tracks {
-        materialize_track_tags_on_disk(ctx, track_id)?;
+    for track_id in touched_tracks {
+        let Some(track) = tracks_by_id.get(&track_id) else {
+            continue;
+        };
+        if track.deleted_at.is_some() {
+            trash_or_delete_track_files(ctx, track)?;
+        } else {
+            let restored = restore_track_from_trash_if_needed(ctx, track_id)?;
+            align_local_track_filenames(ctx, track_id)?;
+            if tagged_tracks.contains(&track_id) || restored {
+                materialize_track_tags_on_disk(ctx, track_id)?;
+            }
+        }
     }
 
     Ok((deferred_tracks, deferred_playlists))
@@ -148,29 +248,7 @@ pub(super) fn tracks_with_unscanned_disk_edits(
 pub(super) fn pending_outbox_entity_sets(
     store: &LocalStore,
 ) -> Result<(HashSet<Uuid>, HashSet<Uuid>), CoreError> {
-    let mut track_ids = HashSet::new();
-    let mut playlist_ids = HashSet::new();
-    for item in store.pending_outbox()? {
-        match item.entity_type {
-            CatalogEntityType::Track => {
-                if let Ok(t) = serde_json::from_value::<Track>(item.payload) {
-                    track_ids.insert(t.track_id);
-                }
-            }
-            CatalogEntityType::TrackTag => {
-                if let Ok(tag) = serde_json::from_value::<TrackTag>(item.payload) {
-                    track_ids.insert(tag.track_id);
-                }
-            }
-            CatalogEntityType::Playlist => {
-                if let Ok(p) = serde_json::from_value::<Playlist>(item.payload) {
-                    playlist_ids.insert(p.playlist_id);
-                }
-            }
-            CatalogEntityType::PlaylistMembership
-            | CatalogEntityType::CoverArt
-            | CatalogEntityType::SyncConflict => {}
-        }
-    }
-    Ok((track_ids, playlist_ids))
+    let outbox = store.pending_outbox()?;
+    let sets = extract_outbox_entity_sets(&outbox);
+    Ok((sets.tracks, sets.playlists))
 }

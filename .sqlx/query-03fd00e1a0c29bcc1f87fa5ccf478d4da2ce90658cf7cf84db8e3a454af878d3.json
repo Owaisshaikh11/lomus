@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO playlist_memberships (playlist_id, track_id, added_at, added_by, version)\n             VALUES ($1, $2, $3, $4, 1)\n             RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
+  "query": "UPDATE playlist_memberships\n         SET deleted_at = NULL,\n             deleted_by = NULL,\n             version = version + 1\n         WHERE playlist_id = $1 AND track_id = $2\n         RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
   "describe": {
     "columns": [
       {
@@ -84,8 +84,6 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid",
-        "Timestamptz",
         "Uuid"
       ]
     },
@@ -99,5 +97,5 @@
       true
     ]
   },
-  "hash": "f46237917752ba5e593f2bb2f8df1717e53d377ae5a3846d829839e7f23e076f"
+  "hash": "03fd00e1a0c29bcc1f87fa5ccf478d4da2ce90658cf7cf84db8e3a454af878d3"
 }

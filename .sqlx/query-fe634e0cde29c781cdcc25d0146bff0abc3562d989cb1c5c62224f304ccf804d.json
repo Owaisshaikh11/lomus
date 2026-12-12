@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT playlist_id, track_id\n         FROM playlist_memberships\n         WHERE track_id = $1 AND deleted_at IS NOT NULL\n         ORDER BY deleted_at DESC, version DESC\n         LIMIT 1\n         FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "playlist_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "playlist_memberships",
+            "name": "playlist_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "playlist_memberships",
+            "name": "track_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fe634e0cde29c781cdcc25d0146bff0abc3562d989cb1c5c62224f304ccf804d"
+}

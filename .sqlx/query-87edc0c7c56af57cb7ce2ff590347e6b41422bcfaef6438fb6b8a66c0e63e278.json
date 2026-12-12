@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(MIN(COALESCE(s.last_pulled_seq, 0)), 0)::BIGINT AS \"min_seq!\"\n         FROM devices d\n         LEFT JOIN device_sync_state s ON s.device_id = d.device_id\n         WHERE d.revoked_at IS NULL\n           AND COALESCE(s.last_sync_at, d.created_at) >= $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min_seq!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "87edc0c7c56af57cb7ce2ff590347e6b41422bcfaef6438fb6b8a66c0e63e278"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_sync_state SET last_sync_at = now() - interval '40 days' WHERE device_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "461a9e4cbcd6ac0a7d5dcbfdb3b8332128d82d72f324e314bb31ea40a4ac73f4"
+}

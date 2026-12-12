@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog_changelog SET created_at = now() - interval '35 days' WHERE seq <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d558cc3e367ea11c1738f78dc64ebdc260677562ae601782297974c935b2216c"
+}

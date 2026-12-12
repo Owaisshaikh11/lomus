@@ -19,6 +19,14 @@ const MIGRATIONS: &[(u32, &str)] = &[
         4,
         include_str!("../../migrations/sqlite/0004_sync_conflicts.sql"),
     ),
+    (
+        5,
+        include_str!("../../migrations/sqlite/0005_resurrection_conflicts.sql"),
+    ),
+    (
+        6,
+        include_str!("../../migrations/sqlite/0006_local_trash.sql"),
+    ),
 ];
 
 pub(super) fn run_migrations(conn: &Connection) -> Result<(), CoreError> {

@@ -1,3 +1,4 @@
+use super::current_catalog_seq;
 use crate::AppState;
 use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
@@ -24,10 +25,16 @@ pub async fn get_deltas(
         .execute(&mut *tx)
         .await?;
 
-    let current_seq =
-        sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) AS \"seq!\" FROM catalog_changelog")
-            .fetch_one(&mut *tx)
-            .await?;
+    let (pruned_through_seq, current_seq) = current_catalog_seq(&mut tx).await?;
+
+    if since_seq < pruned_through_seq {
+        return Err(ServerError::gone(
+            "changelog_pruned",
+            format!(
+                "since_seq {since_seq} is behind catalog retention floor {pruned_through_seq}; fetch /catalog/snapshot"
+            ),
+        ));
+    }
 
     let rows = sqlx::query!(
         "SELECT seq, entity_type, entity_id, op, payload, origin_device_id, created_at

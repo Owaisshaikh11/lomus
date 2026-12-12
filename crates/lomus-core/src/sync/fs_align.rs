@@ -4,18 +4,20 @@ use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, write_tags_to_temp_and_verify_with_fs,
 };
 use crate::domain::{
-    CatalogEntityType, MutationOp, PendingFsOp, PendingFsOpPayload, Playlist, Track, TrackTag,
+    CatalogEntityType, LocalFileRecord, LocalTrashEntry, MutationOp, PendingFsOp,
+    PendingFsOpPayload, Playlist, Track, TrackTag,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{
     can_rename_target, is_case_only_rename, rename_path_with_retry, retry_on_sharing_violation,
 };
 use crate::scanner::update_local_files_for_dir_rename;
-use crate::store::{LocalStore, enqueue_pending_fs_op_tx};
+use crate::store::{LocalStore, enqueue_pending_fs_op_tx, remove_local_trash_tx};
 use chrono::Utc;
 use rusqlite::{OptionalExtension, params};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 use uuid::Uuid;
@@ -132,10 +134,191 @@ pub(super) fn drain_pending_fs_ops(ctx: &mut SyncDiskContext<'_>) -> Result<usiz
                     drained += 1;
                 }
             }
+            PendingFsOpPayload::DeleteFile { relative_path } => {
+                if drain_delete_file_op(ctx, &op, &relative_path)? {
+                    drained += 1;
+                }
+            }
+            PendingFsOpPayload::MoveToTrash { .. } => {
+                if drain_move_to_trash_op(ctx, &op)? {
+                    drained += 1;
+                }
+            }
+        }
+    }
+
+    // Retry any trashed Track whose resurrection restore was deferred due to a file lock.
+    for trash_entry in ctx.store.list_local_trash()? {
+        if restore_track_from_trash_if_needed(ctx, trash_entry.track_id)? {
+            drained += 1;
         }
     }
 
     Ok(drained)
+}
+
+enum DeleteFileOutcome {
+    Removed,
+    Deferred { attempts: i64, error: String },
+}
+
+fn delete_local_file_with_retry(
+    ctx: &SyncDiskContext<'_>,
+    relative_path: &str,
+) -> Result<DeleteFileOutcome, CoreError> {
+    let abs_path = ctx.library_root.join(relative_path);
+    if !abs_path.exists() {
+        ctx.store.remove_local_file_entry(relative_path)?;
+        return Ok(DeleteFileOutcome::Removed);
+    }
+
+    let (res, attempts) =
+        retry_on_sharing_violation(ctx.fs_ops, || ctx.fs_ops.remove_file(&abs_path));
+    match res {
+        Ok(()) => {
+            ctx.store.remove_local_file_entry(relative_path)?;
+            Ok(DeleteFileOutcome::Removed)
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            ctx.store.remove_local_file_entry(relative_path)?;
+            Ok(DeleteFileOutcome::Removed)
+        }
+        Err(err) if ctx.fs_ops.is_sharing_violation(&err) => Ok(DeleteFileOutcome::Deferred {
+            attempts: attempts as i64,
+            error: err.to_string(),
+        }),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn drain_delete_file_op(
+    ctx: &mut SyncDiskContext<'_>,
+    op: &PendingFsOp,
+    relative_path: &str,
+) -> Result<bool, CoreError> {
+    match delete_local_file_with_retry(ctx, relative_path)? {
+        DeleteFileOutcome::Removed => {
+            ctx.store.remove_pending_fs_op(op.op_id)?;
+            Ok(true)
+        }
+        DeleteFileOutcome::Deferred { attempts, error } => {
+            ctx.store
+                .record_pending_fs_op_error(op.op_id, attempts, &error)?;
+            ctx.deferred_count += 1;
+            ctx.warnings.push(format!(
+                "Deferred file deletion '{relative_path}' still locked ({error})"
+            ));
+            Ok(false)
+        }
+    }
+}
+
+fn drain_move_to_trash_op(
+    ctx: &mut SyncDiskContext<'_>,
+    op: &PendingFsOp,
+) -> Result<bool, CoreError> {
+    let PendingFsOpPayload::MoveToTrash {
+        from_relative_path,
+        trash_relative_path,
+        track_id,
+        codec,
+        stream_hash,
+        byte_size,
+    } = &op.payload
+    else {
+        return Ok(false);
+    };
+
+    // If the Track was resurrected while locked, cancel the stale trash move.
+    if let Some(track) = ctx
+        .store
+        .list_tracks()?
+        .into_iter()
+        .find(|t| t.track_id == *track_id)
+        && track.deleted_at.is_none()
+    {
+        ctx.store.remove_pending_fs_op(op.op_id)?;
+        return Ok(true);
+    }
+
+    let from_abs = ctx.library_root.join(from_relative_path);
+    let trash_abs = ctx.library_root.join(trash_relative_path);
+
+    // If another playlist copy of this Track already succeeded moving into .lomus/trash/,
+    // delete this secondary copy instead of overwriting the quarantined file.
+    if ctx.store.get_local_trash_for_track(*track_id)?.is_some() {
+        return match delete_local_file_with_retry(ctx, from_relative_path)? {
+            DeleteFileOutcome::Removed => {
+                ctx.store.remove_pending_fs_op(op.op_id)?;
+                Ok(true)
+            }
+            DeleteFileOutcome::Deferred { attempts, error } => {
+                ctx.store
+                    .record_pending_fs_op_error(op.op_id, attempts, &error)?;
+                ctx.deferred_count += 1;
+                ctx.warnings.push(format!(
+                    "Deferred deletion for duplicate locked file '{}' still locked ({error})",
+                    from_relative_path
+                ));
+                Ok(false)
+            }
+        };
+    }
+
+    if !from_abs.exists() && trash_abs.exists() {
+        ctx.store.record_local_trash(&LocalTrashEntry {
+            trash_id: 0,
+            track_id: *track_id,
+            codec: codec.clone(),
+            stream_hash: stream_hash.clone(),
+            original_relative_path: from_relative_path.clone(),
+            trash_relative_path: trash_relative_path.clone(),
+            byte_size: *byte_size,
+            trashed_at: Utc::now(),
+        })?;
+        ctx.store.remove_local_file_entry(from_relative_path)?;
+        ctx.store.remove_pending_fs_op(op.op_id)?;
+        return Ok(true);
+    }
+    if !from_abs.exists() {
+        ctx.store.remove_local_file_entry(from_relative_path)?;
+        ctx.store.remove_pending_fs_op(op.op_id)?;
+        return Ok(true);
+    }
+
+    if let Some(parent) = trash_abs.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let (res, attempts) = rename_path_with_retry(ctx.fs_ops, &from_abs, &trash_abs, false);
+    match res {
+        Ok(()) => {
+            ctx.store.record_local_trash(&LocalTrashEntry {
+                trash_id: 0,
+                track_id: *track_id,
+                codec: codec.clone(),
+                stream_hash: stream_hash.clone(),
+                original_relative_path: from_relative_path.clone(),
+                trash_relative_path: trash_relative_path.clone(),
+                byte_size: *byte_size,
+                trashed_at: Utc::now(),
+            })?;
+            ctx.store.remove_local_file_entry(from_relative_path)?;
+            ctx.store.remove_pending_fs_op(op.op_id)?;
+            Ok(true)
+        }
+        Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+            ctx.store
+                .record_pending_fs_op_error(op.op_id, attempts as i64, &err.to_string())?;
+            ctx.deferred_count += 1;
+            ctx.warnings.push(format!(
+                "Deferred move to trash '{}' -> '{}' still locked ({err})",
+                from_relative_path, trash_relative_path
+            ));
+            Ok(false)
+        }
+        Err(err) => Err(err.into()),
+    }
 }
 
 fn drain_write_tags_op(
@@ -237,7 +420,7 @@ pub(super) fn align_local_playlist_dir(
                 .ok()
                 .is_some_and(|p| {
                     p.playlist_id != playlist.playlist_id
-                        && p.name.eq_ignore_ascii_case(&playlist.name)
+                        && p.name.to_lowercase() == playlist.name.to_lowercase()
                 })
     });
     if pending_outbox_collides {
@@ -252,12 +435,13 @@ pub(super) fn align_local_playlist_dir(
         .map(|m| m.track_id)
         .collect();
 
+    let playlist_name_ci = playlist.name.to_lowercase();
     let old_names: HashSet<String> = ctx
         .store
         .list_local_files()?
         .into_iter()
         .filter(|lf| {
-            lf.playlist_name.eq_ignore_ascii_case(&playlist.name)
+            lf.playlist_name.to_lowercase() == playlist_name_ci
                 && lf.playlist_name != playlist.name
                 && lf
                     .track_id
@@ -442,8 +626,12 @@ pub(crate) fn materialize_track_tags_on_disk(
         .list_pending_fs_ops()?
         .into_iter()
         .filter_map(|op| match op.payload {
-            PendingFsOpPayload::WriteTags { relative_path, .. } => Some(relative_path),
+            PendingFsOpPayload::WriteTags { relative_path, .. }
+            | PendingFsOpPayload::DeleteFile { relative_path, .. } => Some(relative_path),
             PendingFsOpPayload::RenameFile {
+                from_relative_path, ..
+            }
+            | PendingFsOpPayload::MoveToTrash {
                 from_relative_path, ..
             } => Some(from_relative_path),
             PendingFsOpPayload::RenameDir { .. } => None,
@@ -555,4 +743,307 @@ fn update_local_file_stat_and_digest(
         )?;
         Ok(())
     })
+}
+
+pub(super) fn trash_or_delete_track_files(
+    ctx: &mut SyncDiskContext<'_>,
+    track: &Track,
+) -> Result<(), CoreError> {
+    let local_files: Vec<LocalFileRecord> = ctx
+        .store
+        .list_local_files()?
+        .into_iter()
+        .filter(|lf| {
+            lf.track_id == Some(track.track_id)
+                || (lf.codec == track.codec && lf.stream_hash == track.stream_hash)
+        })
+        .collect();
+
+    if local_files.is_empty() {
+        return Ok(());
+    }
+
+    let mut moved_to_trash = ctx
+        .store
+        .get_local_trash_for_track(track.track_id)?
+        .is_some();
+
+    for lf in local_files {
+        let abs_path = ctx.library_root.join(&lf.relative_path);
+        if !abs_path.exists() {
+            ctx.store.remove_local_file_entry(&lf.relative_path)?;
+            continue;
+        }
+
+        if !moved_to_trash {
+            let trash_rel = format!(".lomus/trash/{}_{}", track.track_id, lf.filename);
+            let trash_abs = ctx.library_root.join(&trash_rel);
+            if let Some(parent) = trash_abs.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let (res, attempts) = rename_path_with_retry(ctx.fs_ops, &abs_path, &trash_abs, false);
+            match res {
+                Ok(()) => {
+                    ctx.store.record_local_trash(&LocalTrashEntry {
+                        trash_id: 0,
+                        track_id: track.track_id,
+                        codec: track.codec.clone(),
+                        stream_hash: track.stream_hash.clone(),
+                        original_relative_path: lf.relative_path.clone(),
+                        trash_relative_path: trash_rel,
+                        byte_size: lf.file_size,
+                        trashed_at: Utc::now(),
+                    })?;
+                    ctx.store.remove_local_file_entry(&lf.relative_path)?;
+                    moved_to_trash = true;
+                }
+                Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+                    ctx.store.enqueue_pending_fs_op(
+                        &PendingFsOpPayload::MoveToTrash {
+                            from_relative_path: lf.relative_path.clone(),
+                            trash_relative_path: trash_rel,
+                            track_id: track.track_id,
+                            codec: track.codec.clone(),
+                            stream_hash: track.stream_hash.clone(),
+                            byte_size: lf.file_size,
+                        },
+                        attempts as i64,
+                        &err.to_string(),
+                    )?;
+                    ctx.deferred_count += 1;
+                    ctx.warnings.push(format!(
+                        "Deferred move to trash for locked file '{}': {err}",
+                        lf.relative_path
+                    ));
+                }
+                Err(err) => return Err(err.into()),
+            }
+        } else {
+            remove_or_defer_local_file(ctx, &lf.relative_path)?;
+        }
+    }
+
+    Ok(())
+}
+
+pub(super) fn delete_membership_local_file(
+    ctx: &mut SyncDiskContext<'_>,
+    playlist_id: Uuid,
+    track_id: Uuid,
+) -> Result<(), CoreError> {
+    let Some(playlist) = ctx
+        .store
+        .list_playlists()?
+        .into_iter()
+        .find(|p| p.playlist_id == playlist_id)
+    else {
+        return Ok(());
+    };
+    let Some(track) = ctx
+        .store
+        .list_tracks()?
+        .into_iter()
+        .find(|t| t.track_id == track_id)
+    else {
+        return Ok(());
+    };
+
+    if track.deleted_at.is_some() {
+        return trash_or_delete_track_files(ctx, &track);
+    }
+
+    let playlist_name_ci = playlist.name.to_lowercase();
+    let membership_files: Vec<LocalFileRecord> = ctx
+        .store
+        .list_local_files()?
+        .into_iter()
+        .filter(|lf| {
+            lf.playlist_name.to_lowercase() == playlist_name_ci
+                && (lf.track_id == Some(track.track_id)
+                    || (lf.codec == track.codec && lf.stream_hash == track.stream_hash))
+        })
+        .collect();
+
+    for lf in membership_files {
+        remove_or_defer_local_file(ctx, &lf.relative_path)?;
+    }
+
+    Ok(())
+}
+
+fn remove_or_defer_local_file(
+    ctx: &mut SyncDiskContext<'_>,
+    relative_path: &str,
+) -> Result<(), CoreError> {
+    if let DeleteFileOutcome::Deferred { attempts, error } =
+        delete_local_file_with_retry(ctx, relative_path)?
+    {
+        ctx.store.enqueue_pending_fs_op(
+            &PendingFsOpPayload::DeleteFile {
+                relative_path: relative_path.to_string(),
+            },
+            attempts,
+            &error,
+        )?;
+        ctx.deferred_count += 1;
+        ctx.warnings.push(format!(
+            "Deferred deletion for locked file '{relative_path}': {error}"
+        ));
+    }
+    Ok(())
+}
+
+/// Restores a resurrected **Track** from `<Library Root>/.lomus/trash/` into a live **Playlist**.
+pub(super) fn restore_track_from_trash_if_needed(
+    ctx: &mut SyncDiskContext<'_>,
+    track_id: Uuid,
+) -> Result<bool, CoreError> {
+    let Some(trash_entry) = ctx.store.get_local_trash_for_track(track_id)? else {
+        return Ok(false);
+    };
+    let Some(track) = ctx
+        .store
+        .list_tracks()?
+        .into_iter()
+        .find(|t| t.track_id == track_id && t.deleted_at.is_none())
+    else {
+        return Ok(false);
+    };
+
+    let playlists: std::collections::HashMap<Uuid, Playlist> = ctx
+        .store
+        .list_playlists()?
+        .into_iter()
+        .filter(|p| p.deleted_at.is_none())
+        .map(|p| (p.playlist_id, p))
+        .collect();
+    let live_playlists: Vec<&Playlist> = ctx
+        .store
+        .list_playlist_memberships()?
+        .into_iter()
+        .filter(|m| m.track_id == track_id && m.deleted_at.is_none())
+        .filter_map(|m| playlists.get(&m.playlist_id))
+        .collect();
+
+    let original_playlist = trash_entry
+        .original_relative_path
+        .split('/')
+        .next()
+        .unwrap_or("");
+    let original_playlist_ci = original_playlist.to_lowercase();
+    let Some(target_playlist) = live_playlists
+        .iter()
+        .copied()
+        .find(|p| p.name.to_lowercase() == original_playlist_ci)
+        .or_else(|| live_playlists.first().copied())
+    else {
+        return Ok(false);
+    };
+
+    let trash_abs = ctx.library_root.join(&trash_entry.trash_relative_path);
+    if !trash_abs.exists() {
+        ctx.store.remove_local_trash_for_track(track_id)?;
+        return Ok(false);
+    }
+
+    let dest_rel = format!("{}/{}", target_playlist.name, track.canonical_filename);
+    let dest_abs = ctx.library_root.join(&dest_rel);
+    if let Some(parent) = dest_abs.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    if dest_abs.exists() {
+        let same_stream = inspect_audio_file(&dest_abs)
+            .is_ok_and(|info| info.codec == track.codec && info.stream_hash == track.stream_hash);
+        if !same_stream {
+            ctx.deferred_count += 1;
+            ctx.warnings.push(format!(
+                "Deferred restore from trash '{}': destination '{}' already exists with different content",
+                trash_entry.trash_relative_path, dest_rel
+            ));
+            return Ok(false);
+        }
+        let (rm_res, _) =
+            retry_on_sharing_violation(ctx.fs_ops, || ctx.fs_ops.remove_file(&trash_abs));
+        match rm_res {
+            Ok(()) => {}
+            Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+                ctx.deferred_count += 1;
+                ctx.warnings.push(format!(
+                    "Deferred cleanup of redundant trash '{}' -> '{}': {err}",
+                    trash_entry.trash_relative_path, dest_rel
+                ));
+                return Ok(false);
+            }
+            Err(err) => return Err(err.into()),
+        }
+    } else {
+        let (res, _) = rename_path_with_retry(ctx.fs_ops, &trash_abs, &dest_abs, false);
+        match res {
+            Ok(()) => {}
+            Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+                ctx.deferred_count += 1;
+                ctx.warnings.push(format!(
+                    "Deferred restore from trash '{}' -> '{}': {err}",
+                    trash_entry.trash_relative_path, dest_rel
+                ));
+                return Ok(false);
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+
+    let meta = fs::metadata(&dest_abs)?;
+    let file_size = meta.len() as i64;
+    let mtime_ns = meta
+        .modified()?
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(0);
+    let tags_digest = inspect_audio_file(&dest_abs)
+        .map(|info| info.tags.digest())
+        .unwrap_or_default();
+
+    ctx.store.with_tx(|conn| {
+        let scan_id: i64 = conn
+            .query_row(
+                "SELECT value FROM local_state WHERE key = 'scan_counter'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        conn.execute(
+            "INSERT INTO local_files (
+                relative_path, playlist_name, filename, file_size, mtime_ns,
+                codec, stream_hash, track_id, last_tags_digest, last_seen_scan_id
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(relative_path) DO UPDATE SET
+                playlist_name = excluded.playlist_name,
+                filename = excluded.filename,
+                file_size = excluded.file_size,
+                mtime_ns = excluded.mtime_ns,
+                codec = excluded.codec,
+                stream_hash = excluded.stream_hash,
+                track_id = excluded.track_id,
+                last_tags_digest = excluded.last_tags_digest,
+                last_seen_scan_id = excluded.last_seen_scan_id",
+            params![
+                dest_rel,
+                target_playlist.name,
+                track.canonical_filename,
+                file_size,
+                mtime_ns,
+                track.codec,
+                track.stream_hash,
+                track.track_id.to_string(),
+                tags_digest,
+                scan_id,
+            ],
+        )?;
+        remove_local_trash_tx(conn, track_id)?;
+        Ok(())
+    })?;
+    Ok(true)
 }

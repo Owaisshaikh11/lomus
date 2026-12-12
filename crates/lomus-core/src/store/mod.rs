@@ -3,11 +3,15 @@ mod catalog;
 mod conflicts;
 mod fs_ops;
 mod migrations;
+mod trash;
 
 pub(crate) use blobs::cache_cover_art_tx;
-pub(crate) use catalog::{read_pending_outbox, upsert_local_cover_art, upsert_local_track_tag};
+pub(crate) use catalog::{
+    extract_outbox_entity_sets, read_pending_outbox, upsert_local_cover_art, upsert_local_track_tag,
+};
 pub(crate) use conflicts::upsert_local_sync_conflict;
 pub(crate) use fs_ops::enqueue_pending_fs_op_tx;
+pub(crate) use trash::remove_local_trash_tx;
 
 use crate::domain::SyncMode;
 use crate::error::CoreError;
@@ -177,7 +181,7 @@ pub(crate) fn set_kv(conn: &Connection, key: &str, value: &str) -> Result<(), Co
     Ok(())
 }
 
-pub(super) fn parse_dt(raw: &str) -> Result<DateTime<Utc>, CoreError> {
+pub(crate) fn parse_dt(raw: &str) -> Result<DateTime<Utc>, CoreError> {
     DateTime::parse_from_rfc3339(raw)
         .map(|dt| dt.with_timezone(&Utc))
         .map_err(|err| {

@@ -1,5 +1,6 @@
 use crate::domain::{
-    BlobDeliveryState, BlobKind, CatalogEntityType, ConflictResolution, MutationOp, SyncConflict,
+    BlobDeliveryState, BlobKind, CatalogEntityType, ConflictResolution, CoverArtBlob, MutationOp,
+    Playlist, PlaylistMembership, SyncConflict, Track, TrackTag,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -254,4 +255,24 @@ pub struct PruneConflictsResponse {
 pub struct CoverArtGcResponse {
     pub deleted_art_hashes: Vec<String>,
     pub deleted_r2_keys: Vec<String>,
+}
+
+/// Full live **Catalog** snapshot returned by `GET /catalog/snapshot` when `catalog_changelog` has pruned past `since_seq`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogSnapshotResponse {
+    pub current_seq: i64,
+    pub playlists: Vec<Playlist>,
+    pub tracks: Vec<Track>,
+    pub playlist_memberships: Vec<PlaylistMembership>,
+    pub track_tags: Vec<TrackTag>,
+    pub cover_art_blobs: Vec<CoverArtBlob>,
+    pub sync_conflicts: Vec<SyncConflict>,
+}
+
+/// Response body for `POST /catalog/prune`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PruneCatalogResponse {
+    pub pruned_changelog_entries: u64,
+    pub pruned_tombstones: u64,
+    pub pruned_through_seq: i64,
 }

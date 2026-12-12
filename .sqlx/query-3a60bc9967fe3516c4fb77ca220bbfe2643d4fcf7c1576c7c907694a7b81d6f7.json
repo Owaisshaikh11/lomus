@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tt.track_id, tt.field_name, tt.field_value, tt.edited_at, tt.edited_by, tt.version\n         FROM track_tags tt\n         JOIN tracks t ON t.track_id = tt.track_id\n         WHERE t.deleted_at IS NULL\n         ORDER BY tt.track_id ASC, tt.field_name ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "field_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "field_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_value"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "edited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "edited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "edited_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "edited_by"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3a60bc9967fe3516c4fb77ca220bbfe2643d4fcf7c1576c7c907694a7b81d6f7"
+}

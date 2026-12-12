@@ -21,9 +21,9 @@ pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{
     ALL_TRACK_TAG_FIELDS, BlobDeliveryState, BlobKind, CONFLICT_PRUNE_DAYS, CatalogEntityType,
     ConflictKind, ConflictResolution, CoverArtBlob, DEFAULT_MAX_CLOCK_SKEW_SECS, LocalFileRecord,
-    MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload, Playlist,
-    PlaylistMembership, ScanSummary, SyncConflict, SyncMode, SyncOutboxItem, Track, TrackTag,
-    truncate_utc_micros, validate_track_tag_field,
+    LocalTrashEntry, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload,
+    Playlist, PlaylistMembership, ScanSummary, SyncConflict, SyncMode, SyncOutboxItem,
+    TRASH_RETENTION_DAYS, Track, TrackTag, truncate_utc_micros, validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};
@@ -38,11 +38,12 @@ pub use p2p::{
 pub use protocol::{
     ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,
     CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest, CatalogMutationsResponse,
-    CollisionErrorDetails, CoverArtGcResponse, DeviceInfo, DevicesListResponse, InitDeviceRequest,
-    InitDeviceResponse, MutationItem, P2pHealthResponse, PendingBlobSource, PendingBlobsResponse,
-    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
-    PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse, StageCompleteRequest,
-    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
+    CatalogSnapshotResponse, CollisionErrorDetails, CoverArtGcResponse, DeviceInfo,
+    DevicesListResponse, InitDeviceRequest, InitDeviceResponse, MutationItem, P2pHealthResponse,
+    PendingBlobSource, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
+    PresignUploadResponse, PresignUploadStatus, PruneCatalogResponse, PruneConflictsResponse,
+    ResolveConflictRequest, ResolveConflictResponse, StageCompleteRequest, StageCompleteResponse,
+    StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,

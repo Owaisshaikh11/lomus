@@ -6,8 +6,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use chrono::{DateTime, Duration, Utc};
 use lomus_core::{
-    AppliedMutation, CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictResolution, MutationOp,
-    Playlist, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
+    AppliedMutation, CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictKind, ConflictResolution,
+    MutationOp, Playlist, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
     SyncConflict, Track, TrackTag, truncate_utc_micros, validate_track_tag_field,
 };
 use sqlx::{Postgres, Transaction};
@@ -138,6 +138,12 @@ async fn publish_reverted_value(
     server_now: DateTime<Utc>,
     conflict: &SyncConflict,
 ) -> Result<AppliedMutation, ServerError> {
+    if conflict.conflict_kind == ConflictKind::Resurrection {
+        return Err(ServerError::bad_request(
+            "unsupported_resolution",
+            "resurrection notices cannot be reverted via conflict resolution",
+        ));
+    }
     let losing_value = conflict.losing_value.as_deref();
     match conflict.entity_type {
         CatalogEntityType::TrackTag => {

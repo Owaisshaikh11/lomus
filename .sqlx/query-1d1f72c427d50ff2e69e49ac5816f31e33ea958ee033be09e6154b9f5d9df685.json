@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tracks t\n         WHERE t.deleted_at IS NOT NULL\n           AND t.deleted_at < $1\n           AND NOT EXISTS (\n               SELECT 1 FROM playlist_memberships pm WHERE pm.track_id = t.track_id\n           )\n           AND COALESCE((\n               SELECT MAX(c.seq)\n               FROM catalog_changelog c\n               WHERE c.entity_type = 'track'\n                 AND c.entity_id = t.track_id::text\n                 AND c.op = 'tombstone'\n           ), $3) <= $2\n         RETURNING t.track_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "track_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1d1f72c427d50ff2e69e49ac5816f31e33ea958ee033be09e6154b9f5d9df685"
+}

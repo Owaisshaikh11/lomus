@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE blob_deliveries\n         SET state = 'not_needed',\n             updated_at = now()\n         WHERE blob_kind = 'track'\n           AND blob_id = $1\n           AND (state = 'pending' OR device_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3da3b0ca192350ad566e71772df9fc2af6fea414fdd5938e82e78d3a4256a436"
+}

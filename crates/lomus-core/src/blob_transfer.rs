@@ -85,6 +85,22 @@ pub(crate) struct BlobTransferContext<'a> {
     pub retry_policy: TransferRetryPolicy,
 }
 
+fn queue_ack(
+    acks_to_send: &mut Vec<BlobAckItem>,
+    acked_keys: &mut HashSet<(BlobKind, String)>,
+    blob_kind: BlobKind,
+    blob_id: String,
+    state: BlobDeliveryState,
+) {
+    if acked_keys.insert((blob_kind, blob_id.clone())) {
+        acks_to_send.push(BlobAckItem {
+            blob_kind,
+            blob_id,
+            state,
+        });
+    }
+}
+
 pub(crate) async fn transfer_missing_blobs(
     ctx: &mut SyncDiskContext<'_>,
     net: &BlobTransferContext<'_>,
@@ -112,28 +128,14 @@ pub(crate) async fn transfer_missing_blobs(
     let pending_resp: PendingBlobsResponse =
         get_json(client, &format!("{server_url}/blobs/pending"), token).await?;
     let r2_enabled = pending_resp.r2_enabled;
-    let uploads_needed = pending_resp.uploads_needed;
+    let initial_uploads_needed = pending_resp.uploads_needed;
     let mut pending_sources: HashMap<(BlobKind, String), PendingBlobSource> = HashMap::new();
     for entry in pending_resp.pending {
         pending_sources.insert((entry.blob_kind, entry.blob_id.clone()), entry);
     }
 
-    // Stage locally-held blobs needed by offline remote Devices to R2 when enabled.
-    if r2_enabled && net.sync_mode != SyncMode::LocalOnly && !uploads_needed.is_empty() {
-        stage_needed_blobs_to_r2(ctx, net, &uploads_needed, &mut stats).await?;
-    }
-
     let mut acks_to_send: Vec<BlobAckItem> = Vec::new();
     let mut acked_keys: HashSet<(BlobKind, String)> = HashSet::new();
-    let mut push_ack = |kind: BlobKind, blob_id: String, state: BlobDeliveryState| {
-        if acked_keys.insert((kind, blob_id.clone())) {
-            acks_to_send.push(BlobAckItem {
-                blob_kind: kind,
-                blob_id,
-                state,
-            });
-        }
-    };
 
     let active_playlists: HashMap<Uuid, Playlist> = ctx
         .store
@@ -192,8 +194,22 @@ pub(crate) async fn transfer_missing_blobs(
                 target_playlists,
             )?;
             if pending_sources.contains_key(&(BlobKind::Track, id_str.clone())) {
-                push_ack(BlobKind::Track, id_str, BlobDeliveryState::Delivered);
+                queue_ack(
+                    &mut acks_to_send,
+                    &mut acked_keys,
+                    BlobKind::Track,
+                    id_str,
+                    BlobDeliveryState::Delivered,
+                );
             }
+        } else if let Some(trash_entry) = ctx.store.get_local_trash_for_track(track.track_id)?
+            && ctx
+                .library_root
+                .join(&trash_entry.trash_relative_path)
+                .exists()
+        {
+            // Restore from .lomus/trash/ was deferred (e.g., locked file); avoid triggering a duplicate transfer.
+            continue;
         } else {
             tracks_needing_download.push((track, target_playlists.clone()));
         }
@@ -220,7 +236,13 @@ pub(crate) async fn transfer_missing_blobs(
                 .is_some()
             {
                 if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
-                    push_ack(BlobKind::CoverArt, art_hash, BlobDeliveryState::Delivered);
+                    queue_ack(
+                        &mut acks_to_send,
+                        &mut acked_keys,
+                        BlobKind::CoverArt,
+                        art_hash,
+                        BlobDeliveryState::Delivered,
+                    );
                 }
             } else {
                 let mime = cover_art_meta
@@ -251,7 +273,13 @@ pub(crate) async fn transfer_missing_blobs(
                 .is_some()
             {
                 if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
-                    push_ack(BlobKind::CoverArt, art_hash, BlobDeliveryState::Delivered);
+                    queue_ack(
+                        &mut acks_to_send,
+                        &mut acked_keys,
+                        BlobKind::CoverArt,
+                        art_hash,
+                        BlobDeliveryState::Delivered,
+                    );
                 }
             } else {
                 let mime = cover_art_meta
@@ -269,7 +297,9 @@ pub(crate) async fn transfer_missing_blobs(
     for (kind, blob_id) in pending_sources.keys() {
         match kind {
             BlobKind::Track if !needed_track_ids.contains(blob_id) => {
-                push_ack(
+                queue_ack(
+                    &mut acks_to_send,
+                    &mut acked_keys,
                     BlobKind::Track,
                     blob_id.clone(),
                     BlobDeliveryState::NotNeeded,
@@ -281,13 +311,17 @@ pub(crate) async fn transfer_missing_blobs(
                     .resolve_local_cover_art_path(ctx.library_root, blob_id)?
                     .is_some()
                 {
-                    push_ack(
+                    queue_ack(
+                        &mut acks_to_send,
+                        &mut acked_keys,
                         BlobKind::CoverArt,
                         blob_id.clone(),
                         BlobDeliveryState::Delivered,
                     );
                 } else {
-                    push_ack(
+                    queue_ack(
+                        &mut acks_to_send,
+                        &mut acked_keys,
                         BlobKind::CoverArt,
                         blob_id.clone(),
                         BlobDeliveryState::NotNeeded,
@@ -296,6 +330,25 @@ pub(crate) async fn transfer_missing_blobs(
             }
             _ => {}
         }
+    }
+
+    // Flush early local Delivered/NotNeeded acks before computing R2 uploads so a Device
+    // holding a resurrected or restored track locally stages it for remote Devices in the same sync.
+    let had_early_delivered = acks_to_send
+        .iter()
+        .any(|a| a.state == BlobDeliveryState::Delivered);
+    let uploads_needed =
+        if had_early_delivered && r2_enabled && net.sync_mode != SyncMode::LocalOnly {
+            flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
+            let refreshed: PendingBlobsResponse =
+                get_json(client, &format!("{server_url}/blobs/pending"), token).await?;
+            refreshed.uploads_needed
+        } else {
+            initial_uploads_needed
+        };
+
+    if r2_enabled && net.sync_mode != SyncMode::LocalOnly && !uploads_needed.is_empty() {
+        stage_needed_blobs_to_r2(ctx, net, &uploads_needed, &mut stats).await?;
     }
 
     let needs_p2p_discovery = net.sync_mode != SyncMode::CloudOnly
@@ -378,7 +431,13 @@ pub(crate) async fn transfer_missing_blobs(
         ctx.store
             .remove_pending_download(BlobKind::CoverArt, &art_hash)?;
         stats.downloaded_cover_arts += 1;
-        push_ack(BlobKind::CoverArt, art_hash, BlobDeliveryState::Delivered);
+        queue_ack(
+            &mut acks_to_send,
+            &mut acked_keys,
+            BlobKind::CoverArt,
+            art_hash,
+            BlobDeliveryState::Delivered,
+        );
 
         for tid in referencing_tracks {
             materialize_track_tags_on_disk(ctx, tid)?;
@@ -472,7 +531,13 @@ pub(crate) async fn transfer_missing_blobs(
         materialize_track_tags_on_disk(ctx, track.track_id)?;
 
         stats.downloaded_tracks += 1;
-        push_ack(BlobKind::Track, track_id_str, BlobDeliveryState::Delivered);
+        queue_ack(
+            &mut acks_to_send,
+            &mut acked_keys,
+            BlobKind::Track,
+            track_id_str,
+            BlobDeliveryState::Delivered,
+        );
     }
 
     if !acks_to_send.is_empty() {

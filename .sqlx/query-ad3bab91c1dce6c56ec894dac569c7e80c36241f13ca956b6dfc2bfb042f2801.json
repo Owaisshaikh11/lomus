@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pruned_through_seq FROM catalog_retention WHERE id = 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pruned_through_seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "catalog_retention",
+            "name": "pruned_through_seq"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ad3bab91c1dce6c56ec894dac569c7e80c36241f13ca956b6dfc2bfb042f2801"
+}

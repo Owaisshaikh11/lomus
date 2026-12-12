@@ -708,6 +708,23 @@ async fn has_pending_active_device(
     tx: &mut Transaction<'_, Postgres>,
     blob: BlobRef<'_>,
 ) -> Result<bool, ServerError> {
+    if blob.kind == BlobKind::Track {
+        let Ok(track_id) = Uuid::parse_str(blob.id) else {
+            return Ok(false);
+        };
+        let is_live = sqlx::query_scalar!(
+            "SELECT deleted_at IS NULL FROM tracks WHERE track_id = $1 FOR UPDATE",
+            track_id,
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten()
+        .unwrap_or(false);
+        if !is_live {
+            return Ok(false);
+        }
+    }
+
     let still_pending = sqlx::query_scalar!(
         "SELECT EXISTS (
             SELECT 1
@@ -896,7 +913,7 @@ async fn sync_catalog_blob_state(
     Ok(())
 }
 
-async fn delete_r2_objects(r2: &R2Client, keys: &[String]) {
+pub(crate) async fn delete_r2_objects(r2: &R2Client, keys: &[String]) {
     for key in keys {
         if let Err(err) = r2.delete_object(key).await {
             tracing::warn!(r2_key = %key, error = %err, "failed deleting staged R2 object");

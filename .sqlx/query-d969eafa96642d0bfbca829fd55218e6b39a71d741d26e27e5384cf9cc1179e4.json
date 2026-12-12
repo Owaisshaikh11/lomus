@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.track_id\n         FROM tracks t\n         JOIN playlist_memberships pm ON pm.track_id = t.track_id\n         WHERE pm.playlist_id = $1 AND pm.deleted_at IS NULL\n         ORDER BY t.track_id\n         FOR UPDATE OF t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tracks",
+            "name": "track_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d969eafa96642d0bfbca829fd55218e6b39a71d741d26e27e5384cf9cc1179e4"
+}

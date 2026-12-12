@@ -46,6 +46,8 @@ pub fn try_router(pool: PgPool, config: ServerConfig) -> Result<Router, ServerEr
         .route("/devices/endpoint", post(routes::devices::update_endpoint))
         .route("/catalog/mutations", post(routes::catalog::post_mutations))
         .route("/catalog/deltas", get(routes::catalog::get_deltas))
+        .route("/catalog/snapshot", get(routes::catalog::get_snapshot))
+        .route("/catalog/prune", post(routes::catalog::post_prune_catalog))
         .route(
             "/conflicts/{id}/resolve",
             post(routes::conflicts::post_resolve_conflict),

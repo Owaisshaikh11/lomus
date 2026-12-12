@@ -24,6 +24,9 @@ pub enum ServerError {
     NotFound { code: String, message: String },
 
     #[error("{message}")]
+    Gone { code: String, message: String },
+
+    #[error("{message}")]
     TooManyRequests {
         code: String,
         message: String,
@@ -71,6 +74,13 @@ impl ServerError {
 
     pub fn not_found(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::NotFound {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn gone(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::Gone {
             code: code.into(),
             message: message.into(),
         }
@@ -144,6 +154,7 @@ impl IntoResponse for ServerError {
                 collision,
             } => (StatusCode::CONFLICT, code, message, collision),
             Self::NotFound { code, message } => (StatusCode::NOT_FOUND, code, message, None),
+            Self::Gone { code, message } => (StatusCode::GONE, code, message, None),
             Self::TooManyRequests { code, message, .. } => {
                 (StatusCode::TOO_MANY_REQUESTS, code, message, None)
             }
