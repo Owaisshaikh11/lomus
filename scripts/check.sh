@@ -96,6 +96,9 @@ if [ -z "$(git config --get core.hooksPath 2>/dev/null || true)" ] && [ -d .gith
 fi
 
 export DATABASE_URL="${DATABASE_URL:-postgres://postgres:postgres@127.0.0.1:5432/lomus_dev}"
+# Cap parallel build/link jobs and test threads by default to avoid swap thrashing on 15-16 GiB hosts.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"
+test_threads="${LOMUS_TEST_THREADS:-4}"
 
 ensure_service "Postgres" "lomus-pg" 5432
 ensure_service "RustFS S3" "lomus-s3" 9000
@@ -110,5 +113,5 @@ cargo sqlx prepare --check --workspace -- --all-targets
 
 ensure_r2_env
 
-echo "==> cargo test --workspace"
-cargo test --workspace
+echo "==> cargo test --workspace (--test-threads=$test_threads, CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS)"
+cargo test --workspace -- --test-threads="$test_threads"
