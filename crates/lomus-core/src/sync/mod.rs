@@ -5,6 +5,7 @@ mod hygiene;
 mod pull;
 mod push;
 mod reconcile;
+mod seed_reconcile;
 
 pub use conflicts::resolve_conflict;
 pub use devices::{
@@ -14,6 +15,10 @@ pub use devices::{
 pub(crate) use fs_align::materialize_track_tags_on_disk;
 pub use hygiene::{ignore_duplicate_pair, remove_duplicate_ignore};
 pub use push::{update_canonical_filename, update_track_tags};
+pub use seed_reconcile::{
+    SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary, apply_seed_reconciliation,
+    plan_seed_reconciliation, reconcile_seed_library,
+};
 
 use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
@@ -105,6 +110,7 @@ pub struct SyncSummary {
     pub downloaded_cover_arts: usize,
     pub resumed_downloads: usize,
     pub acked_blobs: usize,
+    pub seed_reconcile: Option<SeedReconcileOutcome>,
     pub warnings: Vec<String>,
 }
 
@@ -152,6 +158,16 @@ pub async fn sync_device_with_options(
     credentials: &dyn CredentialStore,
     opts: SyncOptions<'_>,
 ) -> Result<SyncSummary, CoreError> {
+    sync_device_with_options_and_confirm(store, credentials, opts, None).await
+}
+
+/// Runs [`sync_device`] with custom [`SyncOptions`] and an explicit seed-reconciliation confirmation hook.
+pub async fn sync_device_with_options_and_confirm(
+    store: &LocalStore,
+    credentials: &dyn CredentialStore,
+    opts: SyncOptions<'_>,
+    reconcile_confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
+) -> Result<SyncSummary, CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
     let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
     let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
@@ -188,69 +204,31 @@ pub async fn sync_device_with_options(
 
     let client = reqwest::Client::new();
 
-    // 1. Pull Catalog deltas before scanning newly added files so they match Catalog identities,
-    //    deferring disk writes for entities with pending local outbox edits until after push.
-    let initial_deltas = pull_deltas(store, &client, &server_url, &token).await?;
-    let mut pulled_deltas = initial_deltas.len();
-    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(store)?;
-    let (deferred_tracks, deferred_playlists) = materialize_pulled_deltas_filtering(
-        &mut ctx,
-        &initial_deltas,
-        &pending_tracks,
-        &pending_playlists,
-    )?;
-
-    // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
-    let (mut scan, mut tracks_needing_catalog_tags, _) =
-        scan_library_internal(store, &library_root, opts.fs_ops)?;
-    if let Some(pre) = pre_scan_summary {
-        scan.hashed_files += pre.hashed_files;
-        scan.enqueued_mutations += pre.enqueued_mutations;
-        scan.adopted_tag_edits += pre.adopted_tag_edits;
-        scan.sanitized_renames += pre.sanitized_renames;
-    }
-    tracks_needing_catalog_tags.extend(pre_pull_tracks_needing_tags);
-    ctx.deferred_count += scan.deferred_fs_ops;
-    ctx.warnings.extend(scan.warnings.clone());
-
-    // 3. Reconcile offline-scanned outbox Tracks against pulled Catalog identities.
-    let reconciled_tracks = reconcile_outbox_with_catalog(&mut ctx)?;
-
-    let (pending_tracks_after_merge, _) = pending_outbox_entity_sets(store)?;
-    for track_id in &tracks_needing_catalog_tags {
-        if !pending_tracks_after_merge.contains(track_id) {
-            materialize_track_tags_on_disk(&mut ctx, *track_id)?;
-        }
-    }
-
-    // 4. Push pending sync_outbox batches, retiring only mutations confirmed in `applied`,
-    //    and auto-disambiguating `409 case_collision` responses with ` (2)`.
-    let (pushed_mutations, collision_pulled_deltas) =
-        push_outbox_batches(&mut ctx, &client, &server_url, &token).await?;
-    pulled_deltas += collision_pulled_deltas;
-
-    if pushed_mutations > 0 {
-        let post_push = pull_deltas(store, &client, &server_url, &token).await?;
-        pulled_deltas += post_push.len();
-        materialize_pulled_deltas(&mut ctx, &post_push)?;
-    }
-
-    // Converge tracks/playlists deferred across initial pull/push or remapped during Phase 3 merge.
-    if !deferred_playlists.is_empty() {
-        let playlists = store.list_playlists()?;
-        for playlist_id in deferred_playlists {
-            if let Some(p) = playlists.iter().find(|p| p.playlist_id == playlist_id) {
-                align_local_playlist_dir(&mut ctx, p)?;
-            }
-        }
-    }
-    let mut final_tracks: HashSet<Uuid> = deferred_tracks.into_iter().collect();
-    final_tracks.extend(reconciled_tracks);
-    final_tracks.extend(tracks_needing_catalog_tags);
-    for track_id in final_tracks {
-        align_local_track_filenames(&mut ctx, track_id)?;
-        materialize_track_tags_on_disk(&mut ctx, track_id)?;
-    }
+    let (scan, pushed_mutations, pulled_deltas, seed_reconcile) = if let Some(outcome) =
+        maybe_auto_seed_reconcile(
+            &mut ctx,
+            credentials,
+            &client,
+            &server_url,
+            &token,
+            reconcile_confirm,
+        )
+        .await?
+    {
+        let pulled = outcome.pulled_entries;
+        (ScanSummary::default(), 0, pulled, Some(outcome))
+    } else {
+        let (scan, pushed, pulled) = run_standard_sync_phases(
+            &mut ctx,
+            &client,
+            &server_url,
+            &token,
+            pre_scan_summary,
+            pre_pull_tracks_needing_tags,
+        )
+        .await?;
+        (scan, pushed, pulled, None)
+    };
 
     // 5. Stage pending blobs to R2 (when enabled), download missing audio and Cover Art blobs
     //    via LAN P2P or R2 presigned fallback, verify hashes, place into Playlists, and ack.
@@ -288,8 +266,120 @@ pub async fn sync_device_with_options(
         downloaded_cover_arts: phase5.downloaded_cover_arts,
         resumed_downloads: phase5.resumed_downloads,
         acked_blobs: phase5.acked_blobs,
+        seed_reconcile,
         warnings: ctx.warnings,
     })
+}
+
+async fn maybe_auto_seed_reconcile(
+    ctx: &mut SyncDiskContext<'_>,
+    credentials: &dyn CredentialStore,
+    client: &reqwest::Client,
+    server_url: &str,
+    token: &str,
+    reconcile_confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
+) -> Result<Option<SeedReconcileOutcome>, CoreError> {
+    let should_check = ctx.store.get_last_pulled_seq()? == 0
+        && ctx.store.pending_outbox()?.is_empty()
+        && ctx.store.list_local_files()?.is_empty()
+        && seed_reconcile::library_has_audio_files(ctx.library_root)?;
+    if !should_check {
+        return Ok(None);
+    }
+
+    let snapshot = pull::fetch_catalog_snapshot(client, server_url, token).await?;
+    if snapshot.current_seq <= 0 {
+        return Ok(None);
+    }
+
+    let plan = seed_reconcile::build_plan_from_snapshot(ctx.library_root, snapshot)?;
+    if plan.summary.matched_tracks == 0 && plan.summary.tombstoned_files == 0 {
+        return Ok(None);
+    }
+    let confirmed = reconcile_confirm.is_none_or(|cb| cb(&plan.summary));
+    if !confirmed {
+        return Err(CoreError::ReconcileAborted);
+    }
+
+    let outcome = apply_seed_reconciliation(ctx.store, credentials, ctx.fs_ops, plan).await?;
+    ctx.deferred_count += outcome.deferred_fs_ops;
+    ctx.warnings.extend(outcome.warnings.clone());
+    Ok(Some(outcome))
+}
+
+async fn run_standard_sync_phases(
+    ctx: &mut SyncDiskContext<'_>,
+    client: &reqwest::Client,
+    server_url: &str,
+    token: &str,
+    pre_scan_summary: Option<ScanSummary>,
+    pre_pull_tracks_needing_tags: Vec<Uuid>,
+) -> Result<(ScanSummary, usize, usize), CoreError> {
+    // 1. Pull Catalog deltas before scanning newly added files so they match Catalog identities,
+    //    deferring disk writes for entities with pending local outbox edits until after push.
+    let initial_deltas = pull_deltas(ctx.store, client, server_url, token).await?;
+    let mut pulled_deltas = initial_deltas.len();
+    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(ctx.store)?;
+    let (deferred_tracks, deferred_playlists) = materialize_pulled_deltas_filtering(
+        ctx,
+        &initial_deltas,
+        &pending_tracks,
+        &pending_playlists,
+    )?;
+
+    // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
+    let (mut scan, mut tracks_needing_catalog_tags, _) =
+        scan_library_internal(ctx.store, ctx.library_root, ctx.fs_ops)?;
+    if let Some(pre) = pre_scan_summary {
+        scan.hashed_files += pre.hashed_files;
+        scan.enqueued_mutations += pre.enqueued_mutations;
+        scan.adopted_tag_edits += pre.adopted_tag_edits;
+        scan.sanitized_renames += pre.sanitized_renames;
+    }
+    tracks_needing_catalog_tags.extend(pre_pull_tracks_needing_tags);
+    ctx.deferred_count += scan.deferred_fs_ops;
+    ctx.warnings.extend(scan.warnings.clone());
+
+    // 3. Reconcile offline-scanned outbox Tracks against pulled Catalog identities.
+    let reconciled_tracks = reconcile_outbox_with_catalog(ctx)?;
+
+    let (pending_tracks_after_merge, _) = pending_outbox_entity_sets(ctx.store)?;
+    for track_id in &tracks_needing_catalog_tags {
+        if !pending_tracks_after_merge.contains(track_id) {
+            materialize_track_tags_on_disk(ctx, *track_id)?;
+        }
+    }
+
+    // 4. Push pending sync_outbox batches, retiring only mutations confirmed in `applied`,
+    //    and auto-disambiguating `409 case_collision` responses with ` (2)`.
+    let (pushed_mutations, collision_pulled_deltas) =
+        push_outbox_batches(ctx, client, server_url, token).await?;
+    pulled_deltas += collision_pulled_deltas;
+
+    if pushed_mutations > 0 {
+        let post_push = pull_deltas(ctx.store, client, server_url, token).await?;
+        pulled_deltas += post_push.len();
+        materialize_pulled_deltas(ctx, &post_push)?;
+    }
+
+    // Converge tracks/playlists deferred across initial pull/push or remapped during Phase 3 merge.
+    if !deferred_playlists.is_empty() {
+        let playlists = ctx.store.list_playlists()?;
+        for playlist_id in deferred_playlists {
+            if let Some(p) = playlists.iter().find(|p| p.playlist_id == playlist_id) {
+                align_local_playlist_dir(ctx, p)?;
+            }
+        }
+    }
+    let mut final_tracks: HashSet<Uuid> = deferred_tracks.into_iter().collect();
+    final_tracks.extend(reconciled_tracks);
+    final_tracks.extend(tracks_needing_catalog_tags);
+    for track_id in final_tracks {
+        align_local_track_filenames(ctx, track_id)?;
+        materialize_track_tags_on_disk(ctx, track_id)?;
+    }
+
+    Ok((scan, pushed_mutations, pulled_deltas))
 }
 
 pub(crate) fn parse_http_error(status: StatusCode, body: String) -> CoreError {

@@ -341,6 +341,8 @@ pub struct CatalogSnapshotResponse {
     pub sync_conflicts: Vec<SyncConflict>,
     #[serde(default)]
     pub duplicate_ignores: Vec<DuplicateIgnore>,
+    #[serde(default)]
+    pub tombstoned_tracks: Vec<Track>,
 }
 
 /// Response body for `POST /catalog/prune`.

@@ -44,6 +44,9 @@ pub enum CoreError {
     #[error("device is not initialized")]
     NotInitialized,
 
+    #[error("seed reconciliation aborted by user")]
+    ReconcileAborted,
+
     #[error("server returned status {status}: {body}")]
     ServerError { status: u16, body: String },
 

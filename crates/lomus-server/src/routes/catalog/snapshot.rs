@@ -43,7 +43,8 @@ pub async fn get_snapshot(
         })
         .collect();
 
-    let track_rows = sqlx::query!(
+    let track_rows = sqlx::query_as!(
+        Track,
         "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
                 channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
                 blob_state, date_added, version, deleted_at, deleted_by
@@ -53,27 +54,19 @@ pub async fn get_snapshot(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let tracks = track_rows
-        .into_iter()
-        .map(|row| Track {
-            track_id: row.track_id,
-            codec: row.codec,
-            stream_hash: row.stream_hash,
-            byte_size: row.byte_size,
-            duration_ms: row.duration_ms,
-            sample_rate_hz: row.sample_rate_hz,
-            channels: row.channels,
-            bit_depth: row.bit_depth,
-            canonical_filename: row.canonical_filename,
-            filename_edited_at: row.filename_edited_at,
-            filename_edited_by: row.filename_edited_by,
-            blob_state: row.blob_state,
-            date_added: row.date_added,
-            version: row.version,
-            deleted_at: row.deleted_at,
-            deleted_by: row.deleted_by,
-        })
-        .collect();
+
+    let tombstoned_tracks = sqlx::query_as!(
+        Track,
+        "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                blob_state, date_added, version, deleted_at, deleted_by
+         FROM tracks
+         WHERE deleted_at IS NOT NULL
+         ORDER BY track_id ASC"
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let tracks = track_rows;
 
     let membership_rows = sqlx::query!(
         "SELECT pm.playlist_id, pm.track_id, pm.added_at, pm.added_by, pm.version,
@@ -190,5 +183,6 @@ pub async fn get_snapshot(
         cover_art_blobs,
         sync_conflicts,
         duplicate_ignores,
+        tombstoned_tracks,
     }))
 }
