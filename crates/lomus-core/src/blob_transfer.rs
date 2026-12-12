@@ -5,7 +5,7 @@ use crate::domain::{
     SyncMode, Track,
 };
 use crate::error::CoreError;
-use crate::fs_ops::{FsOps, retry_on_sharing_violation};
+use crate::fs_ops::{FsOps, read_file_stat, retry_on_sharing_violation};
 use crate::p2p::{
     DeviceDiscovery, DiscoveredDevice, DiscoverySource, build_pinned_https_client,
     device_https_base_url, ensure_tls_identity,
@@ -31,7 +31,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Debug, Default)]
@@ -99,6 +99,57 @@ fn queue_ack(
             state,
         });
     }
+}
+
+struct CoverArtCollection<'a> {
+    store: &'a LocalStore,
+    library_root: &'a Path,
+    cover_art_meta: &'a HashMap<String, String>,
+    pending_sources: &'a HashMap<(BlobKind, String), PendingBlobSource>,
+    referenced_art_hashes: &'a mut HashSet<String>,
+    missing_cover_arts: &'a mut BTreeMap<String, (String, Vec<Uuid>)>,
+    acks_to_send: &'a mut Vec<BlobAckItem>,
+    acked_keys: &'a mut HashSet<(BlobKind, String)>,
+}
+
+fn collect_cover_art_requirement(
+    col: &mut CoverArtCollection<'_>,
+    art_hash: String,
+    track_id: Option<Uuid>,
+) -> Result<(), CoreError> {
+    col.referenced_art_hashes.insert(art_hash.clone());
+    if col
+        .store
+        .resolve_local_cover_art_path(col.library_root, &art_hash)?
+        .is_some()
+    {
+        if col
+            .pending_sources
+            .contains_key(&(BlobKind::CoverArt, art_hash.clone()))
+        {
+            queue_ack(
+                col.acks_to_send,
+                col.acked_keys,
+                BlobKind::CoverArt,
+                art_hash,
+                BlobDeliveryState::Delivered,
+            );
+        }
+        return Ok(());
+    }
+    let mime = col
+        .cover_art_meta
+        .get(&art_hash)
+        .cloned()
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    let entry = col
+        .missing_cover_arts
+        .entry(art_hash)
+        .or_insert_with(|| (mime, Vec::new()));
+    if let Some(tid) = track_id {
+        entry.1.push(tid);
+    }
+    Ok(())
 }
 
 pub(crate) async fn transfer_missing_blobs(
@@ -223,37 +274,23 @@ pub(crate) async fn transfer_missing_blobs(
         .collect();
     let mut missing_cover_arts: BTreeMap<String, (String, Vec<Uuid>)> = BTreeMap::new();
     let mut referenced_art_hashes: HashSet<String> = HashSet::new();
+    let mut art_collection = CoverArtCollection {
+        store: ctx.store,
+        library_root: ctx.library_root,
+        cover_art_meta: &cover_art_meta,
+        pending_sources: &pending_sources,
+        referenced_art_hashes: &mut referenced_art_hashes,
+        missing_cover_arts: &mut missing_cover_arts,
+        acks_to_send: &mut acks_to_send,
+        acked_keys: &mut acked_keys,
+    };
 
     for tag in ctx.store.list_all_track_tags()? {
         if tag.field_name == "cover_art_hash"
             && let Some(art_hash) = tag.field_value
             && needed_track_ids.contains(&tag.track_id.to_string())
         {
-            referenced_art_hashes.insert(art_hash.clone());
-            if ctx
-                .store
-                .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
-                .is_some()
-            {
-                if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
-                    queue_ack(
-                        &mut acks_to_send,
-                        &mut acked_keys,
-                        BlobKind::CoverArt,
-                        art_hash,
-                        BlobDeliveryState::Delivered,
-                    );
-                }
-            } else {
-                let mime = cover_art_meta
-                    .get(&art_hash)
-                    .cloned()
-                    .unwrap_or_else(|| "application/octet-stream".to_string());
-                missing_cover_arts
-                    .entry(art_hash)
-                    .and_modify(|(_, tids)| tids.push(tag.track_id))
-                    .or_insert_with(|| (mime, vec![tag.track_id]));
-            }
+            collect_cover_art_requirement(&mut art_collection, art_hash, Some(tag.track_id))?;
         }
     }
 
@@ -266,30 +303,7 @@ pub(crate) async fn transfer_missing_blobs(
             .into_iter()
             .flatten()
         {
-            referenced_art_hashes.insert(art_hash.clone());
-            if ctx
-                .store
-                .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
-                .is_some()
-            {
-                if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
-                    queue_ack(
-                        &mut acks_to_send,
-                        &mut acked_keys,
-                        BlobKind::CoverArt,
-                        art_hash,
-                        BlobDeliveryState::Delivered,
-                    );
-                }
-            } else {
-                let mime = cover_art_meta
-                    .get(&art_hash)
-                    .cloned()
-                    .unwrap_or_else(|| "application/octet-stream".to_string());
-                missing_cover_arts
-                    .entry(art_hash)
-                    .or_insert_with(|| (mime, Vec::new()));
-            }
+            collect_cover_art_requirement(&mut art_collection, art_hash, None)?;
         }
     }
 
@@ -1381,13 +1395,7 @@ fn record_file_stat(
     dest_path: &Path,
     tags_digest: &str,
 ) -> Result<(), CoreError> {
-    let meta = fs::metadata(dest_path)?;
-    let file_size = meta.len() as i64;
-    let mtime_ns = meta
-        .modified()?
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0);
+    let (file_size, mtime_ns) = read_file_stat(dest_path)?;
     store.record_local_file_entry(&LocalFileRecord {
         relative_path: rel_path.to_string(),
         playlist_name: playlist_name.to_string(),

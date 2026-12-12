@@ -1,4 +1,5 @@
-use super::lww::{CatalogFollowUp, LwwOutcome};
+use super::lww::{CatalogFollowUp, MutationOutcome};
+use super::rows::{PlaylistMembershipRow, PlaylistRow, TrackRow};
 use crate::error::ServerError;
 use chrono::{DateTime, Utc};
 use lomus_core::{
@@ -14,7 +15,7 @@ pub(super) async fn apply_membership_tombstone(
     server_now: DateTime<Utc>,
     membership: &PlaylistMembership,
     r2_keys_to_delete: &mut Vec<String>,
-) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
+) -> Result<MutationOutcome<serde_json::Value>, ServerError> {
     // Lock the parent Track first (canonical order: playlists -> tracks -> playlist_memberships)
     // so concurrent membership upserts/tombstones serialize on the Track's orphan check.
     let _track_lock = sqlx::query_scalar!(
@@ -24,7 +25,8 @@ pub(super) async fn apply_membership_tombstone(
     .fetch_optional(&mut **tx)
     .await?;
 
-    let existing = sqlx::query!(
+    let existing = sqlx::query_as!(
+        PlaylistMembershipRow,
         "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
          FROM playlist_memberships
          WHERE playlist_id = $1 AND track_id = $2
@@ -39,7 +41,7 @@ pub(super) async fn apply_membership_tombstone(
     })?;
 
     if existing.deleted_at.is_some() {
-        return Ok(LwwOutcome::kept(existing.version, None));
+        return Ok(MutationOutcome::kept(existing.version, None));
     }
 
     if existing.version != base_version {
@@ -50,7 +52,8 @@ pub(super) async fn apply_membership_tombstone(
     }
 
     let deleted_at = truncate_utc_micros(server_now);
-    let row = sqlx::query!(
+    let row = sqlx::query_as!(
+        PlaylistMembershipRow,
         "UPDATE playlist_memberships
          SET deleted_at = $3,
              deleted_by = $4,
@@ -65,15 +68,7 @@ pub(super) async fn apply_membership_tombstone(
     .fetch_one(&mut **tx)
     .await?;
 
-    let updated = PlaylistMembership {
-        playlist_id: row.playlist_id,
-        track_id: row.track_id,
-        added_at: row.added_at,
-        added_by: row.added_by,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    };
+    let updated: PlaylistMembership = row.into();
 
     let mut follow_ups = Vec::new();
     tombstone_track_if_orphan(
@@ -86,7 +81,7 @@ pub(super) async fn apply_membership_tombstone(
     )
     .await?;
 
-    Ok(LwwOutcome::Applied {
+    Ok(MutationOutcome::Applied {
         payload: serde_json::to_value(&updated)?,
         new_version: updated.version,
         op: MutationOp::Tombstone,
@@ -102,8 +97,9 @@ pub(super) async fn apply_playlist_tombstone(
     server_now: DateTime<Utc>,
     playlist: &Playlist,
     r2_keys_to_delete: &mut Vec<String>,
-) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
-    let existing = sqlx::query!(
+) -> Result<MutationOutcome<serde_json::Value>, ServerError> {
+    let existing = sqlx::query_as!(
+        PlaylistRow,
         "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
          FROM playlists
          WHERE playlist_id = $1
@@ -115,7 +111,7 @@ pub(super) async fn apply_playlist_tombstone(
     .ok_or_else(|| ServerError::not_found("playlist_not_found", "playlist does not exist"))?;
 
     if existing.deleted_at.is_some() {
-        return Ok(LwwOutcome::kept(existing.version, None));
+        return Ok(MutationOutcome::kept(existing.version, None));
     }
 
     if existing.version != base_version {
@@ -139,7 +135,8 @@ pub(super) async fn apply_playlist_tombstone(
     .await?;
 
     let deleted_at = truncate_utc_micros(server_now);
-    let row = sqlx::query!(
+    let row = sqlx::query_as!(
+        PlaylistRow,
         "UPDATE playlists
          SET deleted_at = $2,
              deleted_by = $3,
@@ -153,17 +150,10 @@ pub(super) async fn apply_playlist_tombstone(
     .fetch_one(&mut **tx)
     .await?;
 
-    let updated = Playlist {
-        playlist_id: row.playlist_id,
-        name: row.name,
-        name_edited_at: row.name_edited_at,
-        name_edited_by: row.name_edited_by,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    };
+    let updated: Playlist = row.into();
 
-    let tombstoned_memberships = sqlx::query!(
+    let tombstoned_memberships = sqlx::query_as!(
+        PlaylistMembershipRow,
         "UPDATE playlist_memberships
          SET deleted_at = $2,
              deleted_by = $3,
@@ -180,15 +170,7 @@ pub(super) async fn apply_playlist_tombstone(
     let mut follow_ups = Vec::new();
     for m_row in tombstoned_memberships {
         let track_id = m_row.track_id;
-        follow_ups.push(membership_follow_up(PlaylistMembership {
-            playlist_id: m_row.playlist_id,
-            track_id,
-            added_at: m_row.added_at,
-            added_by: m_row.added_by,
-            version: m_row.version,
-            deleted_at: m_row.deleted_at,
-            deleted_by: m_row.deleted_by,
-        })?);
+        follow_ups.push(membership_follow_up(m_row.into())?);
         tombstone_track_if_orphan(
             tx,
             track_id,
@@ -200,7 +182,7 @@ pub(super) async fn apply_playlist_tombstone(
         .await?;
     }
 
-    Ok(LwwOutcome::Applied {
+    Ok(MutationOutcome::Applied {
         payload: serde_json::to_value(&updated)?,
         new_version: updated.version,
         op: MutationOp::Tombstone,
@@ -216,7 +198,7 @@ pub(super) async fn apply_track_tombstone(
     server_now: DateTime<Utc>,
     track: &Track,
     r2_keys_to_delete: &mut Vec<String>,
-) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
+) -> Result<MutationOutcome<serde_json::Value>, ServerError> {
     let existing = sqlx::query!(
         "SELECT version, deleted_at FROM tracks WHERE track_id = $1 FOR UPDATE",
         track.track_id,
@@ -226,7 +208,7 @@ pub(super) async fn apply_track_tombstone(
     .ok_or_else(|| ServerError::not_found("track_not_found", "track does not exist"))?;
 
     if existing.deleted_at.is_some() {
-        return Ok(LwwOutcome::kept(existing.version, None));
+        return Ok(MutationOutcome::kept(existing.version, None));
     }
 
     if existing.version != base_version {
@@ -248,7 +230,8 @@ pub(super) async fn apply_track_tombstone(
         .and_then(|v| v.as_i64())
         .unwrap_or(existing.version + 1);
 
-    let tombstoned_memberships = sqlx::query!(
+    let tombstoned_memberships = sqlx::query_as!(
+        PlaylistMembershipRow,
         "UPDATE playlist_memberships
          SET deleted_at = $2,
              deleted_by = $3,
@@ -264,18 +247,10 @@ pub(super) async fn apply_track_tombstone(
 
     let mut follow_ups = Vec::with_capacity(tombstoned_memberships.len());
     for m_row in tombstoned_memberships {
-        follow_ups.push(membership_follow_up(PlaylistMembership {
-            playlist_id: m_row.playlist_id,
-            track_id: m_row.track_id,
-            added_at: m_row.added_at,
-            added_by: m_row.added_by,
-            version: m_row.version,
-            deleted_at: m_row.deleted_at,
-            deleted_by: m_row.deleted_by,
-        })?);
+        follow_ups.push(membership_follow_up(m_row.into())?);
     }
 
-    Ok(LwwOutcome::Applied {
+    Ok(MutationOutcome::Applied {
         payload: follow_up.payload,
         new_version,
         op: MutationOp::Tombstone,
@@ -325,7 +300,8 @@ async fn tombstone_track_if_live(
     deleted_at: DateTime<Utc>,
     r2_keys_to_delete: &mut Vec<String>,
 ) -> Result<Option<CatalogFollowUp>, ServerError> {
-    let Some(row) = sqlx::query!(
+    let Some(row) = sqlx::query_as!(
+        TrackRow,
         "UPDATE tracks
          SET deleted_at = $2,
              deleted_by = $3,
@@ -371,24 +347,7 @@ async fn tombstone_track_if_live(
         r2_keys_to_delete.push(r2_key);
     }
 
-    let track = Track {
-        track_id: row.track_id,
-        codec: row.codec,
-        stream_hash: row.stream_hash,
-        byte_size: row.byte_size,
-        duration_ms: row.duration_ms,
-        sample_rate_hz: row.sample_rate_hz,
-        channels: row.channels,
-        bit_depth: row.bit_depth,
-        canonical_filename: row.canonical_filename,
-        filename_edited_at: row.filename_edited_at,
-        filename_edited_by: row.filename_edited_by,
-        blob_state: row.blob_state,
-        date_added: row.date_added,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    };
+    let track: Track = row.into();
 
     Ok(Some(CatalogFollowUp {
         entity_type: CatalogEntityType::Track,

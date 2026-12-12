@@ -1,16 +1,15 @@
-use super::state::{KnownCatalogState, LockedPaths};
+use super::state::KnownCatalogState;
 use crate::audio::is_supported_audio_file;
 use crate::domain::{PendingFsOpPayload, ScanSummary};
 use crate::error::CoreError;
-use crate::fs_ops::{FsOps, rename_path_with_retry};
+use crate::fs_ops::{FsOps, read_file_stat, rename_path_with_retry};
 use crate::sanitize::{disambiguate_playlist_name, sanitize_playlist_name};
-use crate::store::enqueue_pending_fs_op_tx;
+use crate::store::{LockedPaths, enqueue_pending_fs_op_tx};
 use chrono::Utc;
 use rusqlite::{Connection, params};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 use uuid::Uuid;
 
 pub(super) struct ScannedEntry {
@@ -157,7 +156,7 @@ pub(super) fn collect_and_sanitize_entries(
                 });
                 continue;
             }
-            let (file_size, mtime_ns) = stat_file(&file_path)?;
+            let (file_size, mtime_ns) = read_file_stat(&file_path)?;
             results.push(ScannedEntry {
                 relative_path,
                 playlist_name: playlist_name.clone(),
@@ -246,19 +245,8 @@ pub(crate) fn update_local_files_for_dir_rename(
     Ok(())
 }
 
-fn stat_file(path: &Path) -> Result<(i64, i64), CoreError> {
-    let meta = fs::metadata(path)?;
-    let file_size = meta.len() as i64;
-    let mtime_ns = meta
-        .modified()?
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0);
-    Ok((file_size, mtime_ns))
-}
-
 pub(super) fn refresh_stat(entry: &mut ScannedEntry) -> Result<(), CoreError> {
-    let (file_size, mtime_ns) = stat_file(&entry.file_path)?;
+    let (file_size, mtime_ns) = read_file_stat(&entry.file_path)?;
     entry.file_size = file_size;
     entry.mtime_ns = mtime_ns;
     Ok(())

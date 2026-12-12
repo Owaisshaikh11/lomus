@@ -1,13 +1,14 @@
 use super::current_catalog_seq;
 use super::lww::SyncConflictRow;
+use super::rows::{PlaylistMembershipRow, PlaylistRow, TrackRow, TrackTagRow};
 use crate::AppState;
 use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
 use axum::Json;
 use axum::extract::State;
-use lomus_core::{
-    CatalogSnapshotResponse, CoverArtBlob, Playlist, PlaylistMembership, Track, TrackTag,
-};
+use lomus_core::CatalogSnapshotResponse;
+
+use lomus_core::CoverArtBlob;
 
 /// `GET /catalog/snapshot` — returns a consistent full snapshot of all live **Catalog** entities.
 pub async fn get_snapshot(
@@ -21,7 +22,8 @@ pub async fn get_snapshot(
 
     let (_, current_seq) = current_catalog_seq(&mut tx).await?;
 
-    let playlist_rows = sqlx::query!(
+    let playlist_rows = sqlx::query_as!(
+        PlaylistRow,
         "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
          FROM playlists
          WHERE deleted_at IS NULL
@@ -29,20 +31,10 @@ pub async fn get_snapshot(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let playlists = playlist_rows
-        .into_iter()
-        .map(|row| Playlist {
-            playlist_id: row.playlist_id,
-            name: row.name,
-            name_edited_at: row.name_edited_at,
-            name_edited_by: row.name_edited_by,
-            version: row.version,
-            deleted_at: row.deleted_at,
-            deleted_by: row.deleted_by,
-        })
-        .collect();
+    let playlists = playlist_rows.into_iter().map(Into::into).collect();
 
-    let track_rows = sqlx::query!(
+    let track_rows = sqlx::query_as!(
+        TrackRow,
         "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
                 channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
                 blob_state, date_added, version, deleted_at, deleted_by
@@ -52,29 +44,10 @@ pub async fn get_snapshot(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let tracks = track_rows
-        .into_iter()
-        .map(|row| Track {
-            track_id: row.track_id,
-            codec: row.codec,
-            stream_hash: row.stream_hash,
-            byte_size: row.byte_size,
-            duration_ms: row.duration_ms,
-            sample_rate_hz: row.sample_rate_hz,
-            channels: row.channels,
-            bit_depth: row.bit_depth,
-            canonical_filename: row.canonical_filename,
-            filename_edited_at: row.filename_edited_at,
-            filename_edited_by: row.filename_edited_by,
-            blob_state: row.blob_state,
-            date_added: row.date_added,
-            version: row.version,
-            deleted_at: row.deleted_at,
-            deleted_by: row.deleted_by,
-        })
-        .collect();
+    let tracks = track_rows.into_iter().map(Into::into).collect();
 
-    let membership_rows = sqlx::query!(
+    let membership_rows = sqlx::query_as!(
+        PlaylistMembershipRow,
         "SELECT pm.playlist_id, pm.track_id, pm.added_at, pm.added_by, pm.version,
                 pm.deleted_at, pm.deleted_by
          FROM playlist_memberships pm
@@ -85,20 +58,10 @@ pub async fn get_snapshot(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let playlist_memberships = membership_rows
-        .into_iter()
-        .map(|row| PlaylistMembership {
-            playlist_id: row.playlist_id,
-            track_id: row.track_id,
-            added_at: row.added_at,
-            added_by: row.added_by,
-            version: row.version,
-            deleted_at: row.deleted_at,
-            deleted_by: row.deleted_by,
-        })
-        .collect();
+    let playlist_memberships = membership_rows.into_iter().map(Into::into).collect();
 
-    let tag_rows = sqlx::query!(
+    let tag_rows = sqlx::query_as!(
+        TrackTagRow,
         "SELECT tt.track_id, tt.field_name, tt.field_value, tt.edited_at, tt.edited_by, tt.version
          FROM track_tags tt
          JOIN tracks t ON t.track_id = tt.track_id
@@ -107,17 +70,7 @@ pub async fn get_snapshot(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let track_tags = tag_rows
-        .into_iter()
-        .map(|row| TrackTag {
-            track_id: row.track_id,
-            field_name: row.field_name,
-            field_value: row.field_value,
-            edited_at: row.edited_at,
-            edited_by: row.edited_by,
-            version: row.version,
-        })
-        .collect();
+    let track_tags = tag_rows.into_iter().map(Into::into).collect();
 
     let cover_rows = sqlx::query!(
         "SELECT art_hash, mime_type, byte_size, r2_key, created_at

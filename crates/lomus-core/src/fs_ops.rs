@@ -2,7 +2,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 use uuid::Uuid;
 
 /// OS-edge adapter for filesystem mutations and sharing-violation detection/retry policy.
@@ -139,4 +139,15 @@ pub(crate) fn rename_path_with_retry(
     }
 
     retry_on_sharing_violation(fs_ops, || do_rename(from, to))
+}
+
+pub(crate) fn read_file_stat(path: &Path) -> io::Result<(i64, i64)> {
+    let meta = fs::metadata(path)?;
+    let file_size = meta.len() as i64;
+    let mtime_ns = meta
+        .modified()?
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(0);
+    Ok((file_size, mtime_ns))
 }

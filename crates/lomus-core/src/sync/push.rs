@@ -2,7 +2,6 @@ use super::SyncDiskContext;
 use super::fs_align::{align_local_track_filenames, materialize_track_tags_on_disk};
 use super::parse_http_error;
 use super::pull::{materialize_pulled_deltas, pull_deltas};
-use super::reconcile::load_track_from_conn;
 use crate::audio::{CoverArtData, EMBEDDED_TAG_FIELDS};
 use crate::domain::{
     CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOpPayload, Playlist, Track, TrackTag,
@@ -17,11 +16,10 @@ use crate::protocol::{
 use crate::sanitize::{
     disambiguate_canonical_filename, disambiguate_playlist_name, sanitize_canonical_filename,
 };
-use crate::scanner::{
-    coalesce_track_tag_outbox, enqueue_outbox, update_local_files_for_dir_rename,
-};
+use crate::scanner::{coalesce_track_tag_outbox, update_local_files_for_dir_rename};
 use crate::store::{
-    LocalStore, enqueue_pending_fs_op_tx, parse_dt, read_pending_outbox, upsert_local_cover_art,
+    LocalStore, enqueue_outbox, enqueue_pending_fs_op_tx, get_playlist_tx, get_track_tx,
+    read_pending_outbox, track_exists_tx, upsert_local_cover_art,
 };
 use chrono::Utc;
 use reqwest::StatusCode;
@@ -123,15 +121,7 @@ pub fn update_track_tags(
 
             coalesce_track_tag_outbox(conn, &tag, existing_version, now)?;
 
-            let track_in_catalog: bool = conn
-                .query_row(
-                    "SELECT 1 FROM tracks WHERE track_id = ?1",
-                    params![track_id.to_string()],
-                    |_| Ok(true),
-                )
-                .optional()?
-                .unwrap_or(false);
-            if track_in_catalog {
+            if track_exists_tx(conn, track_id)? {
                 conn.execute(
                     "INSERT INTO track_tags (
                         track_id, field_name, field_value, edited_at, edited_by, version
@@ -221,7 +211,7 @@ pub fn update_canonical_filename(
         let mut track = match track {
             Some(t) => t,
             None => {
-                let Some(t) = load_track_from_conn(conn, track_id)? else {
+                let Some(t) = get_track_tx(conn, track_id)? else {
                     return Err(CoreError::TrackNotFound(track_id));
                 };
                 t
@@ -458,32 +448,14 @@ fn resolve_case_collision_in_outbox(
                         continue;
                     }
 
-                    let from_dir = library_root.join(&old_name);
-                    let to_dir = library_root.join(&disambig);
-                    if from_dir.exists() && !to_dir.exists() {
-                        let (res, attempts) = retry_on_sharing_violation(*fs_ops, || {
-                            fs_ops.rename_dir(&from_dir, &to_dir)
-                        });
-                        match res {
-                            Ok(()) => {
-                                update_local_files_for_dir_rename(conn, &old_name, &disambig)?;
-                            }
-                            Err(err) if fs_ops.is_sharing_violation(&err) => {
-                                enqueue_pending_fs_op_tx(
-                                    conn,
-                                    &PendingFsOpPayload::RenameDir {
-                                        from_name: old_name.clone(),
-                                        to_name: disambig.clone(),
-                                    },
-                                    attempts as i64,
-                                    &err.to_string(),
-                                    &Utc::now().to_rfc3339(),
-                                )?;
-                                *deferred_count += 1;
-                            }
-                            Err(err) => return Err(err.into()),
-                        }
-                    }
+                    rename_playlist_dir_for_collision(
+                        conn,
+                        library_root,
+                        &old_name,
+                        &disambig,
+                        *fs_ops,
+                        deferred_count,
+                    )?;
 
                     active_playlists_ci.insert(disambig.to_lowercase(), playlist.playlist_id);
                     playlist.name = disambig.clone();
@@ -555,7 +527,7 @@ fn resolve_case_collision_in_outbox(
             match c.entity_type {
                 CatalogEntityType::Track => {
                     if let Ok(track_id) = Uuid::parse_str(&c.entity_id)
-                        && let Some(mut track) = load_track_from_conn(conn, track_id)?
+                        && let Some(mut track) = get_track_tx(conn, track_id)?
                     {
                         let old_name = track.canonical_filename.clone();
                         let disambig = disambiguate_canonical_filename(&old_name, |cand| {
@@ -601,7 +573,7 @@ fn resolve_case_collision_in_outbox(
                 }
                 CatalogEntityType::Playlist => {
                     if let Ok(playlist_id) = Uuid::parse_str(&c.entity_id)
-                        && let Some(mut playlist) = load_playlist_from_conn(conn, playlist_id)?
+                        && let Some(mut playlist) = get_playlist_tx(conn, playlist_id)?
                     {
                         let old_name = playlist.name.clone();
                         let disambig = disambiguate_playlist_name(&old_name, |cand| {
@@ -610,34 +582,14 @@ fn resolve_case_collision_in_outbox(
                                 .is_some_and(|&id| id != playlist_id)
                         });
                         if disambig != old_name {
-                            let from_dir = library_root.join(&old_name);
-                            let to_dir = library_root.join(&disambig);
-                            if from_dir.exists() && !to_dir.exists() {
-                                let (res, attempts) = retry_on_sharing_violation(*fs_ops, || {
-                                    fs_ops.rename_dir(&from_dir, &to_dir)
-                                });
-                                match res {
-                                    Ok(()) => {
-                                        update_local_files_for_dir_rename(
-                                            conn, &old_name, &disambig,
-                                        )?;
-                                    }
-                                    Err(err) if fs_ops.is_sharing_violation(&err) => {
-                                        enqueue_pending_fs_op_tx(
-                                            conn,
-                                            &PendingFsOpPayload::RenameDir {
-                                                from_name: old_name.clone(),
-                                                to_name: disambig.clone(),
-                                            },
-                                            attempts as i64,
-                                            &err.to_string(),
-                                            &Utc::now().to_rfc3339(),
-                                        )?;
-                                        *deferred_count += 1;
-                                    }
-                                    Err(err) => return Err(err.into()),
-                                }
-                            }
+                            rename_playlist_dir_for_collision(
+                                conn,
+                                library_root,
+                                &old_name,
+                                &disambig,
+                                *fs_ops,
+                                deferred_count,
+                            )?;
                             let base_version = playlist.version;
                             let now = Utc::now();
                             playlist.name = disambig.clone();
@@ -741,40 +693,39 @@ fn rename_local_files_for_track_collision(
     Ok(())
 }
 
-fn load_playlist_from_conn(
+fn rename_playlist_dir_for_collision(
     conn: &Connection,
-    playlist_id: Uuid,
-) -> Result<Option<Playlist>, CoreError> {
-    let row = conn
-        .query_row(
-            "SELECT playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by
-             FROM playlists WHERE playlist_id = ?1",
-            params![playlist_id.to_string()],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, i64>(4)?,
-                    r.get::<_, Option<String>>(5)?,
-                    r.get::<_, Option<String>>(6)?,
-                ))
-            },
-        )
-        .optional()?;
-    let Some((id, name, edited_at, edited_by, version, deleted_at, deleted_by)) = row else {
-        return Ok(None);
-    };
-    Ok(Some(Playlist {
-        playlist_id: Uuid::parse_str(&id)?,
-        name,
-        name_edited_at: parse_dt(&edited_at)?,
-        name_edited_by: Uuid::parse_str(&edited_by)?,
-        version,
-        deleted_at: deleted_at.as_deref().map(parse_dt).transpose()?,
-        deleted_by: deleted_by.as_deref().map(Uuid::parse_str).transpose()?,
-    }))
+    library_root: &Path,
+    old_name: &str,
+    new_name: &str,
+    fs_ops: &dyn FsOps,
+    deferred_count: &mut usize,
+) -> Result<(), CoreError> {
+    let from_dir = library_root.join(old_name);
+    let to_dir = library_root.join(new_name);
+    if !from_dir.exists() || to_dir.exists() {
+        return Ok(());
+    }
+    let (res, attempts) =
+        retry_on_sharing_violation(fs_ops, || fs_ops.rename_dir(&from_dir, &to_dir));
+    match res {
+        Ok(()) => update_local_files_for_dir_rename(conn, old_name, new_name),
+        Err(err) if fs_ops.is_sharing_violation(&err) => {
+            enqueue_pending_fs_op_tx(
+                conn,
+                &PendingFsOpPayload::RenameDir {
+                    from_name: old_name.to_string(),
+                    to_name: new_name.to_string(),
+                },
+                attempts as i64,
+                &err.to_string(),
+                &Utc::now().to_rfc3339(),
+            )?;
+            *deferred_count += 1;
+            Ok(())
+        }
+        Err(err) => Err(err.into()),
+    }
 }
 
 fn prepend_resurrect_outbox<T: serde::Serialize>(

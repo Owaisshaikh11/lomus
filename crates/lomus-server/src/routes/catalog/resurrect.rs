@@ -1,5 +1,6 @@
 use super::lww::{CatalogFollowUp, LwwConflictSide, LwwConflictTarget};
 use super::mutations::map_case_collision;
+use super::rows::{PlaylistMembershipRow, PlaylistRow, TrackRow};
 use crate::error::ServerError;
 use chrono::{DateTime, Utc};
 use lomus_core::{
@@ -90,7 +91,8 @@ pub(super) async fn resurrect_playlist_if_tombstoned(
         return Ok(());
     };
 
-    let row = sqlx::query!(
+    let row = sqlx::query_as!(
+        PlaylistRow,
         "UPDATE playlists
          SET deleted_at = NULL,
              deleted_by = NULL,
@@ -110,15 +112,7 @@ pub(super) async fn resurrect_playlist_if_tombstoned(
         )
     })?;
 
-    let playlist = Playlist {
-        playlist_id: row.playlist_id,
-        name: row.name,
-        name_edited_at: row.name_edited_at,
-        name_edited_by: row.name_edited_by,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    };
+    let playlist: Playlist = row.into();
     follow_ups.push(CatalogFollowUp {
         entity_type: CatalogEntityType::Playlist,
         entity_id: playlist.playlist_id.to_string(),
@@ -144,7 +138,8 @@ pub(super) async fn resurrect_track_if_tombstoned(
         return Ok(None);
     };
 
-    let row = sqlx::query!(
+    let row = sqlx::query_as!(
+        TrackRow,
         "UPDATE tracks
          SET deleted_at = NULL,
              deleted_by = NULL,
@@ -169,24 +164,7 @@ pub(super) async fn resurrect_track_if_tombstoned(
 
     restore_track_deliveries_on_resurrection(tx, track_id, origin_device_id).await?;
 
-    let track = Track {
-        track_id: row.track_id,
-        codec: row.codec,
-        stream_hash: row.stream_hash,
-        byte_size: row.byte_size,
-        duration_ms: row.duration_ms,
-        sample_rate_hz: row.sample_rate_hz,
-        channels: row.channels,
-        bit_depth: row.bit_depth,
-        canonical_filename: row.canonical_filename,
-        filename_edited_at: row.filename_edited_at,
-        filename_edited_by: row.filename_edited_by,
-        blob_state: row.blob_state,
-        date_added: row.date_added,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    };
+    let track: Track = row.into();
     follow_ups.push(CatalogFollowUp {
         entity_type: CatalogEntityType::Track,
         entity_id: track.track_id.to_string(),
@@ -232,7 +210,8 @@ pub(super) async fn ensure_track_has_live_membership(
 
     resurrect_playlist_if_tombstoned(tx, latest_deleted.playlist_id, follow_ups).await?;
 
-    let row = sqlx::query!(
+    let row = sqlx::query_as!(
+        PlaylistMembershipRow,
         "UPDATE playlist_memberships
          SET deleted_at = NULL,
              deleted_by = NULL,
@@ -245,15 +224,7 @@ pub(super) async fn ensure_track_has_live_membership(
     .fetch_one(&mut **tx)
     .await?;
 
-    let membership = PlaylistMembership {
-        playlist_id: row.playlist_id,
-        track_id: row.track_id,
-        added_at: row.added_at,
-        added_by: row.added_by,
-        version: row.version,
-        deleted_at: row.deleted_at,
-        deleted_by: row.deleted_by,
-    };
+    let membership: PlaylistMembership = row.into();
     follow_ups.push(CatalogFollowUp {
         entity_type: CatalogEntityType::PlaylistMembership,
         entity_id: format!("{}:{}", membership.playlist_id, membership.track_id),

@@ -1,4 +1,5 @@
 use super::append_changelog;
+use super::resurrect::make_resurrection_conflict;
 use crate::error::ServerError;
 use chrono::{DateTime, Duration, Utc};
 use lomus_core::{
@@ -17,7 +18,7 @@ pub(super) struct CatalogFollowUp {
     pub payload: serde_json::Value,
 }
 
-pub(super) enum LwwOutcome<T> {
+pub(super) enum MutationOutcome<T> {
     Applied {
         payload: T,
         new_version: i64,
@@ -32,7 +33,7 @@ pub(super) enum LwwOutcome<T> {
     },
 }
 
-impl<T: Serialize> LwwOutcome<T> {
+impl<T: Serialize> MutationOutcome<T> {
     pub(super) fn kept(existing_version: i64, conflict: Option<SyncConflict>) -> Self {
         Self::KeptExisting {
             existing_version,
@@ -41,7 +42,7 @@ impl<T: Serialize> LwwOutcome<T> {
         }
     }
 
-    pub(super) fn into_json(self) -> Result<LwwOutcome<serde_json::Value>, ServerError> {
+    pub(super) fn into_json(self) -> Result<MutationOutcome<serde_json::Value>, ServerError> {
         match self {
             Self::Applied {
                 payload,
@@ -49,7 +50,7 @@ impl<T: Serialize> LwwOutcome<T> {
                 op,
                 conflicts,
                 follow_ups,
-            } => Ok(LwwOutcome::Applied {
+            } => Ok(MutationOutcome::Applied {
                 payload: serde_json::to_value(&payload)?,
                 new_version,
                 op,
@@ -60,7 +61,7 @@ impl<T: Serialize> LwwOutcome<T> {
                 existing_version,
                 conflicts,
                 follow_ups,
-            } => Ok(LwwOutcome::KeptExisting {
+            } => Ok(MutationOutcome::KeptExisting {
                 existing_version,
                 conflicts,
                 follow_ups,
@@ -90,12 +91,137 @@ pub(super) fn lww_incoming_wins(
     }
 }
 
+#[derive(Clone)]
+pub(super) struct LwwFieldState {
+    pub(super) value: String,
+    pub(super) edited_at: DateTime<Utc>,
+    pub(super) device_id: Uuid,
+}
+
+impl LwwFieldState {
+    fn into_side(self) -> LwwConflictSide {
+        LwwConflictSide {
+            value: Some(self.value),
+            edited_at: self.edited_at,
+            device_id: self.device_id,
+        }
+    }
+}
+
+pub(super) struct ExistingLwwState<'a> {
+    pub(super) field: LwwFieldState,
+    pub(super) version: i64,
+    pub(super) deleted_at: Option<DateTime<Utc>>,
+    pub(super) deleted_by: Option<Uuid>,
+    pub(super) target: LwwConflictTarget<'a>,
+}
+
+pub(super) enum LwwUpsertDecision {
+    Apply {
+        target_field: LwwFieldState,
+        was_tombstoned: bool,
+        conflicts: Vec<SyncConflict>,
+    },
+    KeepExisting {
+        conflict: Option<SyncConflict>,
+    },
+}
+
+/// Evaluates LWW + edit-wins-over-delete resurrection for single-field entities
+/// (**Playlist** `name` and **Track** `canonical_filename`).
+pub(super) fn decide_lww_upsert(
+    base_version: i64,
+    incoming: LwwFieldState,
+    existing: ExistingLwwState<'_>,
+    server_now: DateTime<Utc>,
+) -> LwwUpsertDecision {
+    let was_tombstoned = existing.deleted_at.is_some();
+    let value_changed = incoming.value != existing.field.value;
+    if base_version == existing.version || was_tombstoned {
+        let use_incoming = base_version == existing.version
+            || !value_changed
+            || lww_incoming_wins(
+                incoming.edited_at,
+                incoming.device_id,
+                existing.field.edited_at,
+                existing.field.device_id,
+            );
+        let target_field = if use_incoming {
+            incoming.clone()
+        } else {
+            existing.field.clone()
+        };
+        let mut conflicts = Vec::new();
+        if was_tombstoned {
+            conflicts.push(make_resurrection_conflict(
+                existing.target.clone(),
+                target_field.clone().into_side(),
+                existing.deleted_at,
+                existing.deleted_by,
+                server_now,
+            ));
+            if base_version != existing.version && value_changed {
+                let (winner, loser) = if use_incoming {
+                    (target_field.clone().into_side(), existing.field.into_side())
+                } else {
+                    (target_field.clone().into_side(), incoming.into_side())
+                };
+                conflicts.push(make_lww_conflict(
+                    existing.target,
+                    winner,
+                    loser,
+                    server_now,
+                ));
+            }
+        }
+        return LwwUpsertDecision::Apply {
+            target_field,
+            was_tombstoned,
+            conflicts,
+        };
+    }
+
+    if !value_changed {
+        return LwwUpsertDecision::KeepExisting { conflict: None };
+    }
+
+    if lww_incoming_wins(
+        incoming.edited_at,
+        incoming.device_id,
+        existing.field.edited_at,
+        existing.field.device_id,
+    ) {
+        let conflict = make_lww_conflict(
+            existing.target,
+            incoming.clone().into_side(),
+            existing.field.into_side(),
+            server_now,
+        );
+        LwwUpsertDecision::Apply {
+            target_field: incoming,
+            was_tombstoned: false,
+            conflicts: vec![conflict],
+        }
+    } else {
+        let conflict = make_lww_conflict(
+            existing.target,
+            existing.field.into_side(),
+            incoming.into_side(),
+            server_now,
+        );
+        LwwUpsertDecision::KeepExisting {
+            conflict: Some(conflict),
+        }
+    }
+}
+
 pub(super) struct LwwConflictSide {
     pub(super) value: Option<String>,
     pub(super) edited_at: DateTime<Utc>,
     pub(super) device_id: Uuid,
 }
 
+#[derive(Clone)]
 pub(super) struct LwwConflictTarget<'a> {
     pub(super) entity_type: CatalogEntityType,
     pub(super) entity_id: String,

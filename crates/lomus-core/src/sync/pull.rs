@@ -1,3 +1,5 @@
+//! Catalog delta pull with `410 Gone` snapshot fallback preserving pending `sync_outbox` items.
+
 use super::SyncDiskContext;
 use super::fs_align::{
     align_local_playlist_dir, align_local_track_filenames, delete_membership_local_file,

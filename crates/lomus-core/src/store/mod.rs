@@ -7,10 +7,12 @@ mod trash;
 
 pub(crate) use blobs::cache_cover_art_tx;
 pub(crate) use catalog::{
-    extract_outbox_entity_sets, read_pending_outbox, upsert_local_cover_art, upsert_local_track_tag,
+    enqueue_outbox, extract_outbox_entity_sets, get_playlist_tx, get_track_tx, list_tracks_conn,
+    read_pending_outbox, track_exists_tx, upsert_local_cover_art, upsert_local_file_tx,
+    upsert_local_track_tag,
 };
 pub(crate) use conflicts::upsert_local_sync_conflict;
-pub(crate) use fs_ops::enqueue_pending_fs_op_tx;
+pub(crate) use fs_ops::{LockedPaths, enqueue_pending_fs_op_tx, load_locked_paths_tx};
 pub(crate) use trash::remove_local_trash_tx;
 
 use crate::domain::SyncMode;

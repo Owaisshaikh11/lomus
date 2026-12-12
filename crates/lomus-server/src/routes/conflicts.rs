@@ -1,6 +1,7 @@
 use crate::AppState;
 use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
+use crate::routes::catalog::rows::{PlaylistRow, TrackRow, TrackTagRow};
 use crate::routes::catalog::{SyncConflictRow, append_changelog, map_case_collision};
 use axum::Json;
 use axum::extract::{Path, State};
@@ -153,7 +154,8 @@ async fn publish_reverted_value(
             if let Err(msg) = validate_track_tag_field(&conflict.field_name, losing_value) {
                 return Err(ServerError::bad_request("invalid_tag_field", msg));
             }
-            let row = sqlx::query!(
+            let row = sqlx::query_as!(
+                TrackTagRow,
                 "INSERT INTO track_tags (track_id, field_name, field_value, edited_at, edited_by, version)
                  VALUES ($1, $2, $3, $4, $5, 1)
                  ON CONFLICT (track_id, field_name) DO UPDATE SET
@@ -191,14 +193,7 @@ async fn publish_reverted_value(
                 .await?;
             }
 
-            let out = TrackTag {
-                track_id: row.track_id,
-                field_name: row.field_name,
-                field_value: row.field_value,
-                edited_at: row.edited_at,
-                edited_by: row.edited_by,
-                version: row.version,
-            };
+            let out: TrackTag = row.into();
             let payload = serde_json::to_value(&out)?;
             let seq = append_changelog(
                 tx,
@@ -226,7 +221,8 @@ async fn publish_reverted_value(
                     "cannot revert canonical_filename to NULL",
                 )
             })?;
-            let row = sqlx::query!(
+            let row = sqlx::query_as!(
+                TrackRow,
                 "UPDATE tracks
                  SET canonical_filename = $2,
                      filename_edited_at = $3,
@@ -248,24 +244,7 @@ async fn publish_reverted_value(
             })?
             .ok_or_else(|| ServerError::not_found("track_not_found", "track not found"))?;
 
-            let out = Track {
-                track_id: row.track_id,
-                codec: row.codec,
-                stream_hash: row.stream_hash,
-                byte_size: row.byte_size,
-                duration_ms: row.duration_ms,
-                sample_rate_hz: row.sample_rate_hz,
-                channels: row.channels,
-                bit_depth: row.bit_depth,
-                canonical_filename: row.canonical_filename,
-                filename_edited_at: row.filename_edited_at,
-                filename_edited_by: row.filename_edited_by,
-                blob_state: row.blob_state,
-                date_added: row.date_added,
-                version: row.version,
-                deleted_at: row.deleted_at,
-                deleted_by: row.deleted_by,
-            };
+            let out: Track = row.into();
             let payload = serde_json::to_value(&out)?;
             let seq = append_changelog(
                 tx,
@@ -293,7 +272,8 @@ async fn publish_reverted_value(
             let name = losing_value.ok_or_else(|| {
                 ServerError::bad_request("invalid_conflict", "cannot revert playlist name to NULL")
             })?;
-            let row = sqlx::query!(
+            let row = sqlx::query_as!(
+                PlaylistRow,
                 "UPDATE playlists
                  SET name = $2,
                      name_edited_at = $3,
@@ -313,15 +293,7 @@ async fn publish_reverted_value(
             })?
             .ok_or_else(|| ServerError::not_found("playlist_not_found", "playlist not found"))?;
 
-            let out = Playlist {
-                playlist_id: row.playlist_id,
-                name: row.name,
-                name_edited_at: row.name_edited_at,
-                name_edited_by: row.name_edited_by,
-                version: row.version,
-                deleted_at: row.deleted_at,
-                deleted_by: row.deleted_by,
-            };
+            let out: Playlist = row.into();
             let payload = serde_json::to_value(&out)?;
             let seq = append_changelog(
                 tx,
