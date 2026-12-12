@@ -1330,7 +1330,7 @@ fn place_downloaded_track_into_playlists(
 }
 
 pub(crate) fn place_existing_track_into_missing_playlists(
-    ctx: &SyncDiskContext<'_>,
+    ctx: &mut SyncDiskContext<'_>,
     track: &Track,
     existing_path: &Path,
     target_playlists: &[String],
@@ -1358,6 +1358,10 @@ pub(crate) fn place_existing_track_into_missing_playlists(
         let rel_path = format!("{playlist_name}/{}", track.canonical_filename);
         let dest_path = playlist_dir.join(&track.canonical_filename);
         if dest_path.exists() {
+            ctx.warnings.push(format!(
+                "Skipped placing Track {} into '{rel_path}' because an existing file already occupies that path",
+                track.track_id
+            ));
             continue;
         }
         stage_and_rename_file(&tmp_dir, existing_path, &dest_path, ctx.fs_ops)?;

@@ -1,7 +1,7 @@
 use super::SyncDiskContext;
 use super::fs_align::{
     align_local_playlist_dir, align_local_track_filenames, materialize_track_tags_on_disk,
-    remove_or_defer_local_file,
+    move_or_defer_file_to_trash, remove_or_defer_local_file,
 };
 use super::pull::{confirm_snapshot_deltas, fetch_catalog_snapshot, materialize_pulled_deltas};
 use crate::audio::{
@@ -9,15 +9,11 @@ use crate::audio::{
 };
 use crate::blob_transfer::{place_existing_track_into_missing_playlists, post_blobs_ack};
 use crate::credentials::CredentialStore;
-use crate::domain::{
-    BlobDeliveryState, BlobKind, LocalFileRecord, LocalTrashEntry, PendingFsOpPayload, Playlist,
-    Track,
-};
+use crate::domain::{BlobDeliveryState, BlobKind, LocalFileRecord, Playlist, Track};
 use crate::error::CoreError;
-use crate::fs_ops::{FsOps, rename_path_with_retry};
+use crate::fs_ops::FsOps;
 use crate::protocol::{BlobAckItem, CatalogSnapshotResponse};
 use crate::store::LocalStore;
-use chrono::Utc;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs;
@@ -84,11 +80,10 @@ impl fmt::Display for SeedReconcileSummary {
     }
 }
 
-/// Result returned after seed reconciliation finishes.
+/// Result returned after confirmed seed reconciliation finishes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SeedReconcileOutcome {
     pub summary: SeedReconcileSummary,
-    pub confirmed: bool,
     pub pulled_entries: usize,
     pub acked_blobs: usize,
     pub placed_memberships: usize,
@@ -98,6 +93,36 @@ pub struct SeedReconcileOutcome {
     pub trashed_files: usize,
     pub deferred_fs_ops: usize,
     pub warnings: Vec<String>,
+}
+
+struct DeviceSyncEnv {
+    server_url: String,
+    library_root: PathBuf,
+    token: String,
+}
+
+impl DeviceSyncEnv {
+    fn load(store: &LocalStore, credentials: &dyn CredentialStore) -> Result<Self, CoreError> {
+        let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
+        let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
+        let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+        let token = credentials
+            .load_token(device_id)?
+            .ok_or(CoreError::NotInitialized)?;
+        Ok(Self {
+            server_url,
+            library_root,
+            token,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+struct WalkedAudioPath {
+    playlist_name: Option<String>,
+    relative_path: String,
+    filename: String,
+    abs_path: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -138,33 +163,7 @@ pub struct SeedReconcilePlan {
 
 /// Checks whether `<Library Root>` contains any supported audio files outside hidden `.*` directories.
 pub(super) fn library_has_audio_files(library_root: &Path) -> Result<bool, CoreError> {
-    if !library_root.exists() {
-        return Ok(false);
-    }
-    for entry in fs::read_dir(library_root)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
-            continue;
-        }
-        let ft = entry.file_type()?;
-        if ft.is_file() && is_supported_audio_file(&entry.path()) {
-            return Ok(true);
-        }
-        if ft.is_dir() {
-            for inner in fs::read_dir(entry.path())? {
-                let inner = inner?;
-                let inner_name = inner.file_name().to_string_lossy().to_string();
-                if inner_name.starts_with('.') {
-                    continue;
-                }
-                if inner.file_type()?.is_file() && is_supported_audio_file(&inner.path()) {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(false)
+    Ok(!collect_library_audio_paths(library_root, true)?.is_empty())
 }
 
 /// Pulls `GET /catalog/snapshot`, audio-stream hashes `<Library Root>`, and builds a pre-mutation
@@ -173,16 +172,10 @@ pub async fn plan_seed_reconciliation(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
 ) -> Result<SeedReconcilePlan, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
-
+    let env = DeviceSyncEnv::load(store, credentials)?;
     let client = reqwest::Client::new();
-    let snapshot = fetch_catalog_snapshot(&client, &server_url, &token).await?;
-    build_plan_from_snapshot(&library_root, snapshot)
+    let snapshot = fetch_catalog_snapshot(&client, &env.server_url, &env.token).await?;
+    build_plan_from_snapshot(&env.library_root, snapshot)
 }
 
 pub(super) fn build_plan_from_snapshot(
@@ -360,118 +353,74 @@ pub async fn apply_seed_reconciliation(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
     fs_ops: &dyn FsOps,
-    plan: SeedReconcilePlan,
+    mut plan: SeedReconcilePlan,
 ) -> Result<SeedReconcileOutcome, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
-
+    let env = DeviceSyncEnv::load(store, credentials)?;
     let client = reqwest::Client::new();
     let mut ctx = SyncDiskContext {
         store,
-        library_root: &library_root,
+        library_root: &env.library_root,
         fs_ops,
         deferred_count: 0,
         warnings: Vec::new(),
     };
 
-    let mut outcome = SeedReconcileOutcome {
-        summary: plan.summary.clone(),
-        confirmed: true,
-        ..SeedReconcileOutcome::default()
-    };
-
-    // 1. Apply snapshot to SQLite and confirm cursor with server (capturing concurrent deltas).
+    // 1. Apply snapshot to SQLite and confirm cursor with server (rebuilding plan if pruned mid-flight).
     let snapshot_deltas = store.apply_snapshot_and_advance_seq(&plan.snapshot)?;
-    let post_deltas = match confirm_snapshot_deltas(
+    let (pulled_entries, post_deltas) = match confirm_snapshot_deltas(
         store,
         &client,
-        &server_url,
-        &token,
+        &env.server_url,
+        &env.token,
         plan.snapshot.current_seq,
     )
     .await?
     {
-        Some(deltas) => deltas,
+        Some(deltas) => (snapshot_deltas.len() + deltas.len(), deltas),
         None => {
-            let fresh = fetch_catalog_snapshot(&client, &server_url, &token).await?;
+            let fresh = fetch_catalog_snapshot(&client, &env.server_url, &env.token).await?;
             let fresh_deltas = store.apply_snapshot_and_advance_seq(&fresh)?;
-            let extra =
-                confirm_snapshot_deltas(store, &client, &server_url, &token, fresh.current_seq)
-                    .await?
-                    .unwrap_or_default();
-            outcome.pulled_entries = fresh_deltas.len() + extra.len();
-            extra
+            let extra = confirm_snapshot_deltas(
+                store,
+                &client,
+                &env.server_url,
+                &env.token,
+                fresh.current_seq,
+            )
+            .await?
+            .unwrap_or_default();
+            plan = build_plan_from_snapshot(&env.library_root, fresh)?;
+            (fresh_deltas.len() + extra.len(), extra)
         }
     };
-    if outcome.pulled_entries == 0 {
-        outcome.pulled_entries = snapshot_deltas.len() + post_deltas.len();
-    }
+
+    let mut outcome = SeedReconcileOutcome {
+        summary: plan.summary.clone(),
+        pulled_entries,
+        ..SeedReconcileOutcome::default()
+    };
 
     // 2. Move tombstoned local files to <Library Root>/.lomus/trash/ without resurrecting Tombstones.
     let mut touched_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     for tomb in &plan.tombstoned {
-        let abs_path = library_root.join(&tomb.entry.relative_path);
+        let abs_path = env.library_root.join(&tomb.entry.relative_path);
         if !abs_path.exists() {
             continue;
         }
-        if let Some(parent) = abs_path.parent()
-            && parent != library_root
-        {
-            touched_dirs.insert(parent.to_path_buf());
-        }
+        record_touched_parent(&env.library_root, &abs_path, &mut touched_dirs);
 
         if store
             .get_local_trash_for_track(tomb.track.track_id)?
             .is_none()
         {
-            let trash_rel = format!(
-                ".lomus/trash/{}_{}",
-                tomb.track.track_id, tomb.entry.filename
-            );
-            let trash_abs = library_root.join(&trash_rel);
-            if let Some(parent) = trash_abs.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let (res, attempts) = rename_path_with_retry(fs_ops, &abs_path, &trash_abs, false);
-            match res {
-                Ok(()) => {
-                    store.record_local_trash(&LocalTrashEntry {
-                        trash_id: 0,
-                        track_id: tomb.track.track_id,
-                        codec: tomb.track.codec.clone(),
-                        stream_hash: tomb.track.stream_hash.clone(),
-                        original_relative_path: tomb.entry.relative_path.clone(),
-                        trash_relative_path: trash_rel,
-                        byte_size: tomb.entry.file_size,
-                        trashed_at: Utc::now(),
-                    })?;
-                    store.remove_local_file_entry(&tomb.entry.relative_path)?;
-                    outcome.trashed_files += 1;
-                }
-                Err(err) if fs_ops.is_sharing_violation(&err) => {
-                    store.enqueue_pending_fs_op(
-                        &PendingFsOpPayload::MoveToTrash {
-                            from_relative_path: tomb.entry.relative_path.clone(),
-                            trash_relative_path: trash_rel,
-                            track_id: tomb.track.track_id,
-                            codec: tomb.track.codec.clone(),
-                            stream_hash: tomb.track.stream_hash.clone(),
-                            byte_size: tomb.entry.file_size,
-                        },
-                        attempts as i64,
-                        &err.to_string(),
-                    )?;
-                    ctx.deferred_count += 1;
-                    ctx.warnings.push(format!(
-                        "Deferred move to trash for locked file '{}': {err}",
-                        tomb.entry.relative_path
-                    ));
-                }
-                Err(err) => return Err(err.into()),
+            if move_or_defer_file_to_trash(
+                &mut ctx,
+                &tomb.track,
+                &tomb.entry.relative_path,
+                &tomb.entry.filename,
+                tomb.entry.file_size,
+            )? {
+                outcome.trashed_files += 1;
             }
         } else {
             remove_or_defer_local_file(&mut ctx, &tomb.entry.relative_path)?;
@@ -492,7 +441,7 @@ pub async fn apply_seed_reconciliation(
 
         cache_matching_cover_art_if_present(
             store,
-            &library_root,
+            &env.library_root,
             track.track_id,
             &matched.local_entries,
         )?;
@@ -508,7 +457,7 @@ pub async fn apply_seed_reconciliation(
             .map(|p| p.name.clone())
             .collect();
 
-        // Register any local copy already in a target Playlist first, then align folder/filename.
+        // Register any existing Playlist Membership file in a target Playlist first, then align directory/filename.
         let mut source_path: Option<PathBuf> = None;
         let mut to_remove_rel: Vec<String> = Vec::new();
 
@@ -544,19 +493,15 @@ pub async fn apply_seed_reconciliation(
                 }
             } else {
                 to_remove_rel.push(entry.relative_path.clone());
-                if let Some(parent) = entry.abs_path.parent()
-                    && parent != library_root
-                {
-                    touched_dirs.insert(parent.to_path_buf());
-                }
+                record_touched_parent(&env.library_root, &entry.abs_path, &mut touched_dirs);
             }
         }
 
         align_local_track_filenames(&mut ctx, track.track_id)?;
 
-        // Update source_path to an aligned target copy if one now exists.
+        // Update source_path to an aligned target placement if one now exists.
         if let Some((resolved, _)) =
-            store.resolve_local_track_path(&library_root, &track.track_id.to_string())?
+            store.resolve_local_track_path(&env.library_root, &track.track_id.to_string())?
         {
             source_path = Some(resolved);
         }
@@ -564,37 +509,25 @@ pub async fn apply_seed_reconciliation(
         if let Some(src) = source_path.as_deref()
             && !target_names.is_empty()
         {
-            let before_count = store
-                .list_local_files()?
-                .into_iter()
-                .filter(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
-                .count();
-            place_existing_track_into_missing_playlists(&ctx, track, src, &target_names)?;
-            let after_count = store
-                .list_local_files()?
-                .into_iter()
-                .filter(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
-                .count();
+            let before_count = track_local_files(store, track)?.len();
+            place_existing_track_into_missing_playlists(&mut ctx, track, src, &target_names)?;
+            let after_count = track_local_files(store, track)?.len();
             outcome.placed_memberships += after_count.saturating_sub(before_count);
         }
 
-        // Remove copies in non-Catalog Playlists / root AFTER target copies are safely in place.
+        // Remove placements in non-Catalog Playlists / nested paths AFTER target placements exist.
         for rel in to_remove_rel {
             remove_or_defer_local_file(&mut ctx, &rel)?;
             outcome.removed_memberships += 1;
         }
 
-        let before_digests: Vec<String> = store
-            .list_local_files()?
+        let before_digests: Vec<String> = track_local_files(store, track)?
             .into_iter()
-            .filter(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
             .map(|lf| lf.last_tags_digest)
             .collect();
         materialize_track_tags_on_disk(&mut ctx, track.track_id)?;
-        let after_digests: Vec<String> = store
-            .list_local_files()?
+        let after_digests: Vec<String> = track_local_files(store, track)?
             .into_iter()
-            .filter(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
             .map(|lf| lf.last_tags_digest)
             .collect();
         if before_digests != after_digests {
@@ -607,22 +540,51 @@ pub async fn apply_seed_reconciliation(
         materialize_pulled_deltas(&mut ctx, &post_deltas)?;
     }
 
-    // Clean up now-empty source directories (never deletes directories containing unknown files).
-    for dir in touched_dirs {
-        if dir.exists() {
-            let _ = fs::remove_dir(&dir);
-        }
-    }
+    // Clean up now-empty directories up toward <Library Root> (leaves dirs with unknown files intact).
+    remove_empty_ancestor_dirs(&env.library_root, &touched_dirs);
 
     // 4. Mark matched live Tracks as `delivered` in server `blob_deliveries`.
     if !acks.is_empty() {
-        let resp = post_blobs_ack(&client, &server_url, &token, acks).await?;
+        let resp = post_blobs_ack(&client, &env.server_url, &env.token, acks).await?;
         outcome.acked_blobs = resp.updated;
     }
 
     outcome.deferred_fs_ops = ctx.deferred_count;
     outcome.warnings = ctx.warnings;
     Ok(outcome)
+}
+
+fn track_local_files(store: &LocalStore, track: &Track) -> Result<Vec<LocalFileRecord>, CoreError> {
+    Ok(store
+        .list_local_files()?
+        .into_iter()
+        .filter(|lf| lf.codec == track.codec && lf.stream_hash == track.stream_hash)
+        .collect())
+}
+
+fn record_touched_parent(
+    library_root: &Path,
+    file_path: &Path,
+    touched_dirs: &mut BTreeSet<PathBuf>,
+) {
+    let mut cur = file_path.parent();
+    while let Some(dir) = cur {
+        if dir == library_root {
+            break;
+        }
+        touched_dirs.insert(dir.to_path_buf());
+        cur = dir.parent();
+    }
+}
+
+fn remove_empty_ancestor_dirs(library_root: &Path, touched_dirs: &BTreeSet<PathBuf>) {
+    let mut sorted: Vec<&PathBuf> = touched_dirs.iter().collect();
+    sorted.sort_by_key(|a| std::cmp::Reverse(a.components().count()));
+    for dir in sorted {
+        if *dir != library_root && dir.exists() {
+            let _ = fs::remove_dir(dir);
+        }
+    }
 }
 
 fn cache_matching_cover_art_if_present(
@@ -670,52 +632,81 @@ fn tags_differ_from_catalog(
     false
 }
 
-fn inspect_library_audio_entries(library_root: &Path) -> Result<Vec<LocalAudioEntry>, CoreError> {
+fn collect_library_audio_paths(
+    library_root: &Path,
+    stop_after_one: bool,
+) -> Result<Vec<WalkedAudioPath>, CoreError> {
     if !library_root.exists() {
         return Ok(Vec::new());
     }
+    let mut out = Vec::new();
+    walk_audio_paths_rec(library_root, library_root, 0, stop_after_one, &mut out)?;
+    out.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+    Ok(out)
+}
 
-    let mut raw_paths: Vec<(Option<String>, String, String, PathBuf)> = Vec::new();
-    for entry in fs::read_dir(library_root)? {
+fn walk_audio_paths_rec(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    stop_after_one: bool,
+    out: &mut Vec<WalkedAudioPath>,
+) -> Result<(), CoreError> {
+    for entry in fs::read_dir(dir)? {
+        if stop_after_one && !out.is_empty() {
+            return Ok(());
+        }
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
         if name.starts_with('.') {
             continue;
         }
         let ft = entry.file_type()?;
-        if ft.is_file() && is_supported_audio_file(&entry.path()) {
-            raw_paths.push((None, name.clone(), name, entry.path()));
-        } else if ft.is_dir() {
-            for inner in fs::read_dir(entry.path())? {
-                let inner = inner?;
-                let inner_name = inner.file_name().to_string_lossy().to_string();
-                if inner_name.starts_with('.') {
-                    continue;
-                }
-                if inner.file_type()?.is_file() && is_supported_audio_file(&inner.path()) {
-                    let rel = format!("{name}/{inner_name}");
-                    raw_paths.push((Some(name.clone()), rel, inner_name, inner.path()));
-                }
-            }
+        let path = entry.path();
+        if ft.is_dir() {
+            walk_audio_paths_rec(root, &path, depth + 1, stop_after_one, out)?;
+        } else if ft.is_file() && is_supported_audio_file(&path) {
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|err| CoreError::InvalidArgument(err.to_string()))?;
+            let relative_path = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().to_string())
+                .collect::<Vec<_>>()
+                .join("/");
+            let playlist_name = if depth == 1 {
+                dir.file_name().map(|s| s.to_string_lossy().to_string())
+            } else {
+                None
+            };
+            out.push(WalkedAudioPath {
+                playlist_name,
+                relative_path,
+                filename: name,
+                abs_path: path,
+            });
         }
     }
-    raw_paths.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok(())
+}
 
+fn inspect_library_audio_entries(library_root: &Path) -> Result<Vec<LocalAudioEntry>, CoreError> {
+    let raw_paths = collect_library_audio_paths(library_root, false)?;
     let mut entries = Vec::with_capacity(raw_paths.len());
-    for (playlist_name, relative_path, filename, abs_path) in raw_paths {
-        let meta = fs::metadata(&abs_path)?;
+    for walked in raw_paths {
+        let meta = fs::metadata(&walked.abs_path)?;
         let file_size = meta.len() as i64;
         let mtime_ns = meta
             .modified()?
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos() as i64)
             .unwrap_or(0);
-        let info = inspect_audio_file(&abs_path)?;
+        let info = inspect_audio_file(&walked.abs_path)?;
         entries.push(LocalAudioEntry {
-            relative_path,
-            playlist_name,
-            filename,
-            abs_path,
+            relative_path: walked.relative_path,
+            playlist_name: walked.playlist_name,
+            filename: walked.filename,
+            abs_path: walked.abs_path,
             file_size,
             mtime_ns,
             codec: info.codec,

@@ -391,15 +391,7 @@ async fn run_with_confirm_opt(
             }
         },
         Command::Sync { mode, yes } => {
-            let confirm_cb = |summary: &SeedReconcileSummary| {
-                if yes {
-                    true
-                } else if let Some(cb) = confirm {
-                    cb(summary)
-                } else {
-                    prompt_reconcile_confirmation(summary)
-                }
-            };
+            let confirm_cb = build_reconcile_confirm(yes, confirm);
             let summary = match sync_device_with_options_and_confirm(
                 &store,
                 &credentials,
@@ -413,7 +405,7 @@ async fn run_with_confirm_opt(
             {
                 Ok(s) => s,
                 Err(CoreError::ReconcileAborted) => {
-                    return Ok("Seed reconciliation aborted; no local files were modified.".into());
+                    return Ok(RECONCILE_ABORTED_MESSAGE.into());
                 }
                 Err(err) => return Err(err.into()),
             };
@@ -447,24 +439,15 @@ async fn run_with_confirm_opt(
             Ok(out)
         }
         Command::Reconcile { yes } => {
-            let confirm_cb = |summary: &SeedReconcileSummary| {
-                if yes {
-                    true
-                } else if let Some(cb) = confirm {
-                    cb(summary)
-                } else {
-                    prompt_reconcile_confirmation(summary)
-                }
-            };
-            let outcome = match reconcile_seed_library(&store, &credentials, &RealFsOps, confirm_cb)
-                .await
-            {
-                Ok(o) => o,
-                Err(CoreError::ReconcileAborted) => {
-                    return Ok("Seed reconciliation aborted; no local files were modified.".into());
-                }
-                Err(err) => return Err(err.into()),
-            };
+            let confirm_cb = build_reconcile_confirm(yes, confirm);
+            let outcome =
+                match reconcile_seed_library(&store, &credentials, &RealFsOps, confirm_cb).await {
+                    Ok(o) => o,
+                    Err(CoreError::ReconcileAborted) => {
+                        return Ok(RECONCILE_ABORTED_MESSAGE.into());
+                    }
+                    Err(err) => return Err(err.into()),
+                };
             let mut out = format!(
                 "{}\nReconciliation complete: matched={} acked={} placed={} removed={} renamed={} retagged={} trashed={} unknown={}",
                 outcome.summary,
@@ -571,6 +554,24 @@ fn default_fallback_config_dir(data_dir: &Path) -> PathBuf {
         }
     }
     data_dir.to_path_buf()
+}
+
+const RECONCILE_ABORTED_MESSAGE: &str =
+    "Seed reconciliation aborted; no local files were modified.";
+
+fn build_reconcile_confirm<'a>(
+    yes: bool,
+    confirm: Option<&'a dyn Fn(&SeedReconcileSummary) -> bool>,
+) -> impl Fn(&SeedReconcileSummary) -> bool + 'a {
+    move |summary: &SeedReconcileSummary| {
+        if yes {
+            true
+        } else if let Some(cb) = confirm {
+            cb(summary)
+        } else {
+            prompt_reconcile_confirmation(summary)
+        }
+    }
 }
 
 fn prompt_reconcile_confirmation(summary: &SeedReconcileSummary) -> bool {

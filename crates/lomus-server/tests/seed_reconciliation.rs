@@ -227,15 +227,21 @@ async fn setup_catalog_with_live_tombstone_and_remote_track(
     fs::remove_file(&doomed_path).unwrap();
     sync_device(&store_a, &creds).await.unwrap();
 
-    // Pre-populate USB/SSD seed on Device B before pairing/syncing.
-    let usb_alpha = lib_b.join("OldMix").join("wrong_name.flac");
+    // Pre-populate USB/SSD seed on Device B before pairing/syncing (including nested directories).
+    let usb_alpha = lib_b
+        .join("USB_Dump")
+        .join("OldMix")
+        .join("wrong_name.flac");
     copy_sample_flac_with_md5(&usb_alpha, [0x11; 16]);
     write_title_artist_tags(&usb_alpha, "Stale USB Title", Some("Wrong Artist"));
 
     let usb_doomed = lib_b.join("Favorites").join("Doomed.flac");
     copy_sample_flac_with_md5(&usb_doomed, [0x22; 16]);
 
-    let usb_unknown = lib_b.join("USB_Extras").join("unknown_podcast.flac");
+    let usb_unknown = lib_b
+        .join("USB_Extras")
+        .join("Nested")
+        .join("unknown_podcast.flac");
     copy_sample_flac_with_md5(&usb_unknown, [0x99; 16]);
 
     let code = lomus_core::mint_pairing_code(&store_a, &creds, None)
@@ -291,7 +297,6 @@ async fn seed_reconcile_aligns_matched_tracks_trashes_tombstones_preserves_unkno
     })
     .await
     .unwrap();
-    assert!(outcome.confirmed);
     assert_eq!(outcome.acked_blobs, 1);
 
     // Matched Track aligned to Catalog Playlists, Canonical Filename, and embedded tags.
@@ -299,7 +304,7 @@ async fn seed_reconcile_aligns_matched_tracks_trashes_tombstones_preserves_unkno
     let road_alpha = lib_b.join("Roadtrip").join("Alpha.flac");
     assert!(fav_alpha.is_file());
     assert!(road_alpha.is_file());
-    assert!(!lib_b.join("OldMix").join("wrong_name.flac").exists());
+    assert!(!lib_b.join("USB_Dump").exists());
 
     let fav_info = inspect_audio_file(&fav_alpha).unwrap();
     assert_eq!(fav_info.tags.title.as_deref(), Some("Alpha Catalog"));
@@ -313,7 +318,10 @@ async fn seed_reconcile_aligns_matched_tracks_trashes_tombstones_preserves_unkno
     assert!(lib_b.join(&trash[0].trash_relative_path).is_file());
 
     // Unknown local file untouched on disk and excluded from local_files/outbox.
-    let unknown_path = lib_b.join("USB_Extras").join("unknown_podcast.flac");
+    let unknown_path = lib_b
+        .join("USB_Extras")
+        .join("Nested")
+        .join("unknown_podcast.flac");
     assert!(unknown_path.is_file());
     assert!(store_b.pending_outbox().unwrap().is_empty());
     assert!(
@@ -362,11 +370,18 @@ async fn seed_reconcile_aborts_cleanly_when_confirmation_is_declined(pool: PgPoo
     assert!(matches!(res, Err(CoreError::ReconcileAborted)));
 
     // Zero disk or state mutations when declined.
-    assert!(lib_b.join("OldMix").join("wrong_name.flac").is_file());
+    assert!(
+        lib_b
+            .join("USB_Dump")
+            .join("OldMix")
+            .join("wrong_name.flac")
+            .is_file()
+    );
     assert!(lib_b.join("Favorites").join("Doomed.flac").is_file());
     assert!(
         lib_b
             .join("USB_Extras")
+            .join("Nested")
             .join("unknown_podcast.flac")
             .is_file()
     );
@@ -375,7 +390,13 @@ async fn seed_reconcile_aborts_cleanly_when_confirmation_is_declined(pool: PgPoo
     assert_eq!(store_b.get_last_pulled_seq().unwrap(), 0);
     assert!(store_b.list_local_trash().unwrap().is_empty());
 
-    let usb_info = inspect_audio_file(&lib_b.join("OldMix").join("wrong_name.flac")).unwrap();
+    let usb_info = inspect_audio_file(
+        &lib_b
+            .join("USB_Dump")
+            .join("OldMix")
+            .join("wrong_name.flac"),
+    )
+    .unwrap();
     assert_eq!(usb_info.tags.title.as_deref(), Some("Stale USB Title"));
 
     let dev_b_id = store_b.get_device_id().unwrap().unwrap();
@@ -456,12 +477,13 @@ async fn sync_auto_triggers_seed_reconciliation_when_last_pulled_seq_zero_and_ca
     assert!(lib_b.join("Favorites").join("Alpha.flac").is_file());
     assert!(lib_b.join("Roadtrip").join("Alpha.flac").is_file());
     assert!(lib_b.join("Favorites").join("RemoteOnly.flac").is_file());
-    assert!(!lib_b.join("OldMix").join("wrong_name.flac").exists());
+    assert!(!lib_b.join("USB_Dump").exists());
     assert!(!lib_b.join("Favorites").join("Doomed.flac").exists());
     assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
     assert!(
         lib_b
             .join("USB_Extras")
+            .join("Nested")
             .join("unknown_podcast.flac")
             .is_file()
     );
@@ -480,11 +502,18 @@ async fn sync_auto_reconcile_aborts_cleanly_when_confirmation_declined(pool: PgP
 
     assert!(matches!(res, Err(CoreError::ReconcileAborted)));
     assert_eq!(store_b.get_last_pulled_seq().unwrap(), 0);
-    assert!(lib_b.join("OldMix").join("wrong_name.flac").is_file());
+    assert!(
+        lib_b
+            .join("USB_Dump")
+            .join("OldMix")
+            .join("wrong_name.flac")
+            .is_file()
+    );
     assert!(lib_b.join("Favorites").join("Doomed.flac").is_file());
     assert!(
         lib_b
             .join("USB_Extras")
+            .join("Nested")
             .join("unknown_podcast.flac")
             .is_file()
     );

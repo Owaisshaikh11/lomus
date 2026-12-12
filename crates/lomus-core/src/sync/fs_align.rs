@@ -745,6 +745,63 @@ fn update_local_file_stat_and_digest(
     })
 }
 
+pub(super) fn move_or_defer_file_to_trash(
+    ctx: &mut SyncDiskContext<'_>,
+    track: &Track,
+    relative_path: &str,
+    filename: &str,
+    byte_size: i64,
+) -> Result<bool, CoreError> {
+    let abs_path = ctx.library_root.join(relative_path);
+    if !abs_path.exists() {
+        ctx.store.remove_local_file_entry(relative_path)?;
+        return Ok(false);
+    }
+
+    let trash_rel = format!(".lomus/trash/{}_{}", track.track_id, filename);
+    let trash_abs = ctx.library_root.join(&trash_rel);
+    if let Some(parent) = trash_abs.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let (res, attempts) = rename_path_with_retry(ctx.fs_ops, &abs_path, &trash_abs, false);
+    match res {
+        Ok(()) => {
+            ctx.store.record_local_trash(&LocalTrashEntry {
+                trash_id: 0,
+                track_id: track.track_id,
+                codec: track.codec.clone(),
+                stream_hash: track.stream_hash.clone(),
+                original_relative_path: relative_path.to_string(),
+                trash_relative_path: trash_rel,
+                byte_size,
+                trashed_at: Utc::now(),
+            })?;
+            ctx.store.remove_local_file_entry(relative_path)?;
+            Ok(true)
+        }
+        Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
+            ctx.store.enqueue_pending_fs_op(
+                &PendingFsOpPayload::MoveToTrash {
+                    from_relative_path: relative_path.to_string(),
+                    trash_relative_path: trash_rel,
+                    track_id: track.track_id,
+                    codec: track.codec.clone(),
+                    stream_hash: track.stream_hash.clone(),
+                    byte_size,
+                },
+                attempts as i64,
+                &err.to_string(),
+            )?;
+            ctx.deferred_count += 1;
+            ctx.warnings.push(format!(
+                "Deferred move to trash for locked file '{relative_path}': {err}"
+            ));
+            Ok(false)
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
 pub(super) fn trash_or_delete_track_files(
     ctx: &mut SyncDiskContext<'_>,
     track: &Track,
@@ -769,54 +826,15 @@ pub(super) fn trash_or_delete_track_files(
         .is_some();
 
     for lf in local_files {
-        let abs_path = ctx.library_root.join(&lf.relative_path);
-        if !abs_path.exists() {
-            ctx.store.remove_local_file_entry(&lf.relative_path)?;
-            continue;
-        }
-
         if !moved_to_trash {
-            let trash_rel = format!(".lomus/trash/{}_{}", track.track_id, lf.filename);
-            let trash_abs = ctx.library_root.join(&trash_rel);
-            if let Some(parent) = trash_abs.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let (res, attempts) = rename_path_with_retry(ctx.fs_ops, &abs_path, &trash_abs, false);
-            match res {
-                Ok(()) => {
-                    ctx.store.record_local_trash(&LocalTrashEntry {
-                        trash_id: 0,
-                        track_id: track.track_id,
-                        codec: track.codec.clone(),
-                        stream_hash: track.stream_hash.clone(),
-                        original_relative_path: lf.relative_path.clone(),
-                        trash_relative_path: trash_rel,
-                        byte_size: lf.file_size,
-                        trashed_at: Utc::now(),
-                    })?;
-                    ctx.store.remove_local_file_entry(&lf.relative_path)?;
-                    moved_to_trash = true;
-                }
-                Err(err) if ctx.fs_ops.is_sharing_violation(&err) => {
-                    ctx.store.enqueue_pending_fs_op(
-                        &PendingFsOpPayload::MoveToTrash {
-                            from_relative_path: lf.relative_path.clone(),
-                            trash_relative_path: trash_rel,
-                            track_id: track.track_id,
-                            codec: track.codec.clone(),
-                            stream_hash: track.stream_hash.clone(),
-                            byte_size: lf.file_size,
-                        },
-                        attempts as i64,
-                        &err.to_string(),
-                    )?;
-                    ctx.deferred_count += 1;
-                    ctx.warnings.push(format!(
-                        "Deferred move to trash for locked file '{}': {err}",
-                        lf.relative_path
-                    ));
-                }
-                Err(err) => return Err(err.into()),
+            if move_or_defer_file_to_trash(
+                ctx,
+                track,
+                &lf.relative_path,
+                &lf.filename,
+                lf.file_size,
+            )? {
+                moved_to_trash = true;
             }
         } else {
             remove_or_defer_local_file(ctx, &lf.relative_path)?;
