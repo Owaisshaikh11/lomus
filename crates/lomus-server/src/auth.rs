@@ -1,10 +1,11 @@
 use crate::AppState;
 use crate::error::ServerError;
-use axum::extract::FromRequestParts;
+use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
+use std::net::{IpAddr, SocketAddr};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
@@ -50,8 +51,39 @@ impl FromRequestParts<AppState> for AuthenticatedDevice {
             ServerError::unauthorized("invalid_bearer_token", "invalid or revoked device token")
         })?;
 
+        if let Some(ip) = extract_device_ip(parts) {
+            sqlx::query!(
+                "UPDATE device_sync_state SET last_seen_ip = $2 WHERE device_id = $1",
+                device_id,
+                ip,
+            )
+            .execute(&state.pool)
+            .await?;
+        }
+
         Ok(Self { device_id })
     }
+}
+
+fn extract_device_ip(parts: &Parts) -> Option<String> {
+    if let Some(forwarded) = parts
+        .headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        && let Some(first) = forwarded.split(',').next()
+        && let Ok(ip) = first.trim().parse::<IpAddr>()
+    {
+        return Some(ip.to_string());
+    }
+    if let Some(real_ip) = parts.headers.get("x-real-ip").and_then(|v| v.to_str().ok())
+        && let Ok(ip) = real_ip.trim().parse::<IpAddr>()
+    {
+        return Some(ip.to_string());
+    }
+    parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| addr.ip().to_string())
 }
 
 pub fn verify_bootstrap_secret(provided: &str, expected: &str) -> bool {
@@ -72,4 +104,29 @@ pub fn generate_bearer_token() -> String {
 pub fn hash_token(token: &str) -> String {
     let digest = Sha256::digest(token.as_bytes());
     hex::encode(digest)
+}
+
+const PAIRING_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+pub fn generate_pairing_code() -> String {
+    let mut bytes = [0u8; 10];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let chars: Vec<char> = bytes
+        .iter()
+        .map(|b| PAIRING_ALPHABET[(b & 0x1F) as usize] as char)
+        .collect();
+    let first: String = chars[..5].iter().collect();
+    let second: String = chars[5..].iter().collect();
+    format!("{first}-{second}")
+}
+
+pub fn normalize_pairing_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+pub fn hash_pairing_code(raw: &str) -> String {
+    hash_token(&normalize_pairing_code(raw))
 }

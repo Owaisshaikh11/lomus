@@ -44,13 +44,14 @@ pub use p2p::{
 pub use protocol::{
     ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,
     CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest, CatalogMutationsResponse,
-    CatalogSnapshotResponse, CollisionErrorDetails, CoverArtGcResponse,
-    DeleteDuplicateIgnoreResponse, DeviceInfo, DevicesListResponse, DuplicateIgnoreRequest,
-    DuplicateIgnoreResponse, InitDeviceRequest, InitDeviceResponse, MutationItem,
-    P2pHealthResponse, PendingBlobSource, PendingBlobsResponse, PresignBlobRequest,
-    PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus, PruneCatalogResponse,
-    PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse, StageCompleteRequest,
-    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
+    CatalogSnapshotResponse, CollisionErrorDetails, CoverArtGcResponse, CreatePairingCodeRequest,
+    CreatePairingCodeResponse, DeleteDuplicateIgnoreResponse, DeviceInfo, DevicesListResponse,
+    DuplicateIgnoreRequest, DuplicateIgnoreResponse, InitDeviceRequest, InitDeviceResponse,
+    MutationItem, P2pHealthResponse, PairDeviceRequest, PendingBlobSource, PendingBlobsResponse,
+    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
+    PruneCatalogResponse, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
+    RevokeDeviceResponse, RotateTlsFingerprintRequest, StageCompleteRequest, StageCompleteResponse,
+    StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,
@@ -59,7 +60,8 @@ pub use sanitize::{
 pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
-    InitOptions, SyncOptions, SyncSummary, TransferRetryPolicy, ignore_duplicate_pair, init_device,
-    remove_duplicate_ignore, resolve_conflict, sync_device, sync_device_with_fs,
-    sync_device_with_options, update_canonical_filename, update_track_tags,
+    InitOptions, PairOptions, SyncOptions, SyncSummary, TransferRetryPolicy, build_pairing_uri,
+    ignore_duplicate_pair, init_device, list_devices, mint_pairing_code, pair_device,
+    remove_duplicate_ignore, resolve_conflict, revoke_device, rotate_tls_identity, sync_device,
+    sync_device_with_fs, sync_device_with_options, update_canonical_filename, update_track_tags,
 };

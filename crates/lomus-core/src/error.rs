@@ -62,6 +62,9 @@ pub enum CoreError {
     #[error("device discovery error: {0}")]
     Discovery(String),
 
+    #[error("credential store error: {0}")]
+    CredentialStore(String),
+
     #[error(
         "downloaded {} blob {blob_id} failed hash verification: expected {expected}, got {actual}",
         blob_kind.as_str()

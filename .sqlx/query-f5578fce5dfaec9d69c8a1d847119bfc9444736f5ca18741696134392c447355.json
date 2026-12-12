@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             d.device_id,\n             d.name,\n             d.platform,\n             d.tls_fingerprint,\n             d.created_at,\n             s.p2p_addr,\n             COALESCE(s.last_pulled_seq, 0)::BIGINT AS \"last_pulled_seq!\",\n             s.last_sync_at,\n             s.last_seen_ip,\n             COALESCE((\n                 SELECT COUNT(*)\n                 FROM blob_deliveries bd\n                 WHERE bd.device_id = d.device_id\n                   AND bd.state = 'pending'\n             ), 0)::BIGINT AS \"pending_blob_deliveries!\"\n         FROM devices d\n         LEFT JOIN device_sync_state s ON s.device_id = d.device_id\n         WHERE d.revoked_at IS NULL\n           AND ($1::uuid IS NULL OR d.device_id = $1)\n         ORDER BY d.created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "platform",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "platform"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tls_fingerprint",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "tls_fingerprint"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "p2p_addr",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_sync_state",
+            "name": "p2p_addr"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "last_pulled_seq!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_sync_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "device_sync_state",
+            "name": "last_sync_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "last_seen_ip",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_sync_state",
+            "name": "last_seen_ip"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "pending_blob_deliveries!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "f5578fce5dfaec9d69c8a1d847119bfc9444736f5ca18741696134392c447355"
+}

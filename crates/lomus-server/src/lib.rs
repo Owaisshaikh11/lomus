@@ -4,7 +4,7 @@ pub mod r2;
 pub mod routes;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use error::ServerError;
 use r2::{PresignRateLimiter, R2Client, R2Config};
 use sqlx::PgPool;
@@ -42,7 +42,17 @@ pub fn try_router(pool: PgPool, config: ServerConfig) -> Result<Router, ServerEr
     };
     Ok(Router::new()
         .route("/devices/init", post(routes::devices::init_device))
+        .route(
+            "/devices/pairing-codes",
+            post(routes::devices::create_pairing_code),
+        )
+        .route("/devices/pair", post(routes::devices::pair_device))
         .route("/devices", get(routes::devices::list_devices))
+        .route("/devices/{id}", delete(routes::devices::revoke_device))
+        .route(
+            "/devices/{id}/tls-fingerprint",
+            post(routes::devices::rotate_tls_fingerprint),
+        )
         .route("/devices/endpoint", post(routes::devices::update_endpoint))
         .route("/catalog/mutations", post(routes::catalog::post_mutations))
         .route("/catalog/deltas", get(routes::catalog::get_deltas))

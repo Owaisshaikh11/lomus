@@ -24,9 +24,11 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 if-addrs = "0.15"
+keyring = "4"
 lofty = "0.26"
 mdns-sd = "0.22"
 metaflac = "0.2"
+qrcode = { version = "0.15", default-features = false }
 rand = "0.8"
 rcgen = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }

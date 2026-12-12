@@ -1,5 +1,5 @@
 use clap::Parser;
-use lomus_cli::{Cli, Command, run_from};
+use lomus_cli::{Cli, CliRunOptions, Command, run_from, run_from_with_options};
 use lomus_core::{LocalStore, SyncMode};
 use lomus_server::{ServerConfig, router};
 use sqlx::PgPool;
@@ -61,23 +61,28 @@ async fn cli_init_and_sync_round_trip_two_devices(pool: PgPool) {
         ],
     );
 
-    // Initialize Device A via CLI args.
-    let init_a_out = run_from([
-        "lomus",
-        "--data-dir",
-        data_a.to_str().unwrap(),
-        "init",
-        "--server-url",
-        &base_url,
-        "--name",
-        "linux-pc",
-        "--platform",
-        "linux",
-        "--library-root",
-        lib_a.to_str().unwrap(),
-        "--bootstrap-secret",
-        "cli-secret",
-    ])
+    // Initialize Device A via CLI args (forcing 0600 file fallback to test permissions deterministically).
+    let init_a_out = run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_a.to_str().unwrap(),
+            "init",
+            "--server-url",
+            &base_url,
+            "--name",
+            "linux-pc",
+            "--platform",
+            "linux",
+            "--library-root",
+            lib_a.to_str().unwrap(),
+            "--bootstrap-secret",
+            "cli-secret",
+        ],
+        CliRunOptions {
+            use_os_keyring: false,
+        },
+    )
     .await
     .unwrap();
     assert!(init_a_out.contains("Initialized device"));

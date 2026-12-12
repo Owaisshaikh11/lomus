@@ -14,6 +14,9 @@ pub enum ServerError {
     Unauthorized { code: String, message: String },
 
     #[error("{message}")]
+    Forbidden { code: String, message: String },
+
+    #[error("{message}")]
     Conflict {
         code: String,
         message: String,
@@ -59,6 +62,13 @@ impl ServerError {
 
     pub fn unauthorized(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::Unauthorized {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn forbidden(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::Forbidden {
             code: code.into(),
             message: message.into(),
         }
@@ -148,6 +158,7 @@ impl IntoResponse for ServerError {
         let (status, code, message, collision) = match self {
             Self::BadRequest { code, message } => (StatusCode::BAD_REQUEST, code, message, None),
             Self::Unauthorized { code, message } => (StatusCode::UNAUTHORIZED, code, message, None),
+            Self::Forbidden { code, message } => (StatusCode::FORBIDDEN, code, message, None),
             Self::Conflict {
                 code,
                 message,
@@ -171,7 +182,7 @@ impl IntoResponse for ServerError {
                 {
                     let constraint = db_err.constraint().unwrap_or("");
                     let code = match constraint {
-                        "devices_name_key" => "device_name_taken",
+                        "devices_name_key" | "devices_active_name_unique" => "device_name_taken",
                         "playlists_active_name_ci" | "tracks_active_canonical_filename_ci" => {
                             "case_collision"
                         }

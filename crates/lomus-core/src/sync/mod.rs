@@ -1,4 +1,5 @@
 mod conflicts;
+mod devices;
 mod fs_align;
 mod hygiene;
 mod pull;
@@ -6,6 +7,10 @@ mod push;
 mod reconcile;
 
 pub use conflicts::resolve_conflict;
+pub use devices::{
+    InitOptions, PairOptions, build_pairing_uri, init_device, list_devices, mint_pairing_code,
+    pair_device, revoke_device, rotate_tls_identity,
+};
 pub(crate) use fs_align::materialize_track_tags_on_disk;
 pub use hygiene::{ignore_duplicate_pair, remove_duplicate_ignore};
 pub use push::{update_canonical_filename, update_track_tags};
@@ -15,8 +20,8 @@ use crate::credentials::CredentialStore;
 use crate::domain::{ScanSummary, SyncMode};
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
-use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery, generate_tls_identity};
-use crate::protocol::{ApiErrorBody, InitDeviceRequest, InitDeviceResponse};
+use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery};
+use crate::protocol::ApiErrorBody;
 use crate::scanner::scan_library_internal;
 use crate::store::LocalStore;
 use chrono::Utc;
@@ -32,15 +37,6 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 use uuid::Uuid;
-
-/// Arguments for initializing a **Device** via `POST /devices/init`.
-pub struct InitOptions<'a> {
-    pub server_url: &'a str,
-    pub name: &'a str,
-    pub platform: &'a str,
-    pub bootstrap_secret: &'a str,
-    pub library_root: &'a Path,
-}
 
 /// Bounded retry/backoff policy for R2 presigned `PUT`/`GET` transfers in Phase 5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,42 +114,6 @@ pub(crate) struct SyncDiskContext<'a> {
     pub fs_ops: &'a dyn FsOps,
     pub deferred_count: usize,
     pub warnings: Vec<String>,
-}
-
-/// Registers a **Device** with `lomus-server` and persists credentials + registration locally.
-pub async fn init_device(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    opts: InitOptions<'_>,
-) -> Result<InitDeviceResponse, CoreError> {
-    let base_url = opts.server_url.trim_end_matches('/');
-    let tls_identity = generate_tls_identity(opts.name)?;
-    let client = reqwest::Client::new();
-    let resp = client
-        .post(format!("{base_url}/devices/init"))
-        .json(&InitDeviceRequest {
-            name: opts.name.to_string(),
-            platform: opts.platform.to_string(),
-            bootstrap_secret: opts.bootstrap_secret.to_string(),
-            tls_fingerprint: Some(tls_identity.fingerprint.clone()),
-        })
-        .send()
-        .await?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-
-    let body: InitDeviceResponse = resp.json().await?;
-    credentials.save_token(body.device_id, &body.bearer_token)?;
-    credentials.save_tls_identity(body.device_id, &tls_identity)?;
-    store.set_device_registration(body.device_id, base_url, opts.library_root)?;
-
-    Ok(body)
 }
 
 /// Pulls monotonic `catalog_seq` deltas, scans local audio files, pushes `sync_outbox`,
