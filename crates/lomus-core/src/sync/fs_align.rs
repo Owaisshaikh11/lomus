@@ -871,7 +871,7 @@ pub(super) fn delete_membership_local_file(
     Ok(())
 }
 
-fn remove_or_defer_local_file(
+pub(super) fn remove_or_defer_local_file(
     ctx: &mut SyncDiskContext<'_>,
     relative_path: &str,
 ) -> Result<(), CoreError> {

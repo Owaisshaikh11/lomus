@@ -47,6 +47,54 @@ pub(super) async fn pull_deltas(
     Ok(body.deltas)
 }
 
+pub(super) async fn fetch_catalog_snapshot(
+    client: &reqwest::Client,
+    server_url: &str,
+    token: &str,
+) -> Result<CatalogSnapshotResponse, CoreError> {
+    let snap_resp = client
+        .get(format!("{server_url}/catalog/snapshot"))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let snap_status = snap_resp.status();
+    if !snap_status.is_success() {
+        return Err(parse_http_error(
+            snap_status,
+            snap_resp.text().await.unwrap_or_default(),
+        ));
+    }
+    Ok(snap_resp.json().await?)
+}
+
+pub(super) async fn confirm_snapshot_deltas(
+    store: &LocalStore,
+    client: &reqwest::Client,
+    server_url: &str,
+    token: &str,
+    since_seq: i64,
+) -> Result<Option<Vec<CatalogDeltaEntry>>, CoreError> {
+    let delta_resp = client
+        .get(format!("{server_url}/catalog/deltas"))
+        .query(&[("since_seq", since_seq)])
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let delta_status = delta_resp.status();
+    if delta_status == StatusCode::GONE {
+        return Ok(None);
+    }
+    if !delta_status.is_success() {
+        return Err(parse_http_error(
+            delta_status,
+            delta_resp.text().await.unwrap_or_default(),
+        ));
+    }
+    let body: CatalogDeltasResponse = delta_resp.json().await?;
+    store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
+    Ok(Some(body.deltas))
+}
+
 async fn pull_snapshot_fallback(
     store: &LocalStore,
     client: &reqwest::Client,
@@ -54,44 +102,26 @@ async fn pull_snapshot_fallback(
     token: &str,
 ) -> Result<Vec<CatalogDeltaEntry>, CoreError> {
     for attempt in 0..2 {
-        let snap_resp = client
-            .get(format!("{server_url}/catalog/snapshot"))
-            .bearer_auth(token)
-            .send()
-            .await?;
-        let snap_status = snap_resp.status();
-        if !snap_status.is_success() {
-            return Err(parse_http_error(
-                snap_status,
-                snap_resp.text().await.unwrap_or_default(),
-            ));
-        }
-        let snapshot: CatalogSnapshotResponse = snap_resp.json().await?;
+        let snapshot = fetch_catalog_snapshot(client, server_url, token).await?;
         let mut combined = store.apply_snapshot_and_advance_seq(&snapshot)?;
 
         // Confirm the snapshot cursor to the server via /catalog/deltas so device_sync_state.last_pulled_seq
         // advances and any deltas committed concurrently during snapshot fetch are captured.
-        let delta_resp = client
-            .get(format!("{server_url}/catalog/deltas"))
-            .query(&[("since_seq", snapshot.current_seq)])
-            .bearer_auth(token)
-            .send()
-            .await?;
-        let delta_status = delta_resp.status();
-        if delta_status == StatusCode::GONE && attempt == 0 {
-            continue;
+        match confirm_snapshot_deltas(store, client, server_url, token, snapshot.current_seq)
+            .await?
+        {
+            Some(deltas) => {
+                combined.extend(deltas);
+                return Ok(combined);
+            }
+            None if attempt == 0 => continue,
+            None => {
+                return Err(CoreError::ServerError {
+                    status: StatusCode::GONE.as_u16(),
+                    body: "catalog changelog pruned repeatedly during snapshot fallback".into(),
+                });
+            }
         }
-        if !delta_status.is_success() {
-            return Err(parse_http_error(
-                delta_status,
-                delta_resp.text().await.unwrap_or_default(),
-            ));
-        }
-        let body: CatalogDeltasResponse = delta_resp.json().await?;
-        store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
-        combined.extend(body.deltas);
-
-        return Ok(combined);
     }
 
     unreachable!("pull_snapshot_fallback returns on success or non-retryable error")

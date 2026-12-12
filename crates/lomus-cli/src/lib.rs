@@ -7,12 +7,14 @@ pub use credentials::{
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use lomus_core::{
-    InitOptions, LocalStore, MdnsDeviceDiscovery, PairOptions, ServeOptions, SyncMode, SyncOptions,
-    build_pairing_uri, init_device, list_devices, mint_pairing_code, pair_device, revoke_device,
-    start_serve_session, sync_device_with_options,
+    CoreError, InitOptions, LocalStore, MdnsDeviceDiscovery, PairOptions, RealFsOps,
+    SeedReconcileSummary, ServeOptions, SyncMode, SyncOptions, build_pairing_uri, init_device,
+    list_devices, mint_pairing_code, pair_device, reconcile_seed_library, revoke_device,
+    start_serve_session, sync_device_with_options_and_confirm,
 };
 use std::ffi::OsString;
 use std::fs;
+use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -87,6 +89,16 @@ pub enum Command {
         /// Override persisted Sync Mode for this run (`auto`, `local-only`, or `cloud-only`).
         #[arg(long, value_enum)]
         mode: Option<CliSyncMode>,
+
+        /// Confirm USB/SSD seed reconciliation automatically without an interactive prompt.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Reconcile pre-seeded local audio files against the Catalog without redundant audio downloads.
+    Reconcile {
+        /// Confirm reconciliation mutations automatically without an interactive prompt.
+        #[arg(long)]
+        yes: bool,
     },
     /// Inspect or update persistent Device configuration stored in local SQLite.
     Config {
@@ -184,6 +196,21 @@ where
     run_with_options(cli, opts).await
 }
 
+/// Parses CLI arguments and runs with explicit runtime options and confirmation callback.
+pub async fn run_from_with_confirm<I, T, F>(
+    args: I,
+    opts: CliRunOptions,
+    confirm: F,
+) -> Result<String>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+    F: Fn(&SeedReconcileSummary) -> bool,
+{
+    let cli = Cli::parse_from(args);
+    run_with_confirm(cli, opts, confirm).await
+}
+
 /// Executes a parsed [`Cli`] command.
 pub async fn run(cli: Cli) -> Result<String> {
     run_with_options(cli, CliRunOptions::default()).await
@@ -191,6 +218,22 @@ pub async fn run(cli: Cli) -> Result<String> {
 
 /// Executes a parsed [`Cli`] command with explicit runtime options.
 pub async fn run_with_options(cli: Cli, opts: CliRunOptions) -> Result<String> {
+    run_with_confirm_opt(cli, opts, None).await
+}
+
+/// Executes a parsed [`Cli`] command with explicit runtime options and confirmation callback.
+pub async fn run_with_confirm<F>(cli: Cli, opts: CliRunOptions, confirm: F) -> Result<String>
+where
+    F: Fn(&SeedReconcileSummary) -> bool,
+{
+    run_with_confirm_opt(cli, opts, Some(&confirm)).await
+}
+
+async fn run_with_confirm_opt(
+    cli: Cli,
+    opts: CliRunOptions,
+    confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
+) -> Result<String> {
     let explicit_data_dir = cli.data_dir.is_some();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
     fs::create_dir_all(&data_dir)
@@ -347,16 +390,33 @@ pub async fn run_with_options(cli: Cli, opts: CliRunOptions) -> Result<String> {
                 ))
             }
         },
-        Command::Sync { mode } => {
-            let summary = sync_device_with_options(
+        Command::Sync { mode, yes } => {
+            let confirm_cb = |summary: &SeedReconcileSummary| {
+                if yes {
+                    true
+                } else if let Some(cb) = confirm {
+                    cb(summary)
+                } else {
+                    prompt_reconcile_confirmation(summary)
+                }
+            };
+            let summary = match sync_device_with_options_and_confirm(
                 &store,
                 &credentials,
                 SyncOptions {
                     sync_mode: mode.map(Into::into),
                     ..SyncOptions::default()
                 },
+                Some(&confirm_cb),
             )
-            .await?;
+            .await
+            {
+                Ok(s) => s,
+                Err(CoreError::ReconcileAborted) => {
+                    return Ok("Seed reconciliation aborted; no local files were modified.".into());
+                }
+                Err(err) => return Err(err.into()),
+            };
             let mut out = format!(
                 "Sync complete: mode={} scanned={} hashed={} skipped={} pushed={} pulled={} staged={} downloaded_tracks={} downloaded_art={} resumed={} acked={} seq={}",
                 summary.sync_mode.as_str(),
@@ -372,10 +432,55 @@ pub async fn run_with_options(cli: Cli, opts: CliRunOptions) -> Result<String> {
                 summary.acked_blobs,
                 summary.last_pulled_seq,
             );
+            if let Some(rec) = &summary.seed_reconcile {
+                out.push_str(&format!(
+                    " reconciled_matched={} reconciled_trashed={} reconciled_unknown={}",
+                    rec.summary.matched_tracks, rec.trashed_files, rec.summary.unknown_files
+                ));
+            }
             if summary.deferred_fs_ops > 0 {
                 out.push_str(&format!(" deferred_fs_ops={}", summary.deferred_fs_ops));
             }
             for w in &summary.warnings {
+                out.push_str(&format!("\nWarning: {w}"));
+            }
+            Ok(out)
+        }
+        Command::Reconcile { yes } => {
+            let confirm_cb = |summary: &SeedReconcileSummary| {
+                if yes {
+                    true
+                } else if let Some(cb) = confirm {
+                    cb(summary)
+                } else {
+                    prompt_reconcile_confirmation(summary)
+                }
+            };
+            let outcome = match reconcile_seed_library(&store, &credentials, &RealFsOps, confirm_cb)
+                .await
+            {
+                Ok(o) => o,
+                Err(CoreError::ReconcileAborted) => {
+                    return Ok("Seed reconciliation aborted; no local files were modified.".into());
+                }
+                Err(err) => return Err(err.into()),
+            };
+            let mut out = format!(
+                "{}\nReconciliation complete: matched={} acked={} placed={} removed={} renamed={} retagged={} trashed={} unknown={}",
+                outcome.summary,
+                outcome.summary.matched_tracks,
+                outcome.acked_blobs,
+                outcome.placed_memberships,
+                outcome.removed_memberships,
+                outcome.renamed_files,
+                outcome.retagged_files,
+                outcome.trashed_files,
+                outcome.summary.unknown_files,
+            );
+            if outcome.deferred_fs_ops > 0 {
+                out.push_str(&format!(" deferred_fs_ops={}", outcome.deferred_fs_ops));
+            }
+            for w in &outcome.warnings {
                 out.push_str(&format!("\nWarning: {w}"));
             }
             Ok(out)
@@ -466,4 +571,15 @@ fn default_fallback_config_dir(data_dir: &Path) -> PathBuf {
         }
     }
     data_dir.to_path_buf()
+}
+
+fn prompt_reconcile_confirmation(summary: &SeedReconcileSummary) -> bool {
+    println!("{summary}");
+    print!("Apply reconciliation changes? [y/N]: ");
+    let _ = io::stdout().flush();
+    let mut input = String::new();
+    if io::stdin().read_line(&mut input).is_err() {
+        return false;
+    }
+    matches!(input.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }

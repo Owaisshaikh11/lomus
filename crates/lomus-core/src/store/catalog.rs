@@ -324,6 +324,12 @@ impl LocalStore {
                 );
             }
 
+            for tomb in &snapshot.tombstoned_tracks {
+                if !pending_tracks.contains(&tomb.track_id) {
+                    upsert_local_track(conn, tomb)?;
+                }
+            }
+
             for m in &snapshot.playlist_memberships {
                 upsert_local_membership(conn, m)?;
                 push_synthetic(

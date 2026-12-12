@@ -60,8 +60,10 @@ pub use sanitize::{
 pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
-    InitOptions, PairOptions, SyncOptions, SyncSummary, TransferRetryPolicy, build_pairing_uri,
+    InitOptions, PairOptions, SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
+    SyncOptions, SyncSummary, TransferRetryPolicy, apply_seed_reconciliation, build_pairing_uri,
     ignore_duplicate_pair, init_device, list_devices, mint_pairing_code, pair_device,
-    remove_duplicate_ignore, resolve_conflict, revoke_device, rotate_tls_identity, sync_device,
-    sync_device_with_fs, sync_device_with_options, update_canonical_filename, update_track_tags,
+    plan_seed_reconciliation, reconcile_seed_library, remove_duplicate_ignore, resolve_conflict,
+    revoke_device, rotate_tls_identity, sync_device, sync_device_with_fs, sync_device_with_options,
+    sync_device_with_options_and_confirm, update_canonical_filename, update_track_tags,
 };

@@ -899,7 +899,7 @@ async fn ensure_registered_tls_identity(
     Ok(())
 }
 
-async fn post_blobs_ack(
+pub(crate) async fn post_blobs_ack(
     client: &reqwest::Client,
     server_url: &str,
     token: &str,
@@ -1329,7 +1329,7 @@ fn place_downloaded_track_into_playlists(
     Ok(())
 }
 
-fn place_existing_track_into_missing_playlists(
+pub(crate) fn place_existing_track_into_missing_playlists(
     ctx: &SyncDiskContext<'_>,
     track: &Track,
     existing_path: &Path,
@@ -1373,7 +1373,7 @@ fn place_existing_track_into_missing_playlists(
     Ok(())
 }
 
-fn record_file_stat(
+pub(crate) fn record_file_stat(
     store: &LocalStore,
     track: &Track,
     playlist_name: &str,
