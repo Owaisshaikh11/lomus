@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT track_a_id, track_b_id, created_at\n         FROM duplicate_ignores\n         ORDER BY track_a_id ASC, track_b_id ASC",
+  "query": "SELECT di.track_a_id, di.track_b_id, di.created_at\n         FROM duplicate_ignores di\n         JOIN tracks ta ON ta.track_id = di.track_a_id AND ta.deleted_at IS NULL\n         JOIN tracks tb ON tb.track_id = di.track_b_id AND tb.deleted_at IS NULL\n         ORDER BY di.track_a_id ASC, di.track_b_id ASC",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "9f44a775aa100ec439eb0d375a9aee3a959817703268c009693838364a2e02c9"
+  "hash": "0fb5f1a01289f0c165bc7c94f3c4ba2c3687c972157f2d7c87d1cf1329aaf068"
 }

@@ -2,12 +2,13 @@ use chrono::Utc;
 use lomus_core::{
     CatalogDeltasResponse, CatalogEntityType, CatalogMutationsRequest, CatalogMutationsResponse,
     CatalogSnapshotResponse, DeleteDuplicateIgnoreResponse, DuplicateIgnoreRequest,
-    DuplicateIgnoreResponse, InitDeviceRequest, InitDeviceResponse, MutationItem, MutationOp,
-    Track,
+    DuplicateIgnoreResponse, InitDeviceRequest, InitDeviceResponse, LocalStore, MutationItem,
+    MutationOp, Track,
 };
 use lomus_server::{ServerConfig, router};
 use reqwest::{Client, StatusCode};
 use sqlx::PgPool;
+use tempfile::TempDir;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
@@ -276,4 +277,51 @@ async fn hygiene_duplicate_ignores_endpoints_enforce_canonical_order_sync_deltas
         .unwrap();
     assert!(!deleted_again.removed);
     assert_eq!(deleted_again.seq, None);
+
+    // Re-ignore, then tombstone one of the tracks: snapshot must omit the orphaned ignore so
+    // a fresh Device applying the snapshot with PRAGMA foreign_keys = ON does not hit FK errors.
+    let _reignored: DuplicateIgnoreResponse = client
+        .post(format!("{base_url}/hygiene/duplicate-ignores"))
+        .bearer_auth(&dev_a.bearer_token)
+        .json(&DuplicateIgnoreRequest {
+            track_a_id: low_id,
+            track_b_id: high_id,
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    sqlx::query!(
+        "UPDATE tracks SET deleted_at = now(), deleted_by = $2 WHERE track_id = $1",
+        high_id,
+        dev_a.device_id,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let snap_after_tombstone: CatalogSnapshotResponse = client
+        .get(format!("{base_url}/catalog/snapshot"))
+        .bearer_auth(&dev_b.bearer_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(snap_after_tombstone.duplicate_ignores.is_empty());
+
+    let tmp = TempDir::new().unwrap();
+    let fresh_store = LocalStore::open(tmp.path().join("fresh.db")).unwrap();
+    fresh_store
+        .apply_snapshot_and_advance_seq(&snap_after_tombstone)
+        .unwrap();
+    assert!(fresh_store.list_duplicate_ignores().unwrap().is_empty());
 }

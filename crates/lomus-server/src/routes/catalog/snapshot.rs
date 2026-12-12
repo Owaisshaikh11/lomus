@@ -155,9 +155,11 @@ pub async fn get_snapshot(
     }
 
     let duplicate_ignore_rows = sqlx::query!(
-        "SELECT track_a_id, track_b_id, created_at
-         FROM duplicate_ignores
-         ORDER BY track_a_id ASC, track_b_id ASC"
+        "SELECT di.track_a_id, di.track_b_id, di.created_at
+         FROM duplicate_ignores di
+         JOIN tracks ta ON ta.track_id = di.track_a_id AND ta.deleted_at IS NULL
+         JOIN tracks tb ON tb.track_id = di.track_b_id AND tb.deleted_at IS NULL
+         ORDER BY di.track_a_id ASC, di.track_b_id ASC"
     )
     .fetch_all(&mut *tx)
     .await?;

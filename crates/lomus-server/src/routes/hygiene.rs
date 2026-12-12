@@ -5,12 +5,13 @@ use crate::routes::catalog::{append_changelog, current_catalog_seq};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use lomus_core::{
     CatalogEntityType, DeleteDuplicateIgnoreResponse, DuplicateIgnore, DuplicateIgnoreRequest,
     DuplicateIgnoreResponse, MutationOp, truncate_utc_micros,
 };
 use serde::Deserialize;
+use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +40,32 @@ fn parse_delete_pair(
             "provide both track_a_id and track_b_id via query parameters or JSON body",
         )),
     }
+}
+
+async fn append_ignore_changelog(
+    tx: &mut Transaction<'_, Postgres>,
+    track_a_id: Uuid,
+    track_b_id: Uuid,
+    created_at: DateTime<Utc>,
+    op: MutationOp,
+    device_id: Uuid,
+) -> Result<(DuplicateIgnore, i64), ServerError> {
+    let ignore = DuplicateIgnore {
+        track_a_id,
+        track_b_id,
+        created_at,
+    };
+    let payload = serde_json::to_value(&ignore)?;
+    let seq = append_changelog(
+        tx,
+        CatalogEntityType::DuplicateIgnore,
+        &format!("{track_a_id}:{track_b_id}"),
+        op,
+        &payload,
+        device_id,
+    )
+    .await?;
+    Ok((ignore, seq))
 }
 
 /// `POST /hygiene/duplicate-ignores` — persists a `"Not a Duplicate"` pair monotonically
@@ -88,22 +115,15 @@ pub async fn post_duplicate_ignore(
     .await?;
 
     let (ignore, seq) = if let Some(row) = inserted {
-        let ignore = DuplicateIgnore {
-            track_a_id: row.track_a_id,
-            track_b_id: row.track_b_id,
-            created_at: row.created_at,
-        };
-        let payload = serde_json::to_value(&ignore)?;
-        let seq = append_changelog(
+        append_ignore_changelog(
             &mut tx,
-            CatalogEntityType::DuplicateIgnore,
-            &format!("{track_a_id}:{track_b_id}"),
+            row.track_a_id,
+            row.track_b_id,
+            row.created_at,
             MutationOp::Upsert,
-            &payload,
             device.device_id,
         )
-        .await?;
-        (ignore, seq)
+        .await?
     } else {
         let row = sqlx::query!(
             "SELECT track_a_id, track_b_id, created_at
@@ -151,18 +171,12 @@ pub async fn delete_duplicate_ignore(
     .await?;
 
     let (removed_flag, seq) = if let Some(row) = removed {
-        let ignore = DuplicateIgnore {
-            track_a_id: row.track_a_id,
-            track_b_id: row.track_b_id,
-            created_at: row.created_at,
-        };
-        let payload = serde_json::to_value(&ignore)?;
-        let seq = append_changelog(
+        let (_, seq) = append_ignore_changelog(
             &mut tx,
-            CatalogEntityType::DuplicateIgnore,
-            &format!("{track_a_id}:{track_b_id}"),
+            row.track_a_id,
+            row.track_b_id,
+            row.created_at,
             MutationOp::Tombstone,
-            &payload,
             device.device_id,
         )
         .await?;
