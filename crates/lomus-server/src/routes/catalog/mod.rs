@@ -1,8 +1,12 @@
+//! Catalog sync HTTP handlers, canonical lock ordering (`playlists -> tracks -> playlist_memberships`),
+//! and ack-gated 30-day changelog retention.
+
 mod deltas;
 mod lww;
 mod mutations;
 mod prune;
 mod resurrect;
+pub(crate) mod rows;
 mod snapshot;
 mod tombstone;
 

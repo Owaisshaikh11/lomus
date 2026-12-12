@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE playlists\n             SET name = $2,\n                 name_edited_at = $3,\n                 name_edited_by = $4,\n                 version = version + 1,\n                 deleted_at = NULL,\n                 deleted_by = NULL\n             WHERE playlist_id = $1\n             RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
+  "query": "UPDATE playlists\n                 SET name = $2,\n                     name_edited_at = $3,\n                     name_edited_by = $4,\n                     version = version + 1,\n                     deleted_at = NULL,\n                     deleted_by = NULL\n                 WHERE playlist_id = $1\n                 RETURNING playlist_id, name, name_edited_at, name_edited_by, version, deleted_at, deleted_by",
   "describe": {
     "columns": [
       {
@@ -99,5 +99,5 @@
       true
     ]
   },
-  "hash": "8d0b67551102747a81e89be6b33c2b71d87c04a49f0b59fe0bbbbb43d6d09ed0"
+  "hash": "030c904dede1865da6f38c4c8a730505854a47f547fd1ed513f1c62f4fddee0e"
 }
