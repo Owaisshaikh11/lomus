@@ -593,24 +593,25 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     assert_eq!(summary_b_after.trash_entries.len(), 1);
     assert_eq!(summary_b_after.trash_entries[0].track_id, drop_id);
 
-    // Reversibility: Device A restores the dropped track from .lomus/trash/.
+    // Reversibility: Device A restores the dropped track from .lomus/trash/ into ALL its playlists
+    // without creating a false unresolved SyncConflict.
     let restored = restore_trashed_track(&store_a, &creds, drop_id, &RealFsOps)
         .await
         .unwrap();
     assert!(restored.deleted_at.is_none());
-    assert!(store_a.list_local_trash().unwrap().is_empty());
-    assert!(
-        lib_a.join("Roadtrip").join("Horizon.mp3").exists()
-            || lib_a.join("Shared").join("Horizon.mp3").exists()
-    );
-    assert_eq!(store_a.detect_duplicate_groups().unwrap().len(), 1);
+    let summary_a_restored = store_a.query_hygiene_summary().unwrap();
+    assert!(summary_a_restored.trash_entries.is_empty());
+    assert!(summary_a_restored.unresolved_conflicts.is_empty());
+    assert_eq!(summary_a_restored.duplicate_groups.len(), 1);
+    assert!(lib_a.join("Roadtrip").join("Horizon.mp3").exists());
+    assert!(lib_a.join("Shared").join("Horizon.mp3").exists());
 
     // Device B syncs and also restores Horizon.mp3 from its .lomus/trash/.
     sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
         .await
         .unwrap();
     assert!(store_b.list_local_trash().unwrap().is_empty());
-    assert!(drop_path_b_roadtrip.exists() || drop_path_b_shared.exists());
+    assert!(drop_path_b_roadtrip.exists() && drop_path_b_shared.exists());
     assert_eq!(store_b.detect_duplicate_groups().unwrap().len(), 1);
 
     // Re-consolidate and verify 30-day trash expiry purges the quarantined file cleanly.

@@ -36,7 +36,7 @@ pub(super) fn make_resurrection_conflict(
     }
 }
 
-pub(super) async fn restore_track_deliveries_on_resurrection(
+pub(crate) async fn restore_track_deliveries_on_resurrection(
     tx: &mut Transaction<'_, Postgres>,
     track_id: Uuid,
     origin_device_id: Uuid,

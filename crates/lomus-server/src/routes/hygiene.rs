@@ -3,17 +3,18 @@ use crate::auth::AuthenticatedDevice;
 use crate::error::ServerError;
 use crate::routes::blobs::delete_r2_objects;
 use crate::routes::catalog::{
-    append_changelog, append_follow_ups, current_catalog_seq, tombstone_live_track_and_memberships,
+    append_changelog, append_follow_ups, current_catalog_seq,
+    restore_track_deliveries_on_resurrection, tombstone_live_track_and_memberships,
 };
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use chrono::{DateTime, Utc};
 use lomus_core::{
     CatalogEntityType, ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse,
     DeleteDuplicateIgnoreResponse, DuplicateIgnore, DuplicateIgnoreRequest,
-    DuplicateIgnoreResponse, EMBEDDED_TAG_FIELDS, MutationOp, PlaylistMembership, Track, TrackTag,
-    truncate_utc_micros,
+    DuplicateIgnoreResponse, EMBEDDED_TAG_FIELDS, MutationOp, PlaylistMembership,
+    RestoreTrashedTrackResponse, Track, TrackTag, truncate_utc_micros,
 };
 use serde::Deserialize;
 use sqlx::{Postgres, Transaction};
@@ -340,7 +341,8 @@ pub async fn post_consolidate_duplicates(
     .into_iter()
     .collect();
 
-    let locked_tracks = sqlx::query!(
+    let locked_tracks = sqlx::query_as!(
+        Track,
         "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
                 channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
                 blob_state, date_added, version, deleted_at, deleted_by
@@ -354,34 +356,14 @@ pub async fn post_consolidate_duplicates(
     .await?;
 
     let mut track_map: HashMap<Uuid, Track> = HashMap::with_capacity(locked_tracks.len());
-    for row in locked_tracks {
-        if row.deleted_at.is_some() {
+    for track in locked_tracks {
+        if track.deleted_at.is_some() {
             return Err(ServerError::not_found(
                 "track_not_found",
                 "all consolidated tracks must exist and be active",
             ));
         }
-        track_map.insert(
-            row.track_id,
-            Track {
-                track_id: row.track_id,
-                codec: row.codec,
-                stream_hash: row.stream_hash,
-                byte_size: row.byte_size,
-                duration_ms: row.duration_ms,
-                sample_rate_hz: row.sample_rate_hz,
-                channels: row.channels,
-                bit_depth: row.bit_depth,
-                canonical_filename: row.canonical_filename,
-                filename_edited_at: row.filename_edited_at,
-                filename_edited_by: row.filename_edited_by,
-                blob_state: row.blob_state,
-                date_added: row.date_added,
-                version: row.version,
-                deleted_at: row.deleted_at,
-                deleted_by: row.deleted_by,
-            },
-        );
+        track_map.insert(track.track_id, track);
     }
 
     if track_map.len() != all_track_ids.len() {
@@ -405,7 +387,8 @@ pub async fn post_consolidate_duplicates(
     let mut last_seq: Option<i64> = None;
 
     if earliest_date_added < kept_track.date_added {
-        let updated = sqlx::query!(
+        kept_track = sqlx::query_as!(
+            Track,
             "UPDATE tracks
              SET date_added = $2,
                  version = version + 1
@@ -418,25 +401,6 @@ pub async fn post_consolidate_duplicates(
         )
         .fetch_one(&mut *tx)
         .await?;
-
-        kept_track = Track {
-            track_id: updated.track_id,
-            codec: updated.codec,
-            stream_hash: updated.stream_hash,
-            byte_size: updated.byte_size,
-            duration_ms: updated.duration_ms,
-            sample_rate_hz: updated.sample_rate_hz,
-            channels: updated.channels,
-            bit_depth: updated.bit_depth,
-            canonical_filename: updated.canonical_filename,
-            filename_edited_at: updated.filename_edited_at,
-            filename_edited_by: updated.filename_edited_by,
-            blob_state: updated.blob_state,
-            date_added: updated.date_added,
-            version: updated.version,
-            deleted_at: updated.deleted_at,
-            deleted_by: updated.deleted_by,
-        };
         let payload = serde_json::to_value(&kept_track)?;
         let seq = append_changelog(
             &mut tx,
@@ -679,5 +643,149 @@ pub async fn post_consolidate_duplicates(
         backfilled_fields,
         tombstoned_track_ids,
         seq,
+    }))
+}
+
+/// `POST /hygiene/trash/{track_id}/restore` — intentionally restores a tombstoned **Track**
+/// and all **Playlist Memberships** tombstoned alongside it (for live **Playlists**) without
+/// recording a false `SyncConflict`.
+pub async fn post_restore_trashed_track(
+    State(state): State<AppState>,
+    device: AuthenticatedDevice,
+    Path(track_id): Path<Uuid>,
+) -> Result<Json<RestoreTrashedTrackResponse>, ServerError> {
+    let mut tx = state.pool.begin().await?;
+
+    // Canonical lock order: playlists -> tracks -> playlist_memberships.
+    let live_playlists: HashSet<Uuid> = sqlx::query_scalar!(
+        "SELECT playlist_id
+         FROM playlists
+         WHERE deleted_at IS NULL
+         ORDER BY playlist_id ASC
+         FOR SHARE"
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
+
+    let existing = sqlx::query_as!(
+        Track,
+        "SELECT track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                blob_state, date_added, version, deleted_at, deleted_by
+         FROM tracks
+         WHERE track_id = $1
+         FOR UPDATE",
+        track_id,
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ServerError::not_found("track_not_found", "track does not exist"))?;
+
+    let Some(tombstone_deleted_at) = existing.deleted_at else {
+        let (_, seq) = current_catalog_seq(&mut tx).await?;
+        tx.commit().await?;
+        return Ok(Json(RestoreTrashedTrackResponse {
+            track: existing,
+            restored_playlist_ids: Vec::new(),
+            seq,
+        }));
+    };
+
+    let restored_track = sqlx::query_as!(
+        Track,
+        "UPDATE tracks
+         SET deleted_at = NULL,
+             deleted_by = NULL,
+             version = version + 1
+         WHERE track_id = $1
+         RETURNING track_id, codec, stream_hash, byte_size, duration_ms, sample_rate_hz,
+                   channels, bit_depth, canonical_filename, filename_edited_at, filename_edited_by,
+                   blob_state, date_added, version, deleted_at, deleted_by",
+        track_id,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    restore_track_deliveries_on_resurrection(&mut tx, track_id, device.device_id).await?;
+
+    let track_payload = serde_json::to_value(&restored_track)?;
+    let mut last_seq = append_changelog(
+        &mut tx,
+        CatalogEntityType::Track,
+        &track_id.to_string(),
+        MutationOp::Resurrect,
+        &track_payload,
+        device.device_id,
+    )
+    .await?;
+
+    // Restore all memberships tombstoned at the track's tombstone timestamp (or the latest one if none match).
+    let candidate_memberships = sqlx::query_as!(
+        PlaylistMembership,
+        "SELECT playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
+         FROM playlist_memberships
+         WHERE track_id = $1 AND deleted_at IS NOT NULL
+         ORDER BY deleted_at DESC, playlist_id ASC
+         FOR UPDATE",
+        track_id,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let matching_ts: Vec<Uuid> = candidate_memberships
+        .iter()
+        .filter(|m| {
+            m.deleted_at == Some(tombstone_deleted_at) && live_playlists.contains(&m.playlist_id)
+        })
+        .map(|m| m.playlist_id)
+        .collect();
+
+    let to_restore_ids: Vec<Uuid> = if !matching_ts.is_empty() {
+        matching_ts
+    } else {
+        candidate_memberships
+            .iter()
+            .filter(|m| live_playlists.contains(&m.playlist_id))
+            .map(|m| m.playlist_id)
+            .take(1)
+            .collect()
+    };
+
+    let mut restored_playlist_ids = Vec::with_capacity(to_restore_ids.len());
+    for playlist_id in to_restore_ids {
+        let membership = sqlx::query_as!(
+            PlaylistMembership,
+            "UPDATE playlist_memberships
+             SET deleted_at = NULL,
+                 deleted_by = NULL,
+                 version = version + 1
+             WHERE playlist_id = $1 AND track_id = $2
+             RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
+            playlist_id,
+            track_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+
+        let m_payload = serde_json::to_value(&membership)?;
+        last_seq = append_changelog(
+            &mut tx,
+            CatalogEntityType::PlaylistMembership,
+            &format!("{playlist_id}:{track_id}"),
+            MutationOp::Resurrect,
+            &m_payload,
+            device.device_id,
+        )
+        .await?;
+        restored_playlist_ids.push(playlist_id);
+    }
+
+    tx.commit().await?;
+    Ok(Json(RestoreTrashedTrackResponse {
+        track: restored_track,
+        restored_playlist_ids,
+        seq: last_seq,
     }))
 }

@@ -81,20 +81,6 @@ pub enum MissingTagField {
     CoverArt,
 }
 
-impl MissingTagField {
-    /// Returns the canonical `track_tags.field_name` for this audited field.
-    pub fn as_field_name(self) -> &'static str {
-        match self {
-            Self::Title => "title",
-            Self::Artist => "artist",
-            Self::Album => "album",
-            Self::Genre => "genre",
-            Self::Year => "year",
-            Self::CoverArt => "cover_art_hash",
-        }
-    }
-}
-
 /// Per-**Track** breakdown of missing core tags and incomplete metadata fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissingTagTrackSummary {
@@ -349,27 +335,23 @@ pub fn audit_missing_tags_in_catalog(
         let year = non_blank_tag(tags.and_then(|t| t.year.as_ref()));
         let cover_art_hash = non_blank_tag(tags.and_then(|t| t.cover_art_hash.as_ref()));
 
-        let mut missing_core_fields = Vec::new();
-        if title.is_none() {
-            missing_core_fields.push(MissingTagField::Title);
-        }
-        if artist.is_none() {
-            missing_core_fields.push(MissingTagField::Artist);
-        }
+        let missing_core_fields: Vec<MissingTagField> = [
+            (MissingTagField::Title, &title),
+            (MissingTagField::Artist, &artist),
+        ]
+        .into_iter()
+        .filter_map(|(field, val)| val.is_none().then_some(field))
+        .collect();
 
-        let mut missing_metadata_fields = Vec::new();
-        if album.is_none() {
-            missing_metadata_fields.push(MissingTagField::Album);
-        }
-        if genre.is_none() {
-            missing_metadata_fields.push(MissingTagField::Genre);
-        }
-        if year.is_none() {
-            missing_metadata_fields.push(MissingTagField::Year);
-        }
-        if cover_art_hash.is_none() {
-            missing_metadata_fields.push(MissingTagField::CoverArt);
-        }
+        let missing_metadata_fields: Vec<MissingTagField> = [
+            (MissingTagField::Album, &album),
+            (MissingTagField::Genre, &genre),
+            (MissingTagField::Year, &year),
+            (MissingTagField::CoverArt, &cover_art_hash),
+        ]
+        .into_iter()
+        .filter_map(|(field, val)| val.is_none().then_some(field))
+        .collect();
 
         let tier = if !missing_core_fields.is_empty() {
             MissingTagTier::MissingCoreTags

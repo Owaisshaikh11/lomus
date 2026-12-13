@@ -339,6 +339,14 @@ pub struct ConsolidateDuplicatesResponse {
     pub seq: i64,
 }
 
+/// Response body for `POST /hygiene/trash/{track_id}/restore`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreTrashedTrackResponse {
+    pub track: Track,
+    pub restored_playlist_ids: Vec<Uuid>,
+    pub seq: i64,
+}
+
 /// Response body for `POST /blobs/gc-cover-art` (and local/server Cover Art GC reports).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverArtGcResponse {

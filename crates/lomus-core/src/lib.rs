@@ -53,8 +53,8 @@ pub use protocol::{
     MutationItem, P2pHealthResponse, PairDeviceRequest, PendingBlobSource, PendingBlobsResponse,
     PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
     PruneCatalogResponse, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
-    RevokeDeviceResponse, RotateTlsFingerprintRequest, StageCompleteRequest, StageCompleteResponse,
-    StagingNeededBlob, UpdateDeviceEndpointRequest,
+    RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest,
+    StageCompleteRequest, StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,

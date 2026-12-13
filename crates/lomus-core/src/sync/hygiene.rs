@@ -1,15 +1,14 @@
 use super::SyncDiskContext;
 use super::parse_http_error;
-use super::pull::{materialize_pulled_deltas, pull_deltas};
+use super::pull::{materialize_pulled_deltas_filtering, pending_outbox_entity_sets, pull_deltas};
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
 use crate::credentials::CredentialStore;
-use crate::domain::{CatalogEntityType, DuplicateIgnore, MutationOp, Track};
+use crate::domain::{DuplicateIgnore, Track};
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
 use crate::protocol::{
-    CatalogMutationsRequest, CatalogMutationsResponse, ConsolidateDuplicatesRequest,
-    ConsolidateDuplicatesResponse, DeleteDuplicateIgnoreResponse, DuplicateIgnoreRequest,
-    DuplicateIgnoreResponse, MutationItem,
+    ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse, DeleteDuplicateIgnoreResponse,
+    DuplicateIgnoreRequest, DuplicateIgnoreResponse, RestoreTrashedTrackResponse,
 };
 use crate::store::LocalStore;
 use serde::de::DeserializeOwned;
@@ -66,6 +65,7 @@ async fn pull_and_materialize_with_fs(
     fs_ops: &dyn FsOps,
 ) -> Result<(), CoreError> {
     let deltas = pull_deltas(store, &device.http, &device.server_url, &device.token).await?;
+    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(store)?;
     let mut disk_ctx = SyncDiskContext {
         store,
         library_root: &device.library_root,
@@ -73,7 +73,57 @@ async fn pull_and_materialize_with_fs(
         deferred_count: 0,
         warnings: Vec::new(),
     };
-    materialize_pulled_deltas(&mut disk_ctx, &deltas)?;
+    let _ = materialize_pulled_deltas_filtering(
+        &mut disk_ctx,
+        &deltas,
+        &pending_tracks,
+        &pending_playlists,
+    )?;
+    Ok(())
+}
+
+fn place_track_into_playlists_if_local(
+    store: &LocalStore,
+    device: &HygieneDeviceContext,
+    fs_ops: &dyn FsOps,
+    track: &Track,
+    playlist_ids: &[Uuid],
+) -> Result<(), CoreError> {
+    if playlist_ids.is_empty() {
+        return Ok(());
+    }
+    let id_set: HashSet<Uuid> = playlist_ids.iter().copied().collect();
+    let target_names: Vec<String> = store
+        .list_playlists()?
+        .into_iter()
+        .filter(|p| p.deleted_at.is_none() && id_set.contains(&p.playlist_id))
+        .map(|p| p.name)
+        .collect();
+    if target_names.is_empty() {
+        return Ok(());
+    }
+    let existing_local = store.list_local_files()?.into_iter().find(|lf| {
+        lf.track_id == Some(track.track_id)
+            || (lf.codec == track.codec && lf.stream_hash == track.stream_hash)
+    });
+    if let Some(lf) = existing_local {
+        let existing_abs = device.library_root.join(&lf.relative_path);
+        if existing_abs.exists() {
+            let mut disk_ctx = SyncDiskContext {
+                store,
+                library_root: &device.library_root,
+                fs_ops,
+                deferred_count: 0,
+                warnings: Vec::new(),
+            };
+            place_existing_track_into_missing_playlists(
+                &mut disk_ctx,
+                track,
+                &existing_abs,
+                &target_names,
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -142,6 +192,18 @@ pub async fn consolidate_duplicates(
         ));
     }
 
+    let (pending_tracks, _) = pending_outbox_entity_sets(store)?;
+    if pending_tracks.contains(&kept_track_id)
+        || dropped_track_ids
+            .iter()
+            .any(|id| pending_tracks.contains(id))
+    {
+        return Err(CoreError::Conflict(
+            "pending local edits exist for consolidated tracks; sync before consolidating"
+                .to_string(),
+        ));
+    }
+
     let device = load_hygiene_device_context(store, credentials)?;
     let body: ConsolidateDuplicatesResponse =
         send_hygiene_request(&device, "/hygiene/consolidate", |http, url| {
@@ -153,48 +215,20 @@ pub async fn consolidate_duplicates(
         .await?;
 
     pull_and_materialize_with_fs(store, &device, fs_ops).await?;
-
-    if !body.merged_playlist_ids.is_empty() {
-        let merged_set: HashSet<Uuid> = body.merged_playlist_ids.iter().copied().collect();
-        let target_names: Vec<String> = store
-            .list_playlists()?
-            .into_iter()
-            .filter(|p| p.deleted_at.is_none() && merged_set.contains(&p.playlist_id))
-            .map(|p| p.name)
-            .collect();
-
-        if !target_names.is_empty() {
-            let existing_local = store.list_local_files()?.into_iter().find(|lf| {
-                lf.track_id == Some(kept_track_id)
-                    || (lf.codec == body.kept_track.codec
-                        && lf.stream_hash == body.kept_track.stream_hash)
-            });
-            if let Some(lf) = existing_local {
-                let existing_abs = device.library_root.join(&lf.relative_path);
-                if existing_abs.exists() {
-                    let mut disk_ctx = SyncDiskContext {
-                        store,
-                        library_root: &device.library_root,
-                        fs_ops,
-                        deferred_count: 0,
-                        warnings: Vec::new(),
-                    };
-                    place_existing_track_into_missing_playlists(
-                        &mut disk_ctx,
-                        &body.kept_track,
-                        &existing_abs,
-                        &target_names,
-                    )?;
-                }
-            }
-        }
-    }
+    place_track_into_playlists_if_local(
+        store,
+        &device,
+        fs_ops,
+        &body.kept_track,
+        &body.merged_playlist_ids,
+    )?;
 
     Ok(body)
 }
 
 /// Reversibly restores a tombstoned/trashed **Track** from `<Library Root>/.lomus/trash/`
-/// by issuing a `Track` `Resurrect` mutation and materializing the pulled deltas locally.
+/// via `POST /hygiene/trash/{track_id}/restore`, restoring its tombstoned **Playlist Memberships**
+/// without creating a false **Sync Conflict**, and materializes local files from trash.
 pub async fn restore_trashed_track(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
@@ -202,29 +236,18 @@ pub async fn restore_trashed_track(
     fs_ops: &dyn FsOps,
 ) -> Result<Track, CoreError> {
     let device = load_hygiene_device_context(store, credentials)?;
-    let track = store
-        .list_tracks()?
-        .into_iter()
-        .find(|t| t.track_id == track_id)
-        .ok_or(CoreError::TrackNotFound(track_id))?;
-
-    let req = CatalogMutationsRequest {
-        idempotency_key: Uuid::new_v4(),
-        mutations: vec![MutationItem {
-            entity_type: CatalogEntityType::Track,
-            entity_id: track_id.to_string(),
-            op: MutationOp::Resurrect,
-            base_version: track.version,
-            payload: serde_json::to_value(&track)?,
-        }],
-    };
-    let _: CatalogMutationsResponse =
-        send_hygiene_request(&device, "/catalog/mutations", |http, url| {
-            http.post(url).json(&req)
-        })
-        .await?;
+    let path = format!("/hygiene/trash/{track_id}/restore");
+    let body: RestoreTrashedTrackResponse =
+        send_hygiene_request(&device, &path, |http, url| http.post(url)).await?;
 
     pull_and_materialize_with_fs(store, &device, fs_ops).await?;
+    place_track_into_playlists_if_local(
+        store,
+        &device,
+        fs_ops,
+        &body.track,
+        &body.restored_playlist_ids,
+    )?;
 
     store
         .list_tracks()?
