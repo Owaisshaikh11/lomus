@@ -236,40 +236,38 @@ impl HttpCatalogRemote {
         for attempt in 0..max_attempts {
             let result = build_req().bearer_auth(&self.bearer_token).send().await;
             let has_more_attempts = attempt + 1 < max_attempts;
+            let retry_delay = match &result {
+                Ok(resp) if is_transient_http_status(resp.status()) && has_more_attempts => {
+                    let delay = retry_delay_for_response(resp, &self.retry_policy, attempt);
+                    tracing::warn!(
+                        status = %resp.status(),
+                        attempt = attempt + 1,
+                        max_attempts,
+                        ?delay,
+                        "transient HTTP status from lomus-server; retrying"
+                    );
+                    Some(delay)
+                }
+                Err(err) if is_transient_reqwest_error(err) && has_more_attempts => {
+                    let delay = self.retry_policy.backoff_for_retry(attempt);
+                    tracing::warn!(
+                        error = %err,
+                        attempt = attempt + 1,
+                        max_attempts,
+                        ?delay,
+                        "transient transport error calling lomus-server; retrying"
+                    );
+                    Some(delay)
+                }
+                _ => None,
+            };
 
-            match result {
-                Ok(resp) => {
-                    let status = resp.status();
-                    if is_transient_http_status(status) && has_more_attempts {
-                        let delay = retry_delay_for_response(&resp, &self.retry_policy, attempt);
-                        tracing::warn!(
-                            status = %status,
-                            attempt = attempt + 1,
-                            max_attempts,
-                            ?delay,
-                            "transient HTTP status from lomus-server; retrying"
-                        );
-                        tokio::time::sleep(delay).await;
-                        continue;
-                    }
-                    return Ok(resp);
-                }
-                Err(err) => {
-                    if is_transient_reqwest_error(&err) && has_more_attempts {
-                        let delay = self.retry_policy.backoff_for_retry(attempt);
-                        tracing::warn!(
-                            error = %err,
-                            attempt = attempt + 1,
-                            max_attempts,
-                            ?delay,
-                            "transient transport error calling lomus-server; retrying"
-                        );
-                        tokio::time::sleep(delay).await;
-                        continue;
-                    }
-                    return Err(CoreError::from(err));
-                }
+            if let Some(delay) = retry_delay {
+                drop(result);
+                tokio::time::sleep(delay).await;
+                continue;
             }
+            return result.map_err(CoreError::from);
         }
         unreachable!("send_with_retry loop returns on final attempt")
     }
