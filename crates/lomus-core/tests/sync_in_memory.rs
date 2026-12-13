@@ -502,7 +502,7 @@ async fn seed_reconciliation_confirm_hook_accept_and_decline() {
 async fn serve_session_registers_and_clears_endpoint_via_memory_catalog_remote() {
     let server = MemoryCatalogServer::new();
     let discovery = Arc::new(MemoryDeviceDiscovery::new());
-    let dev = TestDevice::open(&server, "ServeNode", "linux", discovery);
+    let dev = TestDevice::open(&server, "ServeDevice", "linux", discovery);
 
     let serve = dev
         .session
@@ -642,7 +642,7 @@ async fn hygiene_devices_idempotency_and_rate_limit_faults() {
         deleted_at: None,
         deleted_by: None,
     };
-    let mut req = CatalogMutationsRequest {
+    let req = CatalogMutationsRequest {
         idempotency_key: Uuid::new_v4(),
         mutations: vec![MutationItem {
             entity_type: CatalogEntityType::Playlist,
@@ -666,10 +666,12 @@ async fn hygiene_devices_idempotency_and_rate_limit_faults() {
     assert_eq!(r1, r2);
     assert_eq!(server.current_seq(), seq_after_first);
 
-    // Same idempotency_key from another device -> Conflict.
-    req.mutations.clear();
-    let replay_other = dev_b.remote.push_catalog_mutations(&req).await;
-    assert!(replay_other.is_err());
+    // Same idempotency_key from another device -> 409 idempotency_key_conflict.
+    let replay_other = dev_b.remote.push_catalog_mutations(&req).await.unwrap_err();
+    assert!(
+        matches!(&replay_other, CoreError::Conflict(msg) if msg.contains("idempotency_key_conflict")),
+        "expected idempotency_key_conflict, got {replay_other:?}"
+    );
 
     // Revoke Device B -> B gets 401 on subsequent calls.
     let rev = dev_a.session.revoke_device(dev_b.device_id).await.unwrap();
@@ -751,6 +753,7 @@ async fn r2_staging_pending_download_ack_and_revoke_cleanup() {
         .unwrap();
     assert_eq!(presign_up.status, PresignUploadStatus::UploadRequired);
     let r2_key = presign_up.r2_key.unwrap();
+    assert_eq!(r2_key, format!("tracks/{blob_id}"));
 
     let staged = dev_a
         .remote
