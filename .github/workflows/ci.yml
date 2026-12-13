@@ -86,7 +86,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-nextest
-      - uses: taiki-e/install-action@sqlx-cli
+      - name: Cache sqlx-cli
+        id: cache-sqlx
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-sqlx
+            ~/.cargo/bin/sqlx
+          key: ${{ runner.os }}-sqlx-cli-0.9.1
+      - name: Install sqlx-cli
+        if: steps.cache-sqlx.outputs.cache-hit != 'true'
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked
       - name: Create S3 staging bucket
         run: |
           status=$(curl -s -o /dev/null -w "%{http_code}" -X PUT \
