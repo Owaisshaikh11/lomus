@@ -74,6 +74,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/lomus_dev
+      SQLX_OFFLINE: "true"
       LOMUS_R2_ENDPOINT: http://127.0.0.1:9000
       LOMUS_R2_BUCKET: lomus-staging
       LOMUS_R2_REGION: us-east-1
@@ -86,8 +87,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-nextest
+      - name: Check if SQLx metadata changed
+        id: sqlx-changes
+        if: github.event_name == 'pull_request'
+        run: |
+          base_sha="${{ github.event.pull_request.base.sha }}"
+          if git fetch --no-tags --depth=1 origin "$base_sha" && \
+             changed=$(git diff --name-only "$base_sha" HEAD -- 'migrations/' '.sqlx/' 'crates/lomus-server/' 'Cargo.toml' 'Cargo.lock'); then
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Cache sqlx-cli
         id: cache-sqlx
+        if: github.event_name != 'pull_request' || steps.sqlx-changes.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -95,7 +112,7 @@ jobs:
             ~/.cargo/bin/sqlx
           key: ${{ runner.os }}-sqlx-cli-0.9.1
       - name: Install sqlx-cli
-        if: steps.cache-sqlx.outputs.cache-hit != 'true'
+        if: (github.event_name != 'pull_request' || steps.sqlx-changes.outputs.run == 'true') && steps.cache-sqlx.outputs.cache-hit != 'true'
         run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked
       - name: Create S3 staging bucket
         run: |
@@ -108,6 +125,7 @@ jobs:
             exit 1
           fi
       - name: Apply migrations and verify SQLx offline metadata
+        if: github.event_name != 'pull_request' || steps.sqlx-changes.outputs.run == 'true'
         run: |
           cargo sqlx migrate run --source migrations/postgres
           cargo sqlx prepare --check --workspace -- --all-targets
