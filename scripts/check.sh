@@ -113,5 +113,7 @@ cargo sqlx prepare --check --workspace -- --all-targets
 
 ensure_r2_env
 
+export LOMUS_DISABLE_OS_KEYRING="${LOMUS_DISABLE_OS_KEYRING:-1}"
+
 echo "==> cargo test --workspace (--test-threads=$test_threads, CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS)"
 cargo test --workspace -- --test-threads="$test_threads"

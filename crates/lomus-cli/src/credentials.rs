@@ -108,6 +108,18 @@ impl OsKeyringPort {
     }
 
     fn entry(key: &str) -> Result<keyring::Entry, KeyringError> {
+        if std::env::var("LOMUS_DISABLE_OS_KEYRING")
+            .ok()
+            .is_some_and(|v| {
+                let trimmed = v.trim();
+                !trimmed.is_empty()
+                    && !matches!(trimmed.to_ascii_lowercase().as_str(), "0" | "false" | "no")
+            })
+        {
+            return Err(KeyringError::Unavailable(
+                "OS keyring disabled via LOMUS_DISABLE_OS_KEYRING".to_string(),
+            ));
+        }
         if let Err(err) = keyring::Entry::store_status() {
             return Err(KeyringError::Unavailable(err.to_string()));
         }
