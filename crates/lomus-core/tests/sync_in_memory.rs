@@ -797,3 +797,241 @@ async fn r2_staging_pending_download_ack_and_revoke_cleanup() {
     assert_eq!(rev_c.cleaned_blob_deliveries, 1);
     assert_eq!(rev_c.cleaned_r2_objects, 1);
 }
+
+#[tokio::test]
+async fn stress_three_device_concurrent_sync_and_fault_recovery() {
+    let server = MemoryCatalogServer::new();
+    let discovery = Arc::new(MemoryDeviceDiscovery::new());
+    let dev_a = TestDevice::open(&server, "A", "linux", discovery.clone());
+    let dev_b = TestDevice::open(&server, "B", "linux", discovery.clone());
+    let dev_c = TestDevice::open(&server, "C", "linux", discovery);
+
+    for i in 0..4u8 {
+        write_minimal_flac(
+            &dev_a.lib_root.join("MixA").join(format!("TrackA{i}.flac")),
+            [0x10 + i; 16],
+        );
+        write_minimal_flac(
+            &dev_b.lib_root.join("MixB").join(format!("TrackB{i}.flac")),
+            [0x30 + i; 16],
+        );
+        write_minimal_flac(
+            &dev_c.lib_root.join("MixC").join(format!("TrackC{i}.flac")),
+            [0x50 + i; 16],
+        );
+    }
+
+    // Inject transient faults on A (push 503) and B (pull 429) before initial sync.
+    dev_a.remote.inject_fault(RemoteFault::OnMethod {
+        method: RemoteMethod::PushCatalogMutations,
+        fault: Box::new(RemoteFault::ServerError {
+            status: 503,
+            body: "upstream unavailable",
+        }),
+    });
+    dev_b.remote.inject_fault(RemoteFault::OnMethod {
+        method: RemoteMethod::PullCatalogDeltas,
+        fault: Box::new(RemoteFault::RateLimited429),
+    });
+
+    let err_a = dev_a.session.sync().await.unwrap_err();
+    assert!(matches!(err_a, CoreError::ServerError { status: 503, .. }));
+    let err_b = dev_b.session.sync().await.unwrap_err();
+    assert!(matches!(err_b, CoreError::ServerError { status: 429, .. }));
+
+    // Concurrent sync across all three devices, followed by a convergence pass.
+    let (ra, rb, rc) = tokio::join!(
+        dev_a.session.sync(),
+        dev_b.session.sync(),
+        dev_c.session.sync()
+    );
+    ra.unwrap();
+    rb.unwrap();
+    rc.unwrap();
+
+    let (ra2, rb2, rc2) = tokio::join!(
+        dev_a.session.sync(),
+        dev_b.session.sync(),
+        dev_c.session.sync()
+    );
+    ra2.unwrap();
+    rb2.unwrap();
+    rc2.unwrap();
+
+    let snap = server.snapshot();
+    assert_eq!(snap.tracks.len(), 12);
+    assert_eq!(snap.playlists.len(), 3);
+    assert_eq!(snap.playlist_memberships.len(), 12);
+
+    for dev in [&dev_a, &dev_b, &dev_c] {
+        assert_eq!(dev.store.list_tracks().unwrap().len(), 12);
+        assert_eq!(dev.store.list_playlists().unwrap().len(), 3);
+        assert!(dev.store.pending_outbox().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn stress_batch_25_tracks_deletes_and_changelog_pruning_410_recovery() {
+    let server = MemoryCatalogServer::new();
+    let discovery = Arc::new(MemoryDeviceDiscovery::new());
+    let dev_a = TestDevice::open(&server, "A", "linux", discovery.clone());
+    let dev_b = TestDevice::open(&server, "B", "linux", discovery.clone());
+    let dev_c = TestDevice::open(&server, "C", "linux", discovery);
+
+    for p in 0..5u8 {
+        for t in 0..5u8 {
+            let md5_byte = p * 10 + t + 1;
+            write_minimal_flac(
+                &dev_a
+                    .lib_root
+                    .join(format!("Shelf{p}"))
+                    .join(format!("Song_{p}_{t}.flac")),
+                [md5_byte; 16],
+            );
+        }
+    }
+
+    dev_a.session.sync().await.unwrap();
+    dev_b.session.sync().await.unwrap();
+    assert_eq!(dev_b.store.list_tracks().unwrap().len(), 25);
+    assert_eq!(dev_b.store.list_playlists().unwrap().len(), 5);
+
+    // Delete 10 tracks (Shelf0 and Shelf1) on Device A and sync.
+    fs::remove_dir_all(dev_a.lib_root.join("Shelf0")).unwrap();
+    fs::remove_dir_all(dev_a.lib_root.join("Shelf1")).unwrap();
+    dev_a.session.sync().await.unwrap();
+    assert_eq!(server.snapshot().tracks.len(), 15);
+    assert_eq!(server.snapshot().playlist_memberships.len(), 15);
+    assert_eq!(server.snapshot().playlists.len(), 5);
+
+    // Prune changelog past Device B's cursor so Device B hits 410 Gone and falls back to snapshot.
+    let prune_seq = server.current_seq();
+    server.prune_changelog_before(prune_seq);
+    assert_eq!(server.pruned_through_seq(), prune_seq);
+
+    dev_b.session.sync().await.unwrap();
+    let b_tracks = dev_b.store.list_tracks().unwrap();
+    assert_eq!(
+        b_tracks.iter().filter(|t| t.deleted_at.is_none()).count(),
+        15
+    );
+    assert_eq!(
+        b_tracks.iter().filter(|t| t.deleted_at.is_some()).count(),
+        10
+    );
+    assert_eq!(dev_b.store.list_playlists().unwrap().len(), 5);
+    assert_eq!(dev_b.store.get_last_pulled_seq().unwrap(), prune_seq);
+
+    // Device C starts at cursor 0 with a pre-existing USB-seeded file and auto-reconciles.
+    write_minimal_flac(
+        &dev_c.lib_root.join("USB_Seed").join("Song_2_0.flac"),
+        [2 * 10 + 1; 16],
+    );
+    let summary_c = dev_c
+        .session
+        .sync_with(SyncRunOptions {
+            reconcile_confirm: Some(&|_| true),
+            ..SyncRunOptions::default()
+        })
+        .await
+        .unwrap();
+    assert!(summary_c.seed_reconcile.is_some());
+    assert!(
+        dev_c
+            .lib_root
+            .join("Shelf2")
+            .join("Song_2_0.flac")
+            .is_file()
+    );
+    assert_eq!(
+        dev_c
+            .store
+            .list_tracks()
+            .unwrap()
+            .iter()
+            .filter(|t| t.deleted_at.is_none())
+            .count(),
+        15
+    );
+    assert_eq!(dev_c.store.list_playlists().unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn stress_interrupted_outbox_idempotency_and_sequential_tag_edits() {
+    let server = MemoryCatalogServer::new();
+    let discovery = Arc::new(MemoryDeviceDiscovery::new());
+    let dev_a = TestDevice::open(&server, "A", "linux", discovery.clone());
+    let dev_b = TestDevice::open(&server, "B", "linux", discovery);
+
+    for i in 0..10u8 {
+        write_minimal_flac(
+            &dev_a.lib_root.join("Vault").join(format!("Cut{i}.flac")),
+            [0x90 + i; 16],
+        );
+    }
+
+    dev_a.session.sync().await.unwrap();
+    dev_b.session.sync().await.unwrap();
+    let tracks = dev_a.store.list_tracks().unwrap();
+    assert_eq!(tracks.len(), 10);
+
+    // Update Catalog-only fields (rating, notes) on all 10 tracks and rename one track.
+    for (idx, track) in tracks.iter().enumerate() {
+        let rating = ((idx % 5) + 1).to_string();
+        let note = format!("batch-note-{idx}");
+        dev_a
+            .session
+            .update_track_tags(
+                track.track_id,
+                &[("rating", Some(&rating)), ("notes", Some(&note))],
+                None,
+            )
+            .unwrap();
+    }
+    let renamed = dev_a
+        .session
+        .update_canonical_filename(tracks[0].track_id, "Cut0_Master.flac")
+        .unwrap();
+    assert_eq!(renamed, "Cut0_Master.flac");
+
+    // Inject two consecutive transient push faults before succeeding.
+    dev_a.remote.inject_fault(RemoteFault::OnMethod {
+        method: RemoteMethod::PushCatalogMutations,
+        fault: Box::new(RemoteFault::RateLimited429),
+    });
+    dev_a.remote.inject_fault(RemoteFault::OnMethod {
+        method: RemoteMethod::PushCatalogMutations,
+        fault: Box::new(RemoteFault::ServerError {
+            status: 500,
+            body: "transient push failure",
+        }),
+    });
+
+    assert!(matches!(
+        dev_a.session.sync().await.unwrap_err(),
+        CoreError::ServerError { status: 429, .. }
+    ));
+    assert!(matches!(
+        dev_a.session.sync().await.unwrap_err(),
+        CoreError::ServerError { status: 500, .. }
+    ));
+
+    // Third attempt succeeds cleanly without dropping or duplicating outbox items.
+    dev_a.session.sync().await.unwrap();
+    assert!(dev_a.store.pending_outbox().unwrap().is_empty());
+
+    dev_b.session.sync().await.unwrap();
+    assert!(dev_b.store.list_sync_conflicts(false).unwrap().is_empty());
+    let b_tracks = dev_b.store.list_tracks().unwrap();
+    assert_eq!(b_tracks.len(), 10);
+    let b_master = b_tracks
+        .iter()
+        .find(|t| t.track_id == tracks[0].track_id)
+        .unwrap();
+    assert_eq!(b_master.canonical_filename, "Cut0_Master.flac");
+    let b_tags = dev_b.store.list_track_tags(tracks[0].track_id).unwrap();
+    let rating_tag = b_tags.iter().find(|t| t.field_name == "rating").unwrap();
+    let notes_tag = b_tags.iter().find(|t| t.field_name == "notes").unwrap();
+    assert_eq!(rating_tag.field_value.as_deref(), Some("1"));
+    assert_eq!(notes_tag.field_value.as_deref(), Some("batch-note-0"));
+}
