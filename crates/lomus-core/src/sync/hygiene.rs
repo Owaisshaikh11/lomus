@@ -1,6 +1,5 @@
-use super::SyncDiskContext;
-use super::parse_http_error;
 use super::pull::{materialize_pulled_deltas_filtering, pending_outbox_entity_sets, pull_deltas};
+use super::{SyncContext, load_sync_remote};
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
 use crate::credentials::CredentialStore;
 use crate::domain::{DuplicateIgnore, Track};
@@ -8,71 +7,16 @@ use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
 use crate::protocol::{
     ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse, DeleteDuplicateIgnoreResponse,
-    DuplicateIgnoreRequest, DuplicateIgnoreResponse, RestoreTrashedTrackResponse,
+    DuplicateIgnoreRequest, DuplicateIgnoreResponse,
 };
 use crate::store::LocalStore;
-use serde::de::DeserializeOwned;
 use std::collections::HashSet;
-use std::path::PathBuf;
 use uuid::Uuid;
 
-struct HygieneDeviceContext {
-    server_url: String,
-    library_root: PathBuf,
-    token: String,
-    http: reqwest::Client,
-}
-
-fn load_hygiene_device_context(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-) -> Result<HygieneDeviceContext, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
-    Ok(HygieneDeviceContext {
-        server_url,
-        library_root,
-        token,
-        http: reqwest::Client::new(),
-    })
-}
-
-async fn send_hygiene_request<T: DeserializeOwned>(
-    device: &HygieneDeviceContext,
-    path: &str,
-    build_req: impl FnOnce(&reqwest::Client, &str) -> reqwest::RequestBuilder,
-) -> Result<T, CoreError> {
-    let url = format!("{}{}", device.server_url.trim_end_matches('/'), path);
-    let resp = build_req(&device.http, &url)
-        .bearer_auth(&device.token)
-        .send()
-        .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        return Err(parse_http_error(status, body));
-    }
-    Ok(resp.json().await?)
-}
-
-async fn pull_and_materialize_with_fs(
-    store: &LocalStore,
-    device: &HygieneDeviceContext,
-    fs_ops: &dyn FsOps,
-) -> Result<(), CoreError> {
-    let deltas = pull_deltas(store, &device.http, &device.server_url, &device.token).await?;
-    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(store)?;
-    let mut disk_ctx = SyncDiskContext {
-        store,
-        library_root: &device.library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
+async fn pull_and_materialize_with_ctx(ctx: &SyncContext<'_>) -> Result<(), CoreError> {
+    let deltas = pull_deltas(ctx.store, ctx.remote).await?;
+    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(ctx.store)?;
+    let mut disk_ctx = ctx.disk_context();
     let _ = materialize_pulled_deltas_filtering(
         &mut disk_ctx,
         &deltas,
@@ -83,9 +27,7 @@ async fn pull_and_materialize_with_fs(
 }
 
 fn place_track_into_playlists_if_local(
-    store: &LocalStore,
-    device: &HygieneDeviceContext,
-    fs_ops: &dyn FsOps,
+    ctx: &SyncContext<'_>,
     track: &Track,
     playlist_ids: &[Uuid],
 ) -> Result<(), CoreError> {
@@ -93,7 +35,8 @@ fn place_track_into_playlists_if_local(
         return Ok(());
     }
     let id_set: HashSet<Uuid> = playlist_ids.iter().copied().collect();
-    let target_names: Vec<String> = store
+    let target_names: Vec<String> = ctx
+        .store
         .list_playlists()?
         .into_iter()
         .filter(|p| p.deleted_at.is_none() && id_set.contains(&p.playlist_id))
@@ -102,20 +45,14 @@ fn place_track_into_playlists_if_local(
     if target_names.is_empty() {
         return Ok(());
     }
-    let existing_local = store.list_local_files()?.into_iter().find(|lf| {
+    let existing_local = ctx.store.list_local_files()?.into_iter().find(|lf| {
         lf.track_id == Some(track.track_id)
             || (lf.codec == track.codec && lf.stream_hash == track.stream_hash)
     });
     if let Some(lf) = existing_local {
-        let existing_abs = device.library_root.join(&lf.relative_path);
+        let existing_abs = ctx.library_root.join(&lf.relative_path);
         if existing_abs.exists() {
-            let mut disk_ctx = SyncDiskContext {
-                store,
-                library_root: &device.library_root,
-                fs_ops,
-                deferred_count: 0,
-                warnings: Vec::new(),
-            };
+            let mut disk_ctx = ctx.disk_context();
             place_existing_track_into_missing_playlists(
                 &mut disk_ctx,
                 track,
@@ -135,18 +72,26 @@ pub async fn ignore_duplicate_pair(
     track_a_id: Uuid,
     track_b_id: Uuid,
 ) -> Result<DuplicateIgnoreResponse, CoreError> {
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, &RealFsOps);
+    ignore_duplicate_pair_with_ctx(&ctx, track_a_id, track_b_id).await
+}
+
+pub(super) async fn ignore_duplicate_pair_with_ctx(
+    ctx: &SyncContext<'_>,
+    track_a_id: Uuid,
+    track_b_id: Uuid,
+) -> Result<DuplicateIgnoreResponse, CoreError> {
     let (a, b) = DuplicateIgnore::canonical_pair(track_a_id, track_b_id)?;
-    let device = load_hygiene_device_context(store, credentials)?;
-    let body: DuplicateIgnoreResponse =
-        send_hygiene_request(&device, "/hygiene/duplicate-ignores", |http, url| {
-            http.post(url).json(&DuplicateIgnoreRequest {
-                track_a_id: a,
-                track_b_id: b,
-            })
+    let body = ctx
+        .remote
+        .ignore_duplicate_pair(&DuplicateIgnoreRequest {
+            track_a_id: a,
+            track_b_id: b,
         })
         .await?;
-    store.record_duplicate_ignore(&body.ignore)?;
-    pull_and_materialize_with_fs(store, &device, &RealFsOps).await?;
+    ctx.store.record_duplicate_ignore(&body.ignore)?;
+    pull_and_materialize_with_ctx(ctx).await?;
     Ok(body)
 }
 
@@ -158,16 +103,26 @@ pub async fn remove_duplicate_ignore(
     track_a_id: Uuid,
     track_b_id: Uuid,
 ) -> Result<DeleteDuplicateIgnoreResponse, CoreError> {
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, &RealFsOps);
+    remove_duplicate_ignore_with_ctx(&ctx, track_a_id, track_b_id).await
+}
+
+pub(super) async fn remove_duplicate_ignore_with_ctx(
+    ctx: &SyncContext<'_>,
+    track_a_id: Uuid,
+    track_b_id: Uuid,
+) -> Result<DeleteDuplicateIgnoreResponse, CoreError> {
     let (a, b) = DuplicateIgnore::canonical_pair(track_a_id, track_b_id)?;
-    let device = load_hygiene_device_context(store, credentials)?;
-    let body: DeleteDuplicateIgnoreResponse =
-        send_hygiene_request(&device, "/hygiene/duplicate-ignores", |http, url| {
-            http.delete(url)
-                .query(&[("track_a_id", a), ("track_b_id", b)])
+    let body = ctx
+        .remote
+        .remove_duplicate_ignore(&DuplicateIgnoreRequest {
+            track_a_id: a,
+            track_b_id: b,
         })
         .await?;
-    let _ = store.remove_duplicate_ignore(a, b)?;
-    pull_and_materialize_with_fs(store, &device, &RealFsOps).await?;
+    let _ = ctx.store.remove_duplicate_ignore(a, b)?;
+    pull_and_materialize_with_ctx(ctx).await?;
     Ok(body)
 }
 
@@ -181,6 +136,16 @@ pub async fn consolidate_duplicates(
     dropped_track_ids: &[Uuid],
     fs_ops: &dyn FsOps,
 ) -> Result<ConsolidateDuplicatesResponse, CoreError> {
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, fs_ops);
+    consolidate_duplicates_with_ctx(&ctx, kept_track_id, dropped_track_ids).await
+}
+
+pub(super) async fn consolidate_duplicates_with_ctx(
+    ctx: &SyncContext<'_>,
+    kept_track_id: Uuid,
+    dropped_track_ids: &[Uuid],
+) -> Result<ConsolidateDuplicatesResponse, CoreError> {
     if dropped_track_ids.is_empty() {
         return Err(CoreError::InvalidArgument(
             "dropped_track_ids must contain at least one track_id".to_string(),
@@ -192,7 +157,7 @@ pub async fn consolidate_duplicates(
         ));
     }
 
-    let (pending_tracks, _) = pending_outbox_entity_sets(store)?;
+    let (pending_tracks, _) = pending_outbox_entity_sets(ctx.store)?;
     if pending_tracks.contains(&kept_track_id)
         || dropped_track_ids
             .iter()
@@ -204,24 +169,16 @@ pub async fn consolidate_duplicates(
         ));
     }
 
-    let device = load_hygiene_device_context(store, credentials)?;
-    let body: ConsolidateDuplicatesResponse =
-        send_hygiene_request(&device, "/hygiene/consolidate", |http, url| {
-            http.post(url).json(&ConsolidateDuplicatesRequest {
-                kept_track_id,
-                dropped_track_ids: dropped_track_ids.to_vec(),
-            })
+    let body = ctx
+        .remote
+        .consolidate_duplicates(&ConsolidateDuplicatesRequest {
+            kept_track_id,
+            dropped_track_ids: dropped_track_ids.to_vec(),
         })
         .await?;
 
-    pull_and_materialize_with_fs(store, &device, fs_ops).await?;
-    place_track_into_playlists_if_local(
-        store,
-        &device,
-        fs_ops,
-        &body.kept_track,
-        &body.merged_playlist_ids,
-    )?;
+    pull_and_materialize_with_ctx(ctx).await?;
+    place_track_into_playlists_if_local(ctx, &body.kept_track, &body.merged_playlist_ids)?;
 
     Ok(body)
 }
@@ -235,21 +192,21 @@ pub async fn restore_trashed_track(
     track_id: Uuid,
     fs_ops: &dyn FsOps,
 ) -> Result<Track, CoreError> {
-    let device = load_hygiene_device_context(store, credentials)?;
-    let path = format!("/hygiene/trash/{track_id}/restore");
-    let body: RestoreTrashedTrackResponse =
-        send_hygiene_request(&device, &path, |http, url| http.post(url)).await?;
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, fs_ops);
+    restore_trashed_track_with_ctx(&ctx, track_id).await
+}
 
-    pull_and_materialize_with_fs(store, &device, fs_ops).await?;
-    place_track_into_playlists_if_local(
-        store,
-        &device,
-        fs_ops,
-        &body.track,
-        &body.restored_playlist_ids,
-    )?;
+pub(super) async fn restore_trashed_track_with_ctx(
+    ctx: &SyncContext<'_>,
+    track_id: Uuid,
+) -> Result<Track, CoreError> {
+    let body = ctx.remote.restore_trashed_track(track_id).await?;
 
-    store
+    pull_and_materialize_with_ctx(ctx).await?;
+    place_track_into_playlists_if_local(ctx, &body.track, &body.restored_playlist_ids)?;
+
+    ctx.store
         .list_tracks()?
         .into_iter()
         .find(|t| t.track_id == track_id)

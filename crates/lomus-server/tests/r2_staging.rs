@@ -849,6 +849,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::LocalOnly),
             retry_policy: fast_retry,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -885,6 +886,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::Auto),
             retry_policy: fast_retry,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -904,6 +906,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::Auto),
             retry_policy: fast_retry,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -991,6 +994,7 @@ async fn core_phase5_enforces_bounded_retries_on_403_and_hash_mismatch(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy: bounded_retry,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1007,6 +1011,7 @@ async fn core_phase5_enforces_bounded_retries_on_403_and_hash_mismatch(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy: bounded_retry,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1033,6 +1038,7 @@ async fn core_phase5_enforces_bounded_retries_on_403_and_hash_mismatch(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy: bounded_retry,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1118,6 +1124,7 @@ async fn presign_rejects_tombstoned_tracks_and_restages_after_eviction(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1172,6 +1179,7 @@ async fn presign_rejects_tombstoned_tracks_and_restages_after_eviction(pool: PgP
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1244,6 +1252,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1288,6 +1297,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1324,6 +1334,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
             discovery_timeout: Duration::from_millis(10),
             sync_mode: Some(SyncMode::CloudOnly),
             retry_policy,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1482,6 +1493,7 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
             discovery_timeout: Duration::from_millis(10),
             sync_mode: None,
             retry_policy: single_attempt,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1501,6 +1513,7 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
             discovery_timeout: Duration::from_millis(10),
             sync_mode: None,
             retry_policy: single_attempt,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1524,6 +1537,7 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
             discovery_timeout: Duration::from_millis(10),
             sync_mode: None,
             retry_policy: single_attempt,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1570,6 +1584,7 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
             discovery_timeout: Duration::from_millis(100),
             sync_mode: None,
             retry_policy: single_attempt,
+            ..SyncOptions::default()
         },
     )
     .await
@@ -1607,6 +1622,7 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
             discovery_timeout: Duration::from_millis(100),
             sync_mode: None,
             retry_policy: single_attempt,
+            ..SyncOptions::default()
         },
     )
     .await

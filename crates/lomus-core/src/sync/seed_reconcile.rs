@@ -1,18 +1,19 @@
-use super::SyncDiskContext;
 use super::fs_align::{
     align_local_playlist_dir, align_local_track_filenames, materialize_track_tags_on_disk,
     move_or_defer_file_to_trash, remove_or_defer_local_file,
 };
-use super::pull::{confirm_snapshot_deltas, fetch_catalog_snapshot, materialize_pulled_deltas};
+use super::pull::{confirm_snapshot_deltas, materialize_pulled_deltas};
+use super::{SyncContext, SyncDiskContext, load_sync_remote};
 use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, is_supported_audio_file,
 };
-use crate::blob_transfer::{place_existing_track_into_missing_playlists, post_blobs_ack};
+use crate::blob_transfer::place_existing_track_into_missing_playlists;
 use crate::credentials::CredentialStore;
 use crate::domain::{BlobDeliveryState, BlobKind, LocalFileRecord, Playlist, Track};
 use crate::error::CoreError;
 use crate::fs_ops::FsOps;
-use crate::protocol::{BlobAckItem, CatalogSnapshotResponse};
+use crate::protocol::{BlobAckItem, BlobsAckRequest, CatalogSnapshotResponse};
+use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -95,28 +96,6 @@ pub struct SeedReconcileOutcome {
     pub warnings: Vec<String>,
 }
 
-struct DeviceSyncEnv {
-    server_url: String,
-    library_root: PathBuf,
-    token: String,
-}
-
-impl DeviceSyncEnv {
-    fn load(store: &LocalStore, credentials: &dyn CredentialStore) -> Result<Self, CoreError> {
-        let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-        let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-        let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-        let token = credentials
-            .load_token(device_id)?
-            .ok_or(CoreError::NotInitialized)?;
-        Ok(Self {
-            server_url,
-            library_root,
-            token,
-        })
-    }
-}
-
 #[derive(Debug, Clone)]
 struct WalkedAudioPath {
     playlist_name: Option<String>,
@@ -172,10 +151,16 @@ pub async fn plan_seed_reconciliation(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
 ) -> Result<SeedReconcilePlan, CoreError> {
-    let env = DeviceSyncEnv::load(store, credentials)?;
-    let client = reqwest::Client::new();
-    let snapshot = fetch_catalog_snapshot(&client, &env.server_url, &env.token).await?;
-    build_plan_from_snapshot(&env.library_root, snapshot)
+    let loaded = load_sync_remote(store, credentials)?;
+    plan_seed_reconciliation_with(&loaded.library_root, &loaded.remote).await
+}
+
+pub(super) async fn plan_seed_reconciliation_with(
+    library_root: &Path,
+    remote: &dyn CatalogRemote,
+) -> Result<SeedReconcilePlan, CoreError> {
+    let snapshot = remote.fetch_catalog_snapshot().await?;
+    build_plan_from_snapshot(library_root, snapshot)
 }
 
 pub(super) fn build_plan_from_snapshot(
@@ -341,11 +326,24 @@ pub async fn reconcile_seed_library<F>(
 where
     F: FnOnce(&SeedReconcileSummary) -> bool,
 {
-    let plan = plan_seed_reconciliation(store, credentials).await?;
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, fs_ops);
+    reconcile_seed_library_with(&ctx, confirm).await
+}
+
+pub(super) async fn reconcile_seed_library_with<F>(
+    ctx: &SyncContext<'_>,
+    confirm: F,
+) -> Result<SeedReconcileOutcome, CoreError>
+where
+    F: FnOnce(&SeedReconcileSummary) -> bool,
+{
+    let plan = plan_seed_reconciliation_with(ctx.library_root, ctx.remote).await?;
     if !confirm(&plan.summary) {
         return Err(CoreError::ReconcileAborted);
     }
-    apply_seed_reconciliation(store, credentials, fs_ops, plan).await
+    apply_seed_reconciliation_with_remote(ctx.store, ctx.library_root, ctx.fs_ops, ctx.remote, plan)
+        .await
 }
 
 /// Applies a confirmed [`SeedReconcilePlan`] to disk, SQLite, and server `blob_deliveries`.
@@ -353,13 +351,23 @@ pub async fn apply_seed_reconciliation(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
     fs_ops: &dyn FsOps,
+    plan: SeedReconcilePlan,
+) -> Result<SeedReconcileOutcome, CoreError> {
+    let loaded = load_sync_remote(store, credentials)?;
+    apply_seed_reconciliation_with_remote(store, &loaded.library_root, fs_ops, &loaded.remote, plan)
+        .await
+}
+
+pub(super) async fn apply_seed_reconciliation_with_remote(
+    store: &LocalStore,
+    library_root: &Path,
+    fs_ops: &dyn FsOps,
+    remote: &dyn CatalogRemote,
     mut plan: SeedReconcilePlan,
 ) -> Result<SeedReconcileOutcome, CoreError> {
-    let env = DeviceSyncEnv::load(store, credentials)?;
-    let client = reqwest::Client::new();
     let mut ctx = SyncDiskContext {
         store,
-        library_root: &env.library_root,
+        library_root,
         fs_ops,
         deferred_count: 0,
         warnings: Vec::new(),
@@ -367,32 +375,19 @@ pub async fn apply_seed_reconciliation(
 
     // 1. Apply snapshot to SQLite and confirm cursor with server (rebuilding plan if pruned mid-flight).
     let snapshot_deltas = store.apply_snapshot_and_advance_seq(&plan.snapshot)?;
-    let (pulled_entries, post_deltas) = match confirm_snapshot_deltas(
-        store,
-        &client,
-        &env.server_url,
-        &env.token,
-        plan.snapshot.current_seq,
-    )
-    .await?
-    {
-        Some(deltas) => (snapshot_deltas.len() + deltas.len(), deltas),
-        None => {
-            let fresh = fetch_catalog_snapshot(&client, &env.server_url, &env.token).await?;
-            let fresh_deltas = store.apply_snapshot_and_advance_seq(&fresh)?;
-            let extra = confirm_snapshot_deltas(
-                store,
-                &client,
-                &env.server_url,
-                &env.token,
-                fresh.current_seq,
-            )
-            .await?
-            .unwrap_or_default();
-            plan = build_plan_from_snapshot(&env.library_root, fresh)?;
-            (fresh_deltas.len() + extra.len(), extra)
-        }
-    };
+    let (pulled_entries, post_deltas) =
+        match confirm_snapshot_deltas(store, remote, plan.snapshot.current_seq).await? {
+            Some(deltas) => (snapshot_deltas.len() + deltas.len(), deltas),
+            None => {
+                let fresh = remote.fetch_catalog_snapshot().await?;
+                let fresh_deltas = store.apply_snapshot_and_advance_seq(&fresh)?;
+                let extra = confirm_snapshot_deltas(store, remote, fresh.current_seq)
+                    .await?
+                    .unwrap_or_default();
+                plan = build_plan_from_snapshot(library_root, fresh)?;
+                (fresh_deltas.len() + extra.len(), extra)
+            }
+        };
 
     let mut outcome = SeedReconcileOutcome {
         summary: plan.summary.clone(),
@@ -403,11 +398,11 @@ pub async fn apply_seed_reconciliation(
     // 2. Move tombstoned local files to <Library Root>/.lomus/trash/ without resurrecting Tombstones.
     let mut touched_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     for tomb in &plan.tombstoned {
-        let abs_path = env.library_root.join(&tomb.entry.relative_path);
+        let abs_path = library_root.join(&tomb.entry.relative_path);
         if !abs_path.exists() {
             continue;
         }
-        record_touched_parent(&env.library_root, &abs_path, &mut touched_dirs);
+        record_touched_parent(library_root, &abs_path, &mut touched_dirs);
 
         if store
             .get_local_trash_for_track(tomb.track.track_id)?
@@ -441,7 +436,7 @@ pub async fn apply_seed_reconciliation(
 
         cache_matching_cover_art_if_present(
             store,
-            &env.library_root,
+            library_root,
             track.track_id,
             &matched.local_entries,
         )?;
@@ -493,7 +488,7 @@ pub async fn apply_seed_reconciliation(
                 }
             } else {
                 to_remove_rel.push(entry.relative_path.clone());
-                record_touched_parent(&env.library_root, &entry.abs_path, &mut touched_dirs);
+                record_touched_parent(library_root, &entry.abs_path, &mut touched_dirs);
             }
         }
 
@@ -501,7 +496,7 @@ pub async fn apply_seed_reconciliation(
 
         // Update source_path to an aligned target placement if one now exists.
         if let Some((resolved, _)) =
-            store.resolve_local_track_path(&env.library_root, &track.track_id.to_string())?
+            store.resolve_local_track_path(library_root, &track.track_id.to_string())?
         {
             source_path = Some(resolved);
         }
@@ -541,11 +536,11 @@ pub async fn apply_seed_reconciliation(
     }
 
     // Clean up now-empty directories up toward <Library Root> (leaves dirs with unknown files intact).
-    remove_empty_ancestor_dirs(&env.library_root, &touched_dirs);
+    remove_empty_ancestor_dirs(library_root, &touched_dirs);
 
     // 4. Mark matched live Tracks as `delivered` in server `blob_deliveries`.
     if !acks.is_empty() {
-        let resp = post_blobs_ack(&client, &env.server_url, &env.token, acks).await?;
+        let resp = remote.ack_blobs(&BlobsAckRequest { acks }).await?;
         outcome.acked_blobs = resp.updated;
     }
 

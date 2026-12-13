@@ -7,6 +7,8 @@ pub mod fs_ops;
 pub mod hygiene;
 pub mod p2p;
 pub mod protocol;
+pub mod remote;
+pub mod remote_memory;
 pub mod sanitize;
 pub mod scanner;
 pub mod store;
@@ -56,6 +58,10 @@ pub use protocol::{
     RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest,
     StageCompleteRequest, StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
+pub use remote::{
+    BoxFuture, CatalogDeltasFetch, CatalogRemote, HttpCatalogRemote, PushMutationsOutcome,
+};
+pub use remote_memory::{MemoryCatalogRemote, MemoryCatalogServer, RemoteFault, RemoteMethod};
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,
     disambiguate_playlist_name, sanitize_canonical_filename, sanitize_playlist_name,
@@ -64,10 +70,10 @@ pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
     InitOptions, PairOptions, SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
-    SyncOptions, SyncSummary, TransferRetryPolicy, apply_seed_reconciliation, build_pairing_uri,
-    consolidate_duplicates, ignore_duplicate_pair, init_device, list_devices, mint_pairing_code,
-    pair_device, plan_seed_reconciliation, reconcile_seed_library, remove_duplicate_ignore,
-    resolve_conflict, restore_trashed_track, revoke_device, rotate_tls_identity, sync_device,
-    sync_device_with_fs, sync_device_with_options, sync_device_with_options_and_confirm,
+    SessionAdapters, SyncOptions, SyncRunOptions, SyncSession, SyncSummary, TransferRetryPolicy,
+    apply_seed_reconciliation, build_pairing_uri, consolidate_duplicates, ignore_duplicate_pair,
+    init_device, list_devices, mint_pairing_code, pair_device, plan_seed_reconciliation,
+    reconcile_seed_library, remove_duplicate_ignore, resolve_conflict, restore_trashed_track,
+    revoke_device, rotate_tls_identity, sync_device, sync_device_with_options,
     update_canonical_filename, update_track_tags,
 };

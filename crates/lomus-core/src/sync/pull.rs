@@ -4,13 +4,13 @@ use super::fs_align::{
     materialize_track_tags_on_disk, restore_track_from_trash_if_needed,
     trash_or_delete_track_files,
 };
-use super::parse_http_error;
 use crate::audio::EMBEDDED_TAG_FIELDS;
 use crate::domain::{CatalogEntityType, Playlist, PlaylistMembership, Track, TrackTag};
 use crate::error::CoreError;
-use crate::protocol::{CatalogDeltaEntry, CatalogDeltasResponse, CatalogSnapshotResponse};
+use crate::protocol::CatalogDeltaEntry;
+use crate::remote::{CatalogDeltasFetch, CatalogRemote};
 use crate::store::{LocalStore, extract_outbox_entity_sets};
-use reqwest::StatusCode;
+use http::StatusCode;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -19,97 +19,43 @@ use uuid::Uuid;
 
 pub(super) async fn pull_deltas(
     store: &LocalStore,
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
 ) -> Result<Vec<CatalogDeltaEntry>, CoreError> {
     let since_seq = store.get_last_pulled_seq()?;
-    let resp = client
-        .get(format!("{server_url}/catalog/deltas"))
-        .query(&[("since_seq", since_seq)])
-        .bearer_auth(token)
-        .send()
-        .await?;
-
-    let status = resp.status();
-    if status == StatusCode::GONE {
-        return pull_snapshot_fallback(store, client, server_url, token).await;
+    match remote.pull_catalog_deltas(since_seq).await? {
+        CatalogDeltasFetch::Deltas(body) => {
+            store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
+            Ok(body.deltas)
+        }
+        CatalogDeltasFetch::HistoryPruned => pull_snapshot_fallback(store, remote).await,
     }
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-
-    let body: CatalogDeltasResponse = resp.json().await?;
-    store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
-    Ok(body.deltas)
-}
-
-pub(super) async fn fetch_catalog_snapshot(
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
-) -> Result<CatalogSnapshotResponse, CoreError> {
-    let snap_resp = client
-        .get(format!("{server_url}/catalog/snapshot"))
-        .bearer_auth(token)
-        .send()
-        .await?;
-    let snap_status = snap_resp.status();
-    if !snap_status.is_success() {
-        return Err(parse_http_error(
-            snap_status,
-            snap_resp.text().await.unwrap_or_default(),
-        ));
-    }
-    Ok(snap_resp.json().await?)
 }
 
 pub(super) async fn confirm_snapshot_deltas(
     store: &LocalStore,
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
     since_seq: i64,
 ) -> Result<Option<Vec<CatalogDeltaEntry>>, CoreError> {
-    let delta_resp = client
-        .get(format!("{server_url}/catalog/deltas"))
-        .query(&[("since_seq", since_seq)])
-        .bearer_auth(token)
-        .send()
-        .await?;
-    let delta_status = delta_resp.status();
-    if delta_status == StatusCode::GONE {
-        return Ok(None);
+    match remote.pull_catalog_deltas(since_seq).await? {
+        CatalogDeltasFetch::Deltas(body) => {
+            store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
+            Ok(Some(body.deltas))
+        }
+        CatalogDeltasFetch::HistoryPruned => Ok(None),
     }
-    if !delta_status.is_success() {
-        return Err(parse_http_error(
-            delta_status,
-            delta_resp.text().await.unwrap_or_default(),
-        ));
-    }
-    let body: CatalogDeltasResponse = delta_resp.json().await?;
-    store.apply_deltas_and_advance_seq(&body.deltas, body.current_seq)?;
-    Ok(Some(body.deltas))
 }
 
 async fn pull_snapshot_fallback(
     store: &LocalStore,
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
 ) -> Result<Vec<CatalogDeltaEntry>, CoreError> {
     for attempt in 0..2 {
-        let snapshot = fetch_catalog_snapshot(client, server_url, token).await?;
+        let snapshot = remote.fetch_catalog_snapshot().await?;
         let mut combined = store.apply_snapshot_and_advance_seq(&snapshot)?;
 
         // Confirm the snapshot cursor to the server via /catalog/deltas so device_sync_state.last_pulled_seq
         // advances and any deltas committed concurrently during snapshot fetch are captured.
-        match confirm_snapshot_deltas(store, client, server_url, token, snapshot.current_seq)
-            .await?
-        {
+        match confirm_snapshot_deltas(store, remote, snapshot.current_seq).await? {
             Some(deltas) => {
                 combined.extend(deltas);
                 return Ok(combined);

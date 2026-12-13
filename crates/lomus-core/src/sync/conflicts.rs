@@ -1,5 +1,5 @@
-use super::SyncDiskContext;
 use super::pull::{materialize_pulled_deltas, pull_deltas};
+use super::{SyncContext, load_sync_remote};
 use crate::credentials::CredentialStore;
 use crate::domain::ConflictResolution;
 use crate::error::CoreError;
@@ -17,46 +17,26 @@ pub async fn resolve_conflict(
     conflict_id: Uuid,
     action: ConflictResolution,
 ) -> Result<ResolveConflictResponse, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, &RealFsOps);
+    resolve_conflict_with_ctx(&ctx, conflict_id, action).await
+}
 
-    let client = reqwest::Client::new();
-    let url = format!(
-        "{}/conflicts/{}/resolve",
-        server_url.trim_end_matches('/'),
-        conflict_id
-    );
-    let resp = client
-        .post(&url)
-        .bearer_auth(&token)
-        .json(&ResolveConflictRequest { action })
-        .send()
+pub(super) async fn resolve_conflict_with_ctx(
+    ctx: &SyncContext<'_>,
+    conflict_id: Uuid,
+    action: ConflictResolution,
+) -> Result<ResolveConflictResponse, CoreError> {
+    let body = ctx
+        .remote
+        .resolve_conflict(conflict_id, &ResolveConflictRequest { action })
         .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        return Err(CoreError::ServerError {
-            status: status.as_u16(),
-            body,
-        });
-    }
-    let body: ResolveConflictResponse = resp.json().await?;
-    store.record_sync_conflict(&body.conflict)?;
-    let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let deltas = pull_deltas(store, &client, &server_url, &token).await?;
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops: &RealFsOps,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
-    materialize_pulled_deltas(&mut ctx, &deltas)?;
-    let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let _ = store.gc_local_cover_art(&library_root)?;
+    ctx.store.record_sync_conflict(&body.conflict)?;
+    let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
+    let deltas = pull_deltas(ctx.store, ctx.remote).await?;
+    let mut disk_ctx = ctx.disk_context();
+    materialize_pulled_deltas(&mut disk_ctx, &deltas)?;
+    let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
+    let _ = ctx.store.gc_local_cover_art(ctx.library_root)?;
     Ok(body)
 }

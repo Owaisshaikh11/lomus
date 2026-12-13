@@ -2,7 +2,7 @@ use lomus_core::{
     CatalogSnapshotResponse, CoreError, CredentialStore, InitOptions, LocalStore,
     MemoryCredentialStore, MemoryDeviceDiscovery, PendingBlobsResponse, RealFsOps, ServeOptions,
     SyncOptions, init_device, inspect_audio_file, pair_device, plan_seed_reconciliation,
-    reconcile_seed_library, start_serve_session, sync_device, sync_device_with_options_and_confirm,
+    reconcile_seed_library, start_serve_session, sync_device, sync_device_with_options,
     update_track_tags,
 };
 use lomus_server::{ServerConfig, router};
@@ -445,20 +445,20 @@ async fn sync_auto_triggers_seed_reconciliation_when_last_pulled_seq_zero_and_ca
 
     let confirmed_called = std::sync::atomic::AtomicBool::new(false);
     let defaults = SyncOptions::default();
-    let summary = sync_device_with_options_and_confirm(
+    let summary = sync_device_with_options(
         &store_b,
         &creds,
         SyncOptions {
             discovery: &discovery,
+            reconcile_confirm: Some(&|s| {
+                confirmed_called.store(true, std::sync::atomic::Ordering::SeqCst);
+                assert_eq!(s.matched_tracks, 1);
+                assert_eq!(s.tombstoned_files, 1);
+                assert_eq!(s.unknown_files, 1);
+                true
+            }),
             ..defaults
         },
-        Some(&|s| {
-            confirmed_called.store(true, std::sync::atomic::Ordering::SeqCst);
-            assert_eq!(s.matched_tracks, 1);
-            assert_eq!(s.tombstoned_files, 1);
-            assert_eq!(s.unknown_files, 1);
-            true
-        }),
     )
     .await
     .unwrap();
@@ -496,9 +496,15 @@ async fn sync_auto_reconcile_aborts_cleanly_when_confirmation_declined(pool: PgP
     let (_base_url, _tmp, _store_a, store_b, creds, lib_b, _alpha_track_id, _remote_track_id) =
         setup_catalog_with_live_tombstone_and_remote_track(pool).await;
 
-    let defaults = SyncOptions::default();
-    let res =
-        sync_device_with_options_and_confirm(&store_b, &creds, defaults, Some(&|_| false)).await;
+    let res = sync_device_with_options(
+        &store_b,
+        &creds,
+        SyncOptions {
+            reconcile_confirm: Some(&|_| false),
+            ..SyncOptions::default()
+        },
+    )
+    .await;
 
     assert!(matches!(res, Err(CoreError::ReconcileAborted)));
     assert_eq!(store_b.get_last_pulled_seq().unwrap(), 0);
