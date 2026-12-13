@@ -16,7 +16,44 @@ use serde::de::DeserializeOwned;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 use uuid::Uuid;
+
+/// Computes exponential backoff `initial * 2^retry_index`, clamped to `max`.
+pub(crate) fn exponential_backoff(
+    initial: Duration,
+    max: Duration,
+    retry_index: usize,
+) -> Duration {
+    let shift = retry_index.min(10) as u32;
+    let scaled = initial.saturating_mul(1u32.checked_shl(shift).unwrap_or(u32::MAX));
+    scaled.min(max)
+}
+
+/// Bounded retry/backoff policy for transient PaaS cold-start and gateway errors in [`HttpCatalogRemote`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HttpRetryPolicy {
+    pub max_attempts: usize,
+    pub initial_backoff: Duration,
+    pub max_backoff: Duration,
+}
+
+impl Default for HttpRetryPolicy {
+    fn default() -> Self {
+        Self {
+            max_attempts: 6,
+            initial_backoff: Duration::from_secs(1),
+            max_backoff: Duration::from_secs(16),
+        }
+    }
+}
+
+impl HttpRetryPolicy {
+    /// Returns the backoff delay after `retry_index` (0-based) failed attempt.
+    pub fn backoff_for_retry(&self, retry_index: usize) -> Duration {
+        exponential_backoff(self.initial_backoff, self.max_backoff, retry_index)
+    }
+}
 
 /// Heap-allocated `Send` future used by dyn-compatible async port traits in `lomus-core`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -130,6 +167,7 @@ pub struct HttpCatalogRemote {
     http: reqwest::Client,
     server_url: String,
     bearer_token: String,
+    retry_policy: HttpRetryPolicy,
 }
 
 impl fmt::Debug for HttpCatalogRemote {
@@ -137,14 +175,26 @@ impl fmt::Debug for HttpCatalogRemote {
         f.debug_struct("HttpCatalogRemote")
             .field("server_url", &self.server_url)
             .field("bearer_token", &"<redacted>")
+            .field("retry_policy", &self.retry_policy)
             .finish_non_exhaustive()
     }
 }
 
 impl HttpCatalogRemote {
-    /// Creates an [`HttpCatalogRemote`] with a fresh pooled `reqwest::Client`.
+    /// TCP connect timeout used by [`HttpCatalogRemote::new`], sized for PaaS cold starts.
+    pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+    /// Per-attempt HTTP request timeout used by [`HttpCatalogRemote::new`] (handles 30–60s PaaS wake-ups).
+    pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(75);
+
+    /// Creates an [`HttpCatalogRemote`] with a fresh pooled `reqwest::Client` configured for
+    /// PaaS cold starts and bounded transient retries.
     pub fn new(server_url: impl Into<String>, bearer_token: impl Into<String>) -> Self {
-        Self::with_client(reqwest::Client::new(), server_url, bearer_token)
+        let http = reqwest::Client::builder()
+            .connect_timeout(Self::DEFAULT_CONNECT_TIMEOUT)
+            .timeout(Self::DEFAULT_REQUEST_TIMEOUT)
+            .build()
+            .expect("default reqwest client");
+        Self::with_client(http, server_url, bearer_token)
     }
 
     /// Creates an [`HttpCatalogRemote`] using a caller-supplied `reqwest::Client`.
@@ -158,7 +208,14 @@ impl HttpCatalogRemote {
             http,
             server_url,
             bearer_token: bearer_token.into(),
+            retry_policy: HttpRetryPolicy::default(),
         }
+    }
+
+    /// Overrides the bounded retry/backoff policy used for transient `502`/`503`/timeout errors.
+    pub fn with_retry_policy(mut self, retry_policy: HttpRetryPolicy) -> Self {
+        self.retry_policy = retry_policy;
+        self
     }
 
     /// Returns the pooled HTTP client for raw R2 presigned `PUT`/`GET` byte transfers
@@ -171,16 +228,63 @@ impl HttpCatalogRemote {
         format!("{}{}", self.server_url, path)
     }
 
-    async fn send_json<Resp: DeserializeOwned>(
-        &self,
-        req: reqwest::RequestBuilder,
-    ) -> Result<Resp, CoreError> {
-        let resp = req.bearer_auth(&self.bearer_token).send().await?;
+    async fn send_with_retry<F>(&self, mut build_req: F) -> Result<reqwest::Response, CoreError>
+    where
+        F: FnMut() -> reqwest::RequestBuilder,
+    {
+        let max_attempts = self.retry_policy.max_attempts.max(1);
+        for attempt in 0..max_attempts {
+            let result = build_req().bearer_auth(&self.bearer_token).send().await;
+            let has_more_attempts = attempt + 1 < max_attempts;
+
+            match result {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if is_transient_http_status(status) && has_more_attempts {
+                        let delay = retry_delay_for_response(&resp, &self.retry_policy, attempt);
+                        tracing::warn!(
+                            status = %status,
+                            attempt = attempt + 1,
+                            max_attempts,
+                            ?delay,
+                            "transient HTTP status from lomus-server; retrying"
+                        );
+                        tokio::time::sleep(delay).await;
+                        continue;
+                    }
+                    return Ok(resp);
+                }
+                Err(err) => {
+                    if is_transient_reqwest_error(&err) && has_more_attempts {
+                        let delay = self.retry_policy.backoff_for_retry(attempt);
+                        tracing::warn!(
+                            error = %err,
+                            attempt = attempt + 1,
+                            max_attempts,
+                            ?delay,
+                            "transient transport error calling lomus-server; retrying"
+                        );
+                        tokio::time::sleep(delay).await;
+                        continue;
+                    }
+                    return Err(CoreError::from(err));
+                }
+            }
+        }
+        unreachable!("send_with_retry loop returns on final attempt")
+    }
+
+    async fn send_json<Resp, F>(&self, build_req: F) -> Result<Resp, CoreError>
+    where
+        Resp: DeserializeOwned,
+        F: FnMut() -> reqwest::RequestBuilder,
+    {
+        let resp = self.send_with_retry(build_req).await?;
         decode_json_response(resp).await
     }
 
     async fn get_json<Resp: DeserializeOwned>(&self, path: &str) -> Result<Resp, CoreError> {
-        self.send_json(self.http.get(self.url(path))).await
+        self.send_json(|| self.http.get(self.url(path))).await
     }
 
     async fn post_json<Req: Serialize + ?Sized, Resp: DeserializeOwned>(
@@ -188,17 +292,42 @@ impl HttpCatalogRemote {
         path: &str,
         body: &Req,
     ) -> Result<Resp, CoreError> {
-        self.send_json(self.http.post(self.url(path)).json(body))
+        self.send_json(|| self.http.post(self.url(path)).json(body))
             .await
     }
 
     async fn post_empty_json<Resp: DeserializeOwned>(&self, path: &str) -> Result<Resp, CoreError> {
-        self.send_json(self.http.post(self.url(path))).await
+        self.send_json(|| self.http.post(self.url(path))).await
     }
 
     async fn delete_json<Resp: DeserializeOwned>(&self, path: &str) -> Result<Resp, CoreError> {
-        self.send_json(self.http.delete(self.url(path))).await
+        self.send_json(|| self.http.delete(self.url(path))).await
     }
+}
+
+fn is_transient_http_status(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+    )
+}
+
+fn is_transient_reqwest_error(err: &reqwest::Error) -> bool {
+    err.is_connect() || err.is_timeout()
+}
+
+fn retry_delay_for_response(
+    resp: &reqwest::Response,
+    policy: &HttpRetryPolicy,
+    attempt: usize,
+) -> Duration {
+    if let Some(val) = resp.headers().get(reqwest::header::RETRY_AFTER)
+        && let Ok(text) = val.to_str()
+        && let Ok(secs) = text.trim().parse::<u64>()
+    {
+        return Duration::from_secs(secs).min(policy.max_backoff);
+    }
+    policy.backoff_for_retry(attempt)
 }
 
 impl CatalogRemote for HttpCatalogRemote {
@@ -208,11 +337,11 @@ impl CatalogRemote for HttpCatalogRemote {
     ) -> BoxFuture<'_, Result<CatalogDeltasFetch, CoreError>> {
         Box::pin(async move {
             let resp = self
-                .http
-                .get(self.url("/catalog/deltas"))
-                .query(&[("since_seq", since_seq)])
-                .bearer_auth(&self.bearer_token)
-                .send()
+                .send_with_retry(|| {
+                    self.http
+                        .get(self.url("/catalog/deltas"))
+                        .query(&[("since_seq", since_seq)])
+                })
                 .await?;
 
             if resp.status() == StatusCode::GONE {
@@ -234,11 +363,7 @@ impl CatalogRemote for HttpCatalogRemote {
     ) -> BoxFuture<'a, Result<PushMutationsOutcome, CoreError>> {
         Box::pin(async move {
             let resp = self
-                .http
-                .post(self.url("/catalog/mutations"))
-                .bearer_auth(&self.bearer_token)
-                .json(req)
-                .send()
+                .send_with_retry(|| self.http.post(self.url("/catalog/mutations")).json(req))
                 .await?;
 
             let status = resp.status();
@@ -286,14 +411,14 @@ impl CatalogRemote for HttpCatalogRemote {
         req: &'a DuplicateIgnoreRequest,
     ) -> BoxFuture<'a, Result<DeleteDuplicateIgnoreResponse, CoreError>> {
         Box::pin(async move {
-            self.send_json(
+            self.send_json(|| {
                 self.http
                     .delete(self.url("/hygiene/duplicate-ignores"))
                     .query(&[
                         ("track_a_id", req.track_a_id),
                         ("track_b_id", req.track_b_id),
-                    ]),
-            )
+                    ])
+            })
             .await
         })
     }
@@ -1027,5 +1152,187 @@ mod tests {
         assert!(
             matches!(err_429, CoreError::ServerError { status: 429, body } if body == "slow down")
         );
+    }
+
+    async fn spawn_sequence_mock_http_server(
+        responses: Vec<(&'static str, std::time::Duration, String)>,
+    ) -> (
+        String,
+        Arc<std::sync::atomic::AtomicUsize>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hits_bg = Arc::clone(&hits);
+        let handle = tokio::spawn(async move {
+            let mut conn_handles = Vec::new();
+            for (status_line, delay, body) in responses {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                hits_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                conn_handles.push(tokio::spawn(async move {
+                    let mut buf = [0u8; 8192];
+                    let _ = stream.read(&mut buf).await;
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
+                    let response = format!(
+                        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                }));
+            }
+            for ch in conn_handles {
+                ch.await.unwrap();
+            }
+        });
+        (format!("http://{addr}"), hits, handle)
+    }
+
+    #[test]
+    fn default_retry_policy_covers_cold_start_budget() {
+        let policy = HttpRetryPolicy::default();
+        assert!(policy.max_attempts >= 5);
+        let total_backoff: std::time::Duration = (0..policy.max_attempts.saturating_sub(1))
+            .map(|i| policy.backoff_for_retry(i))
+            .sum();
+        assert!(
+            total_backoff >= std::time::Duration::from_secs(30),
+            "expected >=30s total retry backoff for Render cold starts, got {total_backoff:?}"
+        );
+        assert!(HttpCatalogRemote::DEFAULT_REQUEST_TIMEOUT >= std::time::Duration::from_secs(60));
+        assert!(HttpCatalogRemote::DEFAULT_CONNECT_TIMEOUT >= std::time::Duration::from_secs(15));
+    }
+
+    #[tokio::test]
+    async fn retries_transient_502_and_503_until_recovery_and_bounds_exhaustion() {
+        let fast_policy = HttpRetryPolicy {
+            max_attempts: 4,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(5),
+        };
+        let ok_body = serde_json::to_string(&CatalogDeltasResponse {
+            current_seq: 9,
+            deltas: Vec::new(),
+        })
+        .unwrap();
+
+        // 502 -> 503 -> 200 recovers on 3rd attempt.
+        let (url, hits, h) = spawn_sequence_mock_http_server(vec![
+            (
+                "502 Bad Gateway",
+                std::time::Duration::ZERO,
+                "bad gateway".to_string(),
+            ),
+            (
+                "503 Service Unavailable",
+                std::time::Duration::ZERO,
+                "waking up".to_string(),
+            ),
+            ("200 OK", std::time::Duration::ZERO, ok_body),
+        ])
+        .await;
+        let remote = HttpCatalogRemote::new(url, "tok").with_retry_policy(fast_policy);
+        let res = remote.pull_catalog_deltas(0).await.unwrap();
+        assert!(matches!(res, CatalogDeltasFetch::Deltas(r) if r.current_seq == 9));
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 3);
+        h.await.unwrap();
+
+        // Exhausted 503 surfaces CoreError::ServerError { status: 503 } after max_attempts.
+        let bounded = HttpRetryPolicy {
+            max_attempts: 3,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(2),
+        };
+        let (url_fail, hits_fail, h_fail) = spawn_sequence_mock_http_server(vec![
+            (
+                "503 Service Unavailable",
+                std::time::Duration::ZERO,
+                "still booting".to_string(),
+            ),
+            (
+                "503 Service Unavailable",
+                std::time::Duration::ZERO,
+                "still booting".to_string(),
+            ),
+            (
+                "503 Service Unavailable",
+                std::time::Duration::ZERO,
+                "gave up".to_string(),
+            ),
+        ])
+        .await;
+        let remote_fail = HttpCatalogRemote::new(url_fail, "tok").with_retry_policy(bounded);
+        let err = remote_fail.fetch_catalog_snapshot().await.unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::ServerError {
+                status: 503,
+                ref body
+            } if body == "gave up"
+        ));
+        assert_eq!(hits_fail.load(std::sync::atomic::Ordering::SeqCst), 3);
+        h_fail.await.unwrap();
+
+        // Non-transient 500 is NOT retried (1 attempt only).
+        let (url_500, hits_500, h_500) = spawn_sequence_mock_http_server(vec![(
+            "500 Internal Server Error",
+            std::time::Duration::ZERO,
+            "boom".to_string(),
+        )])
+        .await;
+        let remote_500 = HttpCatalogRemote::new(url_500, "tok").with_retry_policy(bounded);
+        let err_500 = remote_500.list_devices().await.unwrap_err();
+        assert!(matches!(
+            err_500,
+            CoreError::ServerError { status: 500, .. }
+        ));
+        assert_eq!(hits_500.load(std::sync::atomic::Ordering::SeqCst), 1);
+        h_500.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn retries_timed_out_cold_start_and_succeeds_on_slow_wakeup_within_timeout() {
+        let fast_policy = HttpRetryPolicy {
+            max_attempts: 3,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(5),
+        };
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_millis(100))
+            .timeout(std::time::Duration::from_millis(100))
+            .build()
+            .unwrap();
+        let applied_body = serde_json::to_string(&CatalogMutationsResponse {
+            batch_seq: 42,
+            applied: Vec::new(),
+        })
+        .unwrap();
+
+        // Attempt 1 stalls past the 100ms timeout; Attempt 2 wakes up after 40ms (< 100ms timeout) and succeeds.
+        let (url, hits, h) = spawn_sequence_mock_http_server(vec![
+            (
+                "200 OK",
+                std::time::Duration::from_millis(220),
+                "late".to_string(),
+            ),
+            ("200 OK", std::time::Duration::from_millis(40), applied_body),
+        ])
+        .await;
+        let remote =
+            HttpCatalogRemote::with_client(client, url, "tok").with_retry_policy(fast_policy);
+        let req = CatalogMutationsRequest {
+            idempotency_key: Uuid::new_v4(),
+            mutations: Vec::new(),
+        };
+        let outcome = remote.push_catalog_mutations(&req).await.unwrap();
+        assert!(matches!(
+            outcome,
+            PushMutationsOutcome::Applied(ref r) if r.batch_seq == 42
+        ));
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+        h.await.unwrap();
     }
 }

@@ -59,7 +59,8 @@ pub use protocol::{
     StageCompleteRequest, StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 pub use remote::{
-    BoxFuture, CatalogDeltasFetch, CatalogRemote, HttpCatalogRemote, PushMutationsOutcome,
+    BoxFuture, CatalogDeltasFetch, CatalogRemote, HttpCatalogRemote, HttpRetryPolicy,
+    PushMutationsOutcome,
 };
 pub use remote_memory::{MemoryCatalogRemote, MemoryCatalogServer, RemoteFault, RemoteMethod};
 pub use sanitize::{

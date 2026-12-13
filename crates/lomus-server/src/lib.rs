@@ -41,6 +41,7 @@ pub fn try_router(pool: PgPool, config: ServerConfig) -> Result<Router, ServerEr
         presign_limiter: PresignRateLimiter::default(),
     };
     Ok(Router::new()
+        .route("/healthz", get(routes::healthz))
         .route("/devices/init", post(routes::devices::init_device))
         .route(
             "/devices/pairing-codes",
@@ -103,4 +104,70 @@ pub fn try_router(pool: PgPool, config: ServerConfig) -> Result<Router, ServerEr
 /// Builds the `lomus-server` Axum router.
 pub fn router(pool: PgPool, config: ServerConfig) -> Router {
     try_router(pool, config).expect("valid ServerConfig")
+}
+
+/// Resolves the HTTP listen address from `LOMUS_BIND_ADDR`, falling back to `0.0.0.0:$PORT`,
+/// then `0.0.0.0:8080`.
+pub fn resolve_bind_addr_from(lomus_bind_addr: Option<&str>, port: Option<&str>) -> String {
+    if let Some(addr) = lomus_bind_addr.map(str::trim).filter(|s| !s.is_empty()) {
+        return addr.to_string();
+    }
+    if let Some(port) = port.map(str::trim).filter(|s| !s.is_empty()) {
+        return format!("0.0.0.0:{port}");
+    }
+    "0.0.0.0:8080".to_string()
+}
+
+/// Resolves the HTTP listen address from the current process environment.
+pub fn resolve_bind_addr() -> String {
+    let lomus_bind_addr = std::env::var("LOMUS_BIND_ADDR").ok();
+    let port = std::env::var("PORT").ok();
+    resolve_bind_addr_from(lomus_bind_addr.as_deref(), port.as_deref())
+}
+
+/// Waits for `SIGINT` (Ctrl+C) or `SIGTERM` (on Unix) to initiate graceful server shutdown.
+pub async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            tracing::error!(error = %err, "failed to install SIGINT handler");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sigterm) => {
+                sigterm.recv().await;
+            }
+            Err(err) => {
+                tracing::error!(error = %err, "failed to install SIGTERM handler");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => tracing::info!("received SIGINT, starting graceful shutdown"),
+        () = terminate => tracing::info!("received SIGTERM, starting graceful shutdown"),
+    }
+}
+
+/// Serves `app` on `listener` until `shutdown` resolves, draining active connections cleanly.
+pub async fn serve_with_shutdown<F>(
+    listener: tokio::net::TcpListener,
+    app: Router,
+    shutdown: F,
+) -> std::io::Result<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
 }
