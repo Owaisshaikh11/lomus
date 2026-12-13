@@ -1,6 +1,5 @@
 use super::SyncDiskContext;
 use super::fs_align::{align_local_track_filenames, materialize_track_tags_on_disk};
-use super::parse_http_error;
 use super::pull::{materialize_pulled_deltas, pull_deltas};
 use super::reconcile::load_track_from_conn;
 use crate::audio::{CoverArtData, EMBEDDED_TAG_FIELDS};
@@ -10,10 +9,8 @@ use crate::domain::{
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, can_rename_target, rename_path_with_retry, retry_on_sharing_violation};
-use crate::protocol::{
-    ApiErrorBody, CatalogMutationsRequest, CatalogMutationsResponse, CollisionErrorDetails,
-    MutationItem,
-};
+use crate::protocol::{CatalogMutationsRequest, CollisionErrorDetails, MutationItem};
+use crate::remote::{CatalogRemote, PushMutationsOutcome};
 use crate::sanitize::{
     disambiguate_canonical_filename, disambiguate_playlist_name, sanitize_canonical_filename,
 };
@@ -24,7 +21,6 @@ use crate::store::{
     LocalStore, enqueue_pending_fs_op_tx, parse_dt, read_pending_outbox, upsert_local_cover_art,
 };
 use chrono::Utc;
-use reqwest::StatusCode;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -296,9 +292,7 @@ pub fn update_canonical_filename(
 
 pub(super) async fn push_outbox_batches(
     ctx: &mut SyncDiskContext<'_>,
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
 ) -> Result<(usize, usize), CoreError> {
     let mut pushed_mutations = 0usize;
     let mut collision_pulled_deltas = 0usize;
@@ -322,19 +316,13 @@ pub(super) async fn push_outbox_batches(
             })
             .collect();
 
-        let push_resp = client
-            .post(format!("{server_url}/catalog/mutations"))
-            .bearer_auth(token)
-            .json(&CatalogMutationsRequest {
-                idempotency_key: batch_idempotency_key,
-                mutations,
-            })
-            .send()
-            .await;
+        let req = CatalogMutationsRequest {
+            idempotency_key: batch_idempotency_key,
+            mutations,
+        };
 
-        match push_resp {
-            Ok(resp) if resp.status().is_success() => {
-                let committed: CatalogMutationsResponse = resp.json().await?;
+        match remote.push_catalog_mutations(&req).await {
+            Ok(PushMutationsOutcome::Applied(committed)) => {
                 let applied_keys: HashSet<(CatalogEntityType, &str)> = committed
                     .applied
                     .iter()
@@ -354,32 +342,25 @@ pub(super) async fn push_outbox_batches(
                 pushed_mutations += committed_ids.len();
                 ctx.store.remove_outbox_items(&committed_ids)?;
             }
-            Ok(resp) => {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                if status == StatusCode::CONFLICT
-                    && collision_retries < 5
-                    && let Ok(parsed) = serde_json::from_str::<ApiErrorBody>(&body)
-                    && parsed.code == "case_collision"
-                {
+            Ok(PushMutationsOutcome::CaseCollision { message, collision }) => {
+                if collision_retries < 5 {
                     collision_retries += 1;
-                    let latest = pull_deltas(ctx.store, client, server_url, token).await?;
+                    let latest = pull_deltas(ctx.store, remote).await?;
                     collision_pulled_deltas += latest.len();
                     materialize_pulled_deltas(ctx, &latest)?;
-                    resolve_case_collision_in_outbox(ctx, parsed.collision.as_ref())?;
+                    resolve_case_collision_in_outbox(ctx, collision.as_ref())?;
                     continue;
                 }
 
-                let err = parse_http_error(status, body);
+                let err = CoreError::Conflict(format!("case_collision: {message}"));
                 ctx.store
                     .record_outbox_error(&all_outbox_ids, &err.to_string())?;
                 return Err(err);
             }
             Err(err) => {
-                let core_err = CoreError::from(err);
                 ctx.store
-                    .record_outbox_error(&all_outbox_ids, &core_err.to_string())?;
-                return Err(core_err);
+                    .record_outbox_error(&all_outbox_ids, &err.to_string())?;
+                return Err(err);
             }
         }
     }

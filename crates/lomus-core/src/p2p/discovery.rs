@@ -3,7 +3,9 @@ use super::tls::ensure_tls_identity;
 use crate::credentials::CredentialStore;
 use crate::error::CoreError;
 use crate::protocol::UpdateDeviceEndpointRequest;
+use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
+use crate::sync::load_http_remote;
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -364,8 +366,7 @@ pub struct ServeSession {
     pub advertised_p2p_addr: Option<String>,
     server: P2pServerHandle,
     registration: Option<Box<dyn DiscoveryRegistration>>,
-    server_url: String,
-    token: String,
+    remote: Arc<dyn CatalogRemote>,
 }
 
 impl ServeSession {
@@ -374,16 +375,13 @@ impl ServeSession {
         drop(self.registration);
         self.server.shutdown().await;
         if self.advertised_p2p_addr.is_some() {
-            let client = reqwest::Client::new();
-            let _ = client
-                .post(format!("{}/devices/endpoint", self.server_url))
-                .bearer_auth(&self.token)
-                .json(&UpdateDeviceEndpointRequest {
+            let _ = self
+                .remote
+                .update_device_endpoint(&UpdateDeviceEndpointRequest {
                     tls_fingerprint: None,
                     p2p_addr: None,
                     clear_p2p_addr: true,
                 })
-                .send()
                 .await;
         }
     }
@@ -396,12 +394,8 @@ pub async fn start_serve_session(
     discovery: &dyn DeviceDiscovery,
     opts: ServeOptions,
 ) -> Result<ServeSession, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
+    let (device_id, library_root, http_remote) = load_http_remote(store, credentials)?;
+    let remote: Arc<dyn CatalogRemote> = Arc::new(http_remote);
 
     let device_label = device_id.simple().to_string();
     let identity = ensure_tls_identity(credentials, device_id, &device_label)?;
@@ -450,31 +444,17 @@ pub async fn start_serve_session(
         None
     };
 
-    let client = reqwest::Client::new();
-    let endpoint_resp = client
-        .post(format!("{server_url}/devices/endpoint"))
-        .bearer_auth(&token)
-        .json(&UpdateDeviceEndpointRequest {
+    if let Err(err) = remote
+        .update_device_endpoint(&UpdateDeviceEndpointRequest {
             tls_fingerprint: Some(identity.fingerprint.clone()),
             p2p_addr: advertised_p2p_addr.clone(),
             clear_p2p_addr: false,
         })
-        .send()
-        .await;
-    match endpoint_resp {
-        Ok(resp) if resp.status().is_success() => {}
-        Ok(resp) => {
-            let status = resp.status().as_u16();
-            let body = resp.text().await.unwrap_or_default();
-            drop(registration);
-            server.shutdown().await;
-            return Err(CoreError::ServerError { status, body });
-        }
-        Err(err) => {
-            drop(registration);
-            server.shutdown().await;
-            return Err(CoreError::from(err));
-        }
+        .await
+    {
+        drop(registration);
+        server.shutdown().await;
+        return Err(err);
     }
 
     Ok(ServeSession {
@@ -483,7 +463,6 @@ pub async fn start_serve_session(
         advertised_p2p_addr,
         server,
         registration,
-        server_url,
-        token,
+        remote,
     })
 }

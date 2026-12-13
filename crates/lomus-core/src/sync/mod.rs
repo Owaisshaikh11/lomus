@@ -28,7 +28,7 @@ use crate::domain::{ScanSummary, SyncMode};
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
 use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery};
-use crate::protocol::ApiErrorBody;
+use crate::remote::{CatalogRemote, HttpCatalogRemote};
 use crate::scanner::scan_library_internal;
 use crate::store::LocalStore;
 use chrono::Utc;
@@ -39,9 +39,8 @@ use pull::{
 };
 use push::push_outbox_batches;
 use reconcile::reconcile_outbox_with_catalog;
-use reqwest::StatusCode;
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -170,12 +169,7 @@ pub async fn sync_device_with_options_and_confirm(
     opts: SyncOptions<'_>,
     reconcile_confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
 ) -> Result<SyncSummary, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
+    let (device_id, library_root, remote) = load_http_remote(store, credentials)?;
     let sync_mode = match opts.sync_mode {
         Some(mode) => mode,
         None => store.get_sync_mode()?,
@@ -204,27 +198,15 @@ pub async fn sync_device_with_options_and_confirm(
         pre_scan_summary = Some(pre_scan);
     }
 
-    let client = reqwest::Client::new();
-
     let (scan, pushed_mutations, pulled_deltas, seed_reconcile) = if let Some(outcome) =
-        maybe_auto_seed_reconcile(
-            &mut ctx,
-            credentials,
-            &client,
-            &server_url,
-            &token,
-            reconcile_confirm,
-        )
-        .await?
+        maybe_auto_seed_reconcile(&mut ctx, &remote, reconcile_confirm).await?
     {
         let pulled = outcome.pulled_entries;
         (ScanSummary::default(), 0, pulled, Some(outcome))
     } else {
         let (scan, pushed, pulled) = run_standard_sync_phases(
             &mut ctx,
-            &client,
-            &server_url,
-            &token,
+            &remote,
             pre_scan_summary,
             pre_pull_tracks_needing_tags,
         )
@@ -237,11 +219,10 @@ pub async fn sync_device_with_options_and_confirm(
     let phase5 = transfer_missing_blobs(
         &mut ctx,
         &BlobTransferContext {
-            client: &client,
+            remote: &remote,
+            r2_http: remote.http_client(),
             credentials,
             device_id,
-            server_url: &server_url,
-            token: &token,
             discovery: opts.discovery,
             discovery_timeout: opts.discovery_timeout,
             sync_mode,
@@ -275,10 +256,7 @@ pub async fn sync_device_with_options_and_confirm(
 
 async fn maybe_auto_seed_reconcile(
     ctx: &mut SyncDiskContext<'_>,
-    credentials: &dyn CredentialStore,
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
     reconcile_confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
 ) -> Result<Option<SeedReconcileOutcome>, CoreError> {
     let should_check = ctx.store.get_last_pulled_seq()? == 0
@@ -289,7 +267,7 @@ async fn maybe_auto_seed_reconcile(
         return Ok(None);
     }
 
-    let snapshot = pull::fetch_catalog_snapshot(client, server_url, token).await?;
+    let snapshot = remote.fetch_catalog_snapshot().await?;
     if snapshot.current_seq <= 0 {
         return Ok(None);
     }
@@ -303,7 +281,14 @@ async fn maybe_auto_seed_reconcile(
         return Err(CoreError::ReconcileAborted);
     }
 
-    let outcome = apply_seed_reconciliation(ctx.store, credentials, ctx.fs_ops, plan).await?;
+    let outcome = seed_reconcile::apply_seed_reconciliation_with_remote(
+        ctx.store,
+        ctx.library_root,
+        ctx.fs_ops,
+        remote,
+        plan,
+    )
+    .await?;
     ctx.deferred_count += outcome.deferred_fs_ops;
     ctx.warnings.extend(outcome.warnings.clone());
     Ok(Some(outcome))
@@ -311,15 +296,13 @@ async fn maybe_auto_seed_reconcile(
 
 async fn run_standard_sync_phases(
     ctx: &mut SyncDiskContext<'_>,
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
     pre_scan_summary: Option<ScanSummary>,
     pre_pull_tracks_needing_tags: Vec<Uuid>,
 ) -> Result<(ScanSummary, usize, usize), CoreError> {
     // 1. Pull Catalog deltas before scanning newly added files so they match Catalog identities,
     //    deferring disk writes for entities with pending local outbox edits until after push.
-    let initial_deltas = pull_deltas(ctx.store, client, server_url, token).await?;
+    let initial_deltas = pull_deltas(ctx.store, remote).await?;
     let mut pulled_deltas = initial_deltas.len();
     let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(ctx.store)?;
     let (deferred_tracks, deferred_playlists) = materialize_pulled_deltas_filtering(
@@ -354,12 +337,11 @@ async fn run_standard_sync_phases(
 
     // 4. Push pending sync_outbox batches, retiring only mutations confirmed in `applied`,
     //    and auto-disambiguating `409 case_collision` responses with ` (2)`.
-    let (pushed_mutations, collision_pulled_deltas) =
-        push_outbox_batches(ctx, client, server_url, token).await?;
+    let (pushed_mutations, collision_pulled_deltas) = push_outbox_batches(ctx, remote).await?;
     pulled_deltas += collision_pulled_deltas;
 
     if pushed_mutations > 0 {
-        let post_push = pull_deltas(ctx.store, client, server_url, token).await?;
+        let post_push = pull_deltas(ctx.store, remote).await?;
         pulled_deltas += post_push.len();
         materialize_pulled_deltas(ctx, &post_push)?;
     }
@@ -384,15 +366,19 @@ async fn run_standard_sync_phases(
     Ok((scan, pushed_mutations, pulled_deltas))
 }
 
-pub(crate) fn parse_http_error(status: StatusCode, body: String) -> CoreError {
-    if status == StatusCode::CONFLICT {
-        if let Ok(parsed) = serde_json::from_str::<ApiErrorBody>(&body) {
-            return CoreError::Conflict(format!("{}: {}", parsed.code, parsed.message));
-        }
-        return CoreError::Conflict(body);
-    }
-    CoreError::ServerError {
-        status: status.as_u16(),
-        body,
-    }
+pub(crate) fn load_http_remote(
+    store: &LocalStore,
+    credentials: &dyn CredentialStore,
+) -> Result<(Uuid, PathBuf, HttpCatalogRemote), CoreError> {
+    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
+    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
+    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+    let token = credentials
+        .load_token(device_id)?
+        .ok_or(CoreError::NotInitialized)?;
+    Ok((
+        device_id,
+        library_root,
+        HttpCatalogRemote::new(server_url, token),
+    ))
 }

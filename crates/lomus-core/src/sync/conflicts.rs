@@ -1,10 +1,12 @@
 use super::SyncDiskContext;
+use super::load_http_remote;
 use super::pull::{materialize_pulled_deltas, pull_deltas};
 use crate::credentials::CredentialStore;
 use crate::domain::ConflictResolution;
 use crate::error::CoreError;
 use crate::fs_ops::RealFsOps;
 use crate::protocol::{ResolveConflictRequest, ResolveConflictResponse};
+use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
 use chrono::Utc;
 use uuid::Uuid;
@@ -17,37 +19,13 @@ pub async fn resolve_conflict(
     conflict_id: Uuid,
     action: ConflictResolution,
 ) -> Result<ResolveConflictResponse, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
-
-    let client = reqwest::Client::new();
-    let url = format!(
-        "{}/conflicts/{}/resolve",
-        server_url.trim_end_matches('/'),
-        conflict_id
-    );
-    let resp = client
-        .post(&url)
-        .bearer_auth(&token)
-        .json(&ResolveConflictRequest { action })
-        .send()
+    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
+    let body = remote
+        .resolve_conflict(conflict_id, &ResolveConflictRequest { action })
         .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        return Err(CoreError::ServerError {
-            status: status.as_u16(),
-            body,
-        });
-    }
-    let body: ResolveConflictResponse = resp.json().await?;
     store.record_sync_conflict(&body.conflict)?;
     let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let deltas = pull_deltas(store, &client, &server_url, &token).await?;
+    let deltas = pull_deltas(store, &remote).await?;
     let mut ctx = SyncDiskContext {
         store,
         library_root: &library_root,

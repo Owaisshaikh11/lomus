@@ -11,20 +11,16 @@ use crate::p2p::{
     device_https_base_url, ensure_tls_identity,
 };
 use crate::protocol::{
-    BlobAckItem, BlobsAckRequest, BlobsAckResponse, DeviceInfo, DevicesListResponse,
-    PendingBlobSource, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
-    PresignUploadResponse, PresignUploadStatus, StageCompleteRequest, StageCompleteResponse,
-    StagingNeededBlob, UpdateDeviceEndpointRequest,
+    BlobAckItem, BlobsAckRequest, BlobsAckResponse, DeviceInfo, PendingBlobSource,
+    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
+    StageCompleteRequest, StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
+use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
-use crate::sync::{
-    SyncDiskContext, TransferRetryPolicy, materialize_track_tags_on_disk, parse_http_error,
-};
+use crate::sync::{SyncDiskContext, TransferRetryPolicy, materialize_track_tags_on_disk};
 use chrono::Utc;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, RANGE};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -74,11 +70,10 @@ impl TransferSource {
 }
 
 pub(crate) struct BlobTransferContext<'a> {
-    pub client: &'a reqwest::Client,
+    pub remote: &'a dyn CatalogRemote,
+    pub r2_http: &'a reqwest::Client,
     pub credentials: &'a dyn CredentialStore,
     pub device_id: Uuid,
-    pub server_url: &'a str,
-    pub token: &'a str,
     pub discovery: &'a dyn DeviceDiscovery,
     pub discovery_timeout: Duration,
     pub sync_mode: SyncMode,
@@ -106,18 +101,15 @@ pub(crate) async fn transfer_missing_blobs(
     net: &BlobTransferContext<'_>,
 ) -> Result<BlobTransferStats, CoreError> {
     let mut stats = BlobTransferStats::default();
-    let client = net.client;
+    let remote = net.remote;
     let credentials = net.credentials;
     let device_id = net.device_id;
-    let server_url = net.server_url;
-    let token = net.token;
     let discovery = net.discovery;
     let discovery_timeout = net.discovery_timeout;
 
-    ensure_registered_tls_identity(client, credentials, device_id, server_url, token).await?;
+    ensure_registered_tls_identity(remote, credentials, device_id).await?;
 
-    let devices_resp: DevicesListResponse =
-        get_json(client, &format!("{server_url}/devices"), token).await?;
+    let devices_resp = remote.list_devices().await?;
     let remote_devices: HashMap<Uuid, DeviceInfo> = devices_resp
         .devices
         .into_iter()
@@ -125,8 +117,7 @@ pub(crate) async fn transfer_missing_blobs(
         .map(|d| (d.device_id, d))
         .collect();
 
-    let pending_resp: PendingBlobsResponse =
-        get_json(client, &format!("{server_url}/blobs/pending"), token).await?;
+    let pending_resp = remote.fetch_pending_blobs().await?;
     let r2_enabled = pending_resp.r2_enabled;
     let initial_uploads_needed = pending_resp.uploads_needed;
     let mut pending_sources: HashMap<(BlobKind, String), PendingBlobSource> = HashMap::new();
@@ -339,9 +330,8 @@ pub(crate) async fn transfer_missing_blobs(
         .any(|a| a.state == BlobDeliveryState::Delivered);
     let uploads_needed =
         if had_early_delivered && r2_enabled && net.sync_mode != SyncMode::LocalOnly {
-            flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
-            let refreshed: PendingBlobsResponse =
-                get_json(client, &format!("{server_url}/blobs/pending"), token).await?;
+            flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
+            let refreshed = remote.fetch_pending_blobs().await?;
             refreshed.uploads_needed
         } else {
             initial_uploads_needed
@@ -409,7 +399,7 @@ pub(crate) async fn transfer_missing_blobs(
                 continue;
             }
             Err(err) => {
-                flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
+                flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
                 return Err(err);
             }
         };
@@ -511,7 +501,7 @@ pub(crate) async fn transfer_missing_blobs(
                 continue;
             }
             Err(err) => {
-                flush_pending_acks(client, server_url, token, &mut acks_to_send, &mut stats).await;
+                flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
                 return Err(err);
             }
         };
@@ -541,7 +531,7 @@ pub(crate) async fn transfer_missing_blobs(
     }
 
     if !acks_to_send.is_empty() {
-        let resp = post_blobs_ack(client, server_url, token, acks_to_send).await?;
+        let resp = post_blobs_ack(remote, acks_to_send).await?;
         stats.acked_blobs += resp.updated;
     }
 
@@ -580,16 +570,13 @@ async fn stage_needed_blobs_to_r2(
         let mut staged_ok = false;
 
         for attempt in 0..max_attempts {
-            let presign: PresignUploadResponse = match post_json(
-                net.client,
-                &format!("{}/blobs/presign-upload", net.server_url),
-                net.token,
-                &PresignBlobRequest {
+            let presign: PresignUploadResponse = match net
+                .remote
+                .presign_blob_upload(&PresignBlobRequest {
                     blob_kind: item.blob_kind,
                     blob_id: item.blob_id.clone(),
-                },
-            )
-            .await
+                })
+                .await
             {
                 Ok(resp) => resp,
                 Err(CoreError::ServerError { status: 429, body }) => {
@@ -620,19 +607,16 @@ async fn stage_needed_blobs_to_r2(
                 ));
             };
 
-            match upload_file_to_presigned_url(net.client, &upload_url, &local_path).await {
+            match upload_file_to_presigned_url(net.r2_http, &upload_url, &local_path).await {
                 Ok(()) => {
-                    let complete: StageCompleteResponse = post_json(
-                        net.client,
-                        &format!("{}/blobs/stage-complete", net.server_url),
-                        net.token,
-                        &StageCompleteRequest {
+                    let complete: StageCompleteResponse = net
+                        .remote
+                        .complete_blob_stage(&StageCompleteRequest {
                             blob_kind: item.blob_kind,
                             blob_id: item.blob_id.clone(),
                             r2_key,
-                        },
-                    )
-                    .await?;
+                        })
+                        .await?;
                     if complete.staged {
                         stats.staged_blobs += 1;
                     }
@@ -759,16 +743,13 @@ where
     let mut last_err: Option<CoreError> = None;
 
     for attempt in 0..max_attempts {
-        let presign: PresignDownloadResponse = match post_json(
-            net.client,
-            &format!("{}/blobs/presign-download", net.server_url),
-            net.token,
-            &PresignBlobRequest {
+        let presign: PresignDownloadResponse = match net
+            .remote
+            .presign_blob_download(&PresignBlobRequest {
                 blob_kind: spec.kind,
                 blob_id: spec.id.to_string(),
-            },
-        )
-        .await
+            })
+            .await
         {
             Ok(resp) => resp,
             Err(err @ CoreError::ServerError { status: 429, .. }) => return Err(err),
@@ -785,7 +766,7 @@ where
         match download_url_resumable(
             ctx,
             spec,
-            net.client,
+            net.r2_http,
             &presign.download_url,
             TransferSource::R2,
         )
@@ -824,9 +805,7 @@ where
 }
 
 async fn flush_pending_acks(
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
     acks: &mut Vec<BlobAckItem>,
     stats: &mut BlobTransferStats,
 ) {
@@ -834,84 +813,35 @@ async fn flush_pending_acks(
         return;
     }
     let batch = std::mem::take(acks);
-    if let Ok(resp) = post_blobs_ack(client, server_url, token, batch).await {
+    if let Ok(resp) = post_blobs_ack(remote, batch).await {
         stats.acked_blobs += resp.updated;
     }
 }
 
-async fn parse_json_response<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, CoreError> {
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(parse_http_error(
-            status,
-            resp.text().await.unwrap_or_default(),
-        ));
-    }
-    resp.json().await.map_err(CoreError::from)
-}
-
-async fn get_json<T: DeserializeOwned>(
-    client: &reqwest::Client,
-    url: &str,
-    token: &str,
-) -> Result<T, CoreError> {
-    let resp = client.get(url).bearer_auth(token).send().await?;
-    parse_json_response(resp).await
-}
-
-async fn post_json<Req: Serialize, Resp: DeserializeOwned>(
-    client: &reqwest::Client,
-    url: &str,
-    token: &str,
-    body: &Req,
-) -> Result<Resp, CoreError> {
-    let resp = client
-        .post(url)
-        .bearer_auth(token)
-        .json(body)
-        .send()
-        .await?;
-    parse_json_response(resp).await
-}
-
 async fn ensure_registered_tls_identity(
-    client: &reqwest::Client,
+    remote: &dyn CatalogRemote,
     credentials: &dyn CredentialStore,
     device_id: Uuid,
-    server_url: &str,
-    token: &str,
 ) -> Result<(), CoreError> {
     if credentials.load_tls_identity(device_id)?.is_some() {
         return Ok(());
     }
     let identity = ensure_tls_identity(credentials, device_id, &device_id.simple().to_string())?;
-    let resp = client
-        .post(format!("{server_url}/devices/endpoint"))
-        .bearer_auth(token)
-        .json(&UpdateDeviceEndpointRequest {
+    let _ = remote
+        .update_device_endpoint(&UpdateDeviceEndpointRequest {
             tls_fingerprint: Some(identity.fingerprint),
             p2p_addr: None,
             clear_p2p_addr: false,
         })
-        .send()
         .await?;
-    let _: DeviceInfo = parse_json_response(resp).await?;
     Ok(())
 }
 
 pub(crate) async fn post_blobs_ack(
-    client: &reqwest::Client,
-    server_url: &str,
-    token: &str,
+    remote: &dyn CatalogRemote,
     acks: Vec<BlobAckItem>,
 ) -> Result<BlobsAckResponse, CoreError> {
-    post_json(
-        client,
-        &format!("{server_url}/blobs/ack"),
-        token,
-        &BlobsAckRequest { acks },
-    )
-    .await
+    remote.ack_blobs(&BlobsAckRequest { acks }).await
 }
 
 fn resolve_download_sources(

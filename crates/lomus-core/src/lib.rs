@@ -7,6 +7,7 @@ pub mod fs_ops;
 pub mod hygiene;
 pub mod p2p;
 pub mod protocol;
+pub mod remote;
 pub mod sanitize;
 pub mod scanner;
 pub mod store;
@@ -55,6 +56,9 @@ pub use protocol::{
     PruneCatalogResponse, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
     RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest,
     StageCompleteRequest, StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
+};
+pub use remote::{
+    BoxFuture, CatalogDeltasFetch, CatalogRemote, HttpCatalogRemote, PushMutationsOutcome,
 };
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,
