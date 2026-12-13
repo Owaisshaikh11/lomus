@@ -18,7 +18,11 @@ Before designing, implementing, or polishing Desktop TUI or Android UI, read `do
 
 ### Local services
 
-Local integration checks run rootless Podman services (`lomus-pg` on `5432`, `lomus-s3` RustFS on `9000`) configured via `.env.example` and auto-checked by `scripts/check.sh` (use `SQLX_OFFLINE=true` for offline checks). Offline `lomus-core` scan/unit tests run sandboxed; `lomus-server`, `lomus-core --test p2p_server_and_discovery`, `git`, and `gh` require host loopback/Podman/git-lock access.
+Local integration checks run rootless Podman services (`lomus-pg` on `5432`, `lomus-s3` RustFS on `9000`) configured via `.env.example` and auto-checked by `scripts/check.sh` (`SQLX_OFFLINE=true` is enabled by default via `.cargo/config.toml`, while `cargo sqlx prepare --check` still validates against live Postgres). Offline `lomus-core` scan/unit tests run sandboxed; `lomus-server`, `lomus-core --test integration p2p_server_and_discovery`, `git`, and `gh` require host loopback/Podman/git-lock access.
+
+### Build & container hygiene
+
+After local `podman build` / `docker build` checks, remove temporary test tags/containers and run `podman image prune -f` so dangling `<none>` multi-stage `planner`/`builder` images do not accumulate, while keeping `lomus-pg` and `lomus-s3` containers and their volumes intact. Prune stale `target/debug` / `target/release` artifacts when `target/` bloats (all regenerated on demand by Cargo).
 
 ### Learning notes
 
