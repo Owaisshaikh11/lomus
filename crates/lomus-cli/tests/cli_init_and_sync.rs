@@ -1,5 +1,5 @@
 use clap::Parser;
-use lomus_cli::{Cli, CliRunOptions, Command, run_from, run_from_with_options};
+use lomus_cli::{Cli, CliRunOptions, Command, run_from_with_options};
 use lomus_core::{LocalStore, SyncMode};
 use lomus_server::{ServerConfig, router};
 use sqlx::PgPool;
@@ -117,34 +117,46 @@ async fn cli_init_and_sync_round_trip_two_devices(pool: PgPool) {
     ));
 
     // Initialize Device B via CLI args.
-    run_from([
-        "lomus",
-        "--data-dir",
-        data_b.to_str().unwrap(),
-        "init",
-        "--server-url",
-        &base_url,
-        "--name",
-        "windows-laptop",
-        "--platform",
-        "windows",
-        "--library-root",
-        lib_b.to_str().unwrap(),
-        "--bootstrap-secret",
-        "cli-secret",
-    ])
+    let no_keyring = CliRunOptions {
+        use_os_keyring: false,
+    };
+    run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_b.to_str().unwrap(),
+            "init",
+            "--server-url",
+            &base_url,
+            "--name",
+            "windows-laptop",
+            "--platform",
+            "windows",
+            "--library-root",
+            lib_b.to_str().unwrap(),
+            "--bootstrap-secret",
+            "cli-secret",
+        ],
+        no_keyring,
+    )
     .await
     .unwrap();
 
     // Sync Device A, then Sync Device B.
-    let sync_a_out = run_from(["lomus", "--data-dir", data_a.to_str().unwrap(), "sync"])
-        .await
-        .unwrap();
+    let sync_a_out = run_from_with_options(
+        ["lomus", "--data-dir", data_a.to_str().unwrap(), "sync"],
+        no_keyring,
+    )
+    .await
+    .unwrap();
     assert!(sync_a_out.contains("pushed=3"));
 
-    let sync_b_out = run_from(["lomus", "--data-dir", data_b.to_str().unwrap(), "sync"])
-        .await
-        .unwrap();
+    let sync_b_out = run_from_with_options(
+        ["lomus", "--data-dir", data_b.to_str().unwrap(), "sync"],
+        no_keyring,
+    )
+    .await
+    .unwrap();
     assert!(sync_b_out.contains("pulled=3"));
 
     // Verify Device B's persisted SQLite Catalog mirror received the Track, Playlist, and Membership.
@@ -163,33 +175,42 @@ async fn cli_persists_sync_mode_in_local_state_and_allows_sync_mode_override(poo
     let lib_root = tmp.path().join("lib");
     fs::create_dir_all(&lib_root).unwrap();
 
-    run_from([
-        "lomus",
-        "--data-dir",
-        data_dir.to_str().unwrap(),
-        "init",
-        "--server-url",
-        &base_url,
-        "--name",
-        "linux-pc",
-        "--platform",
-        "linux",
-        "--library-root",
-        lib_root.to_str().unwrap(),
-        "--bootstrap-secret",
-        "cli-mode-secret",
-    ])
+    let no_keyring = CliRunOptions {
+        use_os_keyring: false,
+    };
+    run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_dir.to_str().unwrap(),
+            "init",
+            "--server-url",
+            &base_url,
+            "--name",
+            "linux-pc",
+            "--platform",
+            "linux",
+            "--library-root",
+            lib_root.to_str().unwrap(),
+            "--bootstrap-secret",
+            "cli-mode-secret",
+        ],
+        no_keyring,
+    )
     .await
     .unwrap();
 
     // Defaults to Auto in local_state.
-    let default_out = run_from([
-        "lomus",
-        "--data-dir",
-        data_dir.to_str().unwrap(),
-        "config",
-        "sync-mode",
-    ])
+    let default_out = run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_dir.to_str().unwrap(),
+            "config",
+            "sync-mode",
+        ],
+        no_keyring,
+    )
     .await
     .unwrap();
     assert!(default_out.contains("auto"), "got: {default_out}");
@@ -197,36 +218,45 @@ async fn cli_persists_sync_mode_in_local_state_and_allows_sync_mode_override(poo
     assert_eq!(store.get_sync_mode().unwrap(), SyncMode::Auto);
 
     // Persistent Device config switches to Local-Only and survives `lomus sync` without `--mode`.
-    let set_out = run_from([
-        "lomus",
-        "--data-dir",
-        data_dir.to_str().unwrap(),
-        "config",
-        "sync-mode",
-        "local-only",
-    ])
+    let set_out = run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_dir.to_str().unwrap(),
+            "config",
+            "sync-mode",
+            "local-only",
+        ],
+        no_keyring,
+    )
     .await
     .unwrap();
     assert!(set_out.contains("local-only"), "got: {set_out}");
     assert_eq!(store.get_sync_mode().unwrap(), SyncMode::LocalOnly);
 
-    let sync_persisted = run_from(["lomus", "--data-dir", data_dir.to_str().unwrap(), "sync"])
-        .await
-        .unwrap();
+    let sync_persisted = run_from_with_options(
+        ["lomus", "--data-dir", data_dir.to_str().unwrap(), "sync"],
+        no_keyring,
+    )
+    .await
+    .unwrap();
     assert!(
         sync_persisted.contains("mode=local-only"),
         "got: {sync_persisted}"
     );
 
     // Explicit `lomus sync --mode cloud-only` overrides for that invocation without clobbering config.
-    let sync_override = run_from([
-        "lomus",
-        "--data-dir",
-        data_dir.to_str().unwrap(),
-        "sync",
-        "--mode",
-        "cloud-only",
-    ])
+    let sync_override = run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_dir.to_str().unwrap(),
+            "sync",
+            "--mode",
+            "cloud-only",
+        ],
+        no_keyring,
+    )
     .await
     .unwrap();
     assert!(

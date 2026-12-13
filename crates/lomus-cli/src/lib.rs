@@ -2,6 +2,7 @@ mod credentials;
 
 pub use credentials::{
     DesktopCredentialStore, FileCredentialStore, KeyringError, KeyringPort, OsKeyringPort,
+    decode_keyring_secret, encode_keyring_secret,
 };
 
 use anyhow::{Context, Result};

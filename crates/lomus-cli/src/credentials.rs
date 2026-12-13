@@ -6,6 +6,78 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 const KEYRING_SERVICE: &str = "lomus";
+const KEYRING_B64_PREFIX: &str = "lomus-b64-v1:";
+const B64_URL_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/// Encodes a secret as single-line, INI-safe ASCII (`lomus-b64-v1:<base64url>`).
+///
+/// GNOME Keyring's plaintext INI backend (`GKeyFile`) can corrupt the keyring file if a secret
+/// contains unescaped newlines or backslashes (such as PEM certificates in `TlsIdentity` JSON).
+pub fn encode_keyring_secret(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(KEYRING_B64_PREFIX.len() + bytes.len().div_ceil(3) * 4);
+    out.push_str(KEYRING_B64_PREFIX);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_URL_ALPHABET[((n >> 18) & 0x3f) as usize] as char);
+        out.push(B64_URL_ALPHABET[((n >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(B64_URL_ALPHABET[((n >> 6) & 0x3f) as usize] as char);
+        }
+        if chunk.len() > 2 {
+            out.push(B64_URL_ALPHABET[(n & 0x3f) as usize] as char);
+        }
+    }
+    out
+}
+
+/// Decodes a secret previously encoded with [`encode_keyring_secret`], passing through
+/// unprefixed legacy values unchanged for backwards compatibility.
+pub fn decode_keyring_secret(stored: &str) -> Result<String, KeyringError> {
+    let Some(payload) = stored.strip_prefix(KEYRING_B64_PREFIX) else {
+        return Ok(stored.to_string());
+    };
+    if payload.len() % 4 == 1 {
+        return Err(KeyringError::Other(
+            "invalid encoded keyring secret length".to_string(),
+        ));
+    }
+    let mut bytes = Vec::with_capacity(payload.len() * 3 / 4);
+    let raw = payload.as_bytes();
+    for chunk in raw.chunks(4) {
+        let mut vals = [0u32; 4];
+        for (idx, &ch) in chunk.iter().enumerate() {
+            vals[idx] = decode_b64_url_byte(ch)?;
+        }
+        let n = (vals[0] << 18) | (vals[1] << 12) | (vals[2] << 6) | vals[3];
+        bytes.push(((n >> 16) & 0xff) as u8);
+        if chunk.len() > 2 {
+            bytes.push(((n >> 8) & 0xff) as u8);
+        }
+        if chunk.len() > 3 {
+            bytes.push((n & 0xff) as u8);
+        }
+    }
+    String::from_utf8(bytes)
+        .map_err(|err| KeyringError::Other(format!("invalid UTF-8 in keyring secret: {err}")))
+}
+
+fn decode_b64_url_byte(ch: u8) -> Result<u32, KeyringError> {
+    match ch {
+        b'A'..=b'Z' => Ok((ch - b'A') as u32),
+        b'a'..=b'z' => Ok((ch - b'a' + 26) as u32),
+        b'0'..=b'9' => Ok((ch - b'0' + 52) as u32),
+        b'-' => Ok(62),
+        b'_' => Ok(63),
+        _ => Err(KeyringError::Other(
+            "invalid character in encoded keyring secret".to_string(),
+        )),
+    }
+}
 
 /// Errors returned by an OS keyring adapter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +108,18 @@ impl OsKeyringPort {
     }
 
     fn entry(key: &str) -> Result<keyring::Entry, KeyringError> {
+        if std::env::var("LOMUS_DISABLE_OS_KEYRING")
+            .ok()
+            .is_some_and(|v| {
+                let trimmed = v.trim();
+                !trimmed.is_empty()
+                    && !matches!(trimmed.to_ascii_lowercase().as_str(), "0" | "false" | "no")
+            })
+        {
+            return Err(KeyringError::Unavailable(
+                "OS keyring disabled via LOMUS_DISABLE_OS_KEYRING".to_string(),
+            ));
+        }
         if let Err(err) = keyring::Entry::store_status() {
             return Err(KeyringError::Unavailable(err.to_string()));
         }
@@ -54,13 +138,14 @@ impl OsKeyringPort {
 impl KeyringPort for OsKeyringPort {
     fn set_secret(&self, key: &str, value: &str) -> Result<(), KeyringError> {
         let entry = Self::entry(key)?;
-        entry.set_password(value).map_err(Self::map_error)
+        let encoded = encode_keyring_secret(value);
+        entry.set_password(&encoded).map_err(Self::map_error)
     }
 
     fn get_secret(&self, key: &str) -> Result<Option<String>, KeyringError> {
         let entry = Self::entry(key)?;
         match entry.get_password() {
-            Ok(secret) => Ok(Some(secret)),
+            Ok(secret) => decode_keyring_secret(&secret).map(Some),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(err) => Err(Self::map_error(err)),
         }
