@@ -66,11 +66,7 @@ impl Default for TransferRetryPolicy {
 
 impl TransferRetryPolicy {
     pub fn backoff_for_retry(&self, retry_index: usize) -> Duration {
-        let shift = retry_index.min(10) as u32;
-        let scaled = self
-            .initial_backoff
-            .saturating_mul(1u32.checked_shl(shift).unwrap_or(u32::MAX));
-        scaled.min(self.max_backoff)
+        crate::remote::exponential_backoff(self.initial_backoff, self.max_backoff, retry_index)
     }
 }
 
