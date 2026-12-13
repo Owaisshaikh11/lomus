@@ -10,7 +10,7 @@ use crate::domain::{
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, can_rename_target, rename_path_with_retry, retry_on_sharing_violation};
 use crate::protocol::{CatalogMutationsRequest, CollisionErrorDetails, MutationItem};
-use crate::remote::{CatalogRemote, PushMutationsOutcome};
+use crate::remote::{CatalogRemote, PushMutationsOutcome, conflict_error};
 use crate::sanitize::{
     disambiguate_canonical_filename, disambiguate_playlist_name, sanitize_canonical_filename,
 };
@@ -352,7 +352,7 @@ pub(super) async fn push_outbox_batches(
                     continue;
                 }
 
-                let err = CoreError::Conflict(format!("case_collision: {message}"));
+                let err = conflict_error("case_collision", &message);
                 ctx.store
                     .record_outbox_error(&all_outbox_ids, &err.to_string())?;
                 return Err(err);

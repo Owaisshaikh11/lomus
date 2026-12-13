@@ -169,7 +169,11 @@ pub async fn sync_device_with_options_and_confirm(
     opts: SyncOptions<'_>,
     reconcile_confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
 ) -> Result<SyncSummary, CoreError> {
-    let (device_id, library_root, remote) = load_http_remote(store, credentials)?;
+    let LoadedSyncRemote {
+        device_id,
+        library_root,
+        remote,
+    } = load_sync_remote(store, credentials)?;
     let sync_mode = match opts.sync_mode {
         Some(mode) => mode,
         None => store.get_sync_mode()?,
@@ -366,19 +370,33 @@ async fn run_standard_sync_phases(
     Ok((scan, pushed_mutations, pulled_deltas))
 }
 
-pub(crate) fn load_http_remote(
+pub(crate) struct LoadedSyncRemote {
+    pub device_id: Uuid,
+    pub library_root: PathBuf,
+    pub remote: HttpCatalogRemote,
+}
+
+pub(crate) fn load_auth_remote(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
-) -> Result<(Uuid, PathBuf, HttpCatalogRemote), CoreError> {
+) -> Result<(Uuid, HttpCatalogRemote), CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
     let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
     let token = credentials
         .load_token(device_id)?
         .ok_or(CoreError::NotInitialized)?;
-    Ok((
+    Ok((device_id, HttpCatalogRemote::new(server_url, token)))
+}
+
+pub(crate) fn load_sync_remote(
+    store: &LocalStore,
+    credentials: &dyn CredentialStore,
+) -> Result<LoadedSyncRemote, CoreError> {
+    let (device_id, remote) = load_auth_remote(store, credentials)?;
+    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+    Ok(LoadedSyncRemote {
         device_id,
         library_root,
-        HttpCatalogRemote::new(server_url, token),
-    ))
+        remote,
+    })
 }

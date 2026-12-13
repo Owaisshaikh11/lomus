@@ -5,7 +5,7 @@ use crate::error::CoreError;
 use crate::protocol::UpdateDeviceEndpointRequest;
 use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
-use crate::sync::load_http_remote;
+use crate::sync::{LoadedSyncRemote, load_sync_remote};
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -394,7 +394,11 @@ pub async fn start_serve_session(
     discovery: &dyn DeviceDiscovery,
     opts: ServeOptions,
 ) -> Result<ServeSession, CoreError> {
-    let (device_id, library_root, http_remote) = load_http_remote(store, credentials)?;
+    let LoadedSyncRemote {
+        device_id,
+        library_root,
+        remote: http_remote,
+    } = load_sync_remote(store, credentials)?;
     let remote: Arc<dyn CatalogRemote> = Arc::new(http_remote);
 
     let device_label = device_id.simple().to_string();

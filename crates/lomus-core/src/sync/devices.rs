@@ -1,4 +1,4 @@
-use super::load_http_remote;
+use super::load_auth_remote;
 use crate::credentials::CredentialStore;
 use crate::error::CoreError;
 use crate::p2p::generate_tls_identity;
@@ -85,7 +85,7 @@ pub async fn mint_pairing_code(
     credentials: &dyn CredentialStore,
     ttl_secs: Option<u64>,
 ) -> Result<CreatePairingCodeResponse, CoreError> {
-    let (_device_id, _library_root, remote) = load_http_remote(store, credentials)?;
+    let (_device_id, remote) = load_auth_remote(store, credentials)?;
     remote
         .create_pairing_code(&CreatePairingCodeRequest { ttl_secs })
         .await
@@ -119,7 +119,7 @@ pub async fn list_devices(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
 ) -> Result<Vec<DeviceInfo>, CoreError> {
-    let (_device_id, _library_root, remote) = load_http_remote(store, credentials)?;
+    let (_device_id, remote) = load_auth_remote(store, credentials)?;
     let body = remote.list_devices().await?;
     Ok(body.devices)
 }
@@ -130,7 +130,7 @@ pub async fn rotate_tls_identity(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
 ) -> Result<DeviceInfo, CoreError> {
-    let (device_id, _library_root, remote) = load_http_remote(store, credentials)?;
+    let (device_id, remote) = load_auth_remote(store, credentials)?;
     let cert_name = format!("device-{device_id}");
     let new_identity = generate_tls_identity(&cert_name)?;
     let info = remote
@@ -151,7 +151,7 @@ pub async fn revoke_device(
     credentials: &dyn CredentialStore,
     target_device_id: Uuid,
 ) -> Result<RevokeDeviceResponse, CoreError> {
-    let (_device_id, _library_root, remote) = load_http_remote(store, credentials)?;
+    let (_device_id, remote) = load_auth_remote(store, credentials)?;
     remote.revoke_device(target_device_id).await
 }
 

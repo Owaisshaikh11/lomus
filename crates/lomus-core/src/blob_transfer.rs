@@ -11,9 +11,9 @@ use crate::p2p::{
     device_https_base_url, ensure_tls_identity,
 };
 use crate::protocol::{
-    BlobAckItem, BlobsAckRequest, BlobsAckResponse, DeviceInfo, PendingBlobSource,
-    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
-    StageCompleteRequest, StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
+    BlobAckItem, BlobsAckRequest, DeviceInfo, PendingBlobSource, PresignBlobRequest,
+    PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus, StageCompleteRequest,
+    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
@@ -531,7 +531,9 @@ pub(crate) async fn transfer_missing_blobs(
     }
 
     if !acks_to_send.is_empty() {
-        let resp = post_blobs_ack(remote, acks_to_send).await?;
+        let resp = remote
+            .ack_blobs(&BlobsAckRequest { acks: acks_to_send })
+            .await?;
         stats.acked_blobs += resp.updated;
     }
 
@@ -813,7 +815,7 @@ async fn flush_pending_acks(
         return;
     }
     let batch = std::mem::take(acks);
-    if let Ok(resp) = post_blobs_ack(remote, batch).await {
+    if let Ok(resp) = remote.ack_blobs(&BlobsAckRequest { acks: batch }).await {
         stats.acked_blobs += resp.updated;
     }
 }
@@ -835,13 +837,6 @@ async fn ensure_registered_tls_identity(
         })
         .await?;
     Ok(())
-}
-
-pub(crate) async fn post_blobs_ack(
-    remote: &dyn CatalogRemote,
-    acks: Vec<BlobAckItem>,
-) -> Result<BlobsAckResponse, CoreError> {
-    remote.ack_blobs(&BlobsAckRequest { acks }).await
 }
 
 fn resolve_download_sources(

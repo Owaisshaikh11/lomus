@@ -1,5 +1,5 @@
 use super::SyncDiskContext;
-use super::load_http_remote;
+use super::load_sync_remote;
 use super::pull::{materialize_pulled_deltas, pull_deltas};
 use crate::credentials::CredentialStore;
 use crate::domain::ConflictResolution;
@@ -19,22 +19,23 @@ pub async fn resolve_conflict(
     conflict_id: Uuid,
     action: ConflictResolution,
 ) -> Result<ResolveConflictResponse, CoreError> {
-    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
-    let body = remote
+    let loaded = load_sync_remote(store, credentials)?;
+    let body = loaded
+        .remote
         .resolve_conflict(conflict_id, &ResolveConflictRequest { action })
         .await?;
     store.record_sync_conflict(&body.conflict)?;
     let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let deltas = pull_deltas(store, &remote).await?;
+    let deltas = pull_deltas(store, &loaded.remote).await?;
     let mut ctx = SyncDiskContext {
         store,
-        library_root: &library_root,
+        library_root: &loaded.library_root,
         fs_ops: &RealFsOps,
         deferred_count: 0,
         warnings: Vec::new(),
     };
     materialize_pulled_deltas(&mut ctx, &deltas)?;
     let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let _ = store.gc_local_cover_art(&library_root)?;
+    let _ = store.gc_local_cover_art(&loaded.library_root)?;
     Ok(body)
 }

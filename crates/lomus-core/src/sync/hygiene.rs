@@ -1,5 +1,5 @@
 use super::SyncDiskContext;
-use super::load_http_remote;
+use super::load_sync_remote;
 use super::pull::{materialize_pulled_deltas_filtering, pending_outbox_entity_sets, pull_deltas};
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
 use crate::credentials::CredentialStore;
@@ -94,15 +94,16 @@ pub async fn ignore_duplicate_pair(
     track_b_id: Uuid,
 ) -> Result<DuplicateIgnoreResponse, CoreError> {
     let (a, b) = DuplicateIgnore::canonical_pair(track_a_id, track_b_id)?;
-    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
-    let body = remote
+    let loaded = load_sync_remote(store, credentials)?;
+    let body = loaded
+        .remote
         .ignore_duplicate_pair(&DuplicateIgnoreRequest {
             track_a_id: a,
             track_b_id: b,
         })
         .await?;
     store.record_duplicate_ignore(&body.ignore)?;
-    pull_and_materialize_with_fs(store, &library_root, &remote, &RealFsOps).await?;
+    pull_and_materialize_with_fs(store, &loaded.library_root, &loaded.remote, &RealFsOps).await?;
     Ok(body)
 }
 
@@ -115,15 +116,16 @@ pub async fn remove_duplicate_ignore(
     track_b_id: Uuid,
 ) -> Result<DeleteDuplicateIgnoreResponse, CoreError> {
     let (a, b) = DuplicateIgnore::canonical_pair(track_a_id, track_b_id)?;
-    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
-    let body = remote
+    let loaded = load_sync_remote(store, credentials)?;
+    let body = loaded
+        .remote
         .remove_duplicate_ignore(&DuplicateIgnoreRequest {
             track_a_id: a,
             track_b_id: b,
         })
         .await?;
     let _ = store.remove_duplicate_ignore(a, b)?;
-    pull_and_materialize_with_fs(store, &library_root, &remote, &RealFsOps).await?;
+    pull_and_materialize_with_fs(store, &loaded.library_root, &loaded.remote, &RealFsOps).await?;
     Ok(body)
 }
 
@@ -160,18 +162,19 @@ pub async fn consolidate_duplicates(
         ));
     }
 
-    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
-    let body = remote
+    let loaded = load_sync_remote(store, credentials)?;
+    let body = loaded
+        .remote
         .consolidate_duplicates(&ConsolidateDuplicatesRequest {
             kept_track_id,
             dropped_track_ids: dropped_track_ids.to_vec(),
         })
         .await?;
 
-    pull_and_materialize_with_fs(store, &library_root, &remote, fs_ops).await?;
+    pull_and_materialize_with_fs(store, &loaded.library_root, &loaded.remote, fs_ops).await?;
     place_track_into_playlists_if_local(
         store,
-        &library_root,
+        &loaded.library_root,
         fs_ops,
         &body.kept_track,
         &body.merged_playlist_ids,
@@ -189,13 +192,13 @@ pub async fn restore_trashed_track(
     track_id: Uuid,
     fs_ops: &dyn FsOps,
 ) -> Result<Track, CoreError> {
-    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
-    let body = remote.restore_trashed_track(track_id).await?;
+    let loaded = load_sync_remote(store, credentials)?;
+    let body = loaded.remote.restore_trashed_track(track_id).await?;
 
-    pull_and_materialize_with_fs(store, &library_root, &remote, fs_ops).await?;
+    pull_and_materialize_with_fs(store, &loaded.library_root, &loaded.remote, fs_ops).await?;
     place_track_into_playlists_if_local(
         store,
-        &library_root,
+        &loaded.library_root,
         fs_ops,
         &body.track,
         &body.restored_playlist_ids,

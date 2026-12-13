@@ -3,17 +3,17 @@ use super::fs_align::{
     align_local_playlist_dir, align_local_track_filenames, materialize_track_tags_on_disk,
     move_or_defer_file_to_trash, remove_or_defer_local_file,
 };
-use super::load_http_remote;
+use super::load_sync_remote;
 use super::pull::{confirm_snapshot_deltas, materialize_pulled_deltas};
 use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, is_supported_audio_file,
 };
-use crate::blob_transfer::{place_existing_track_into_missing_playlists, post_blobs_ack};
+use crate::blob_transfer::place_existing_track_into_missing_playlists;
 use crate::credentials::CredentialStore;
 use crate::domain::{BlobDeliveryState, BlobKind, LocalFileRecord, Playlist, Track};
 use crate::error::CoreError;
 use crate::fs_ops::FsOps;
-use crate::protocol::{BlobAckItem, CatalogSnapshotResponse};
+use crate::protocol::{BlobAckItem, BlobsAckRequest, CatalogSnapshotResponse};
 use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -152,9 +152,9 @@ pub async fn plan_seed_reconciliation(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
 ) -> Result<SeedReconcilePlan, CoreError> {
-    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
-    let snapshot = remote.fetch_catalog_snapshot().await?;
-    build_plan_from_snapshot(&library_root, snapshot)
+    let loaded = load_sync_remote(store, credentials)?;
+    let snapshot = loaded.remote.fetch_catalog_snapshot().await?;
+    build_plan_from_snapshot(&loaded.library_root, snapshot)
 }
 
 pub(super) fn build_plan_from_snapshot(
@@ -334,8 +334,9 @@ pub async fn apply_seed_reconciliation(
     fs_ops: &dyn FsOps,
     plan: SeedReconcilePlan,
 ) -> Result<SeedReconcileOutcome, CoreError> {
-    let (_device_id, library_root, remote) = load_http_remote(store, credentials)?;
-    apply_seed_reconciliation_with_remote(store, &library_root, fs_ops, &remote, plan).await
+    let loaded = load_sync_remote(store, credentials)?;
+    apply_seed_reconciliation_with_remote(store, &loaded.library_root, fs_ops, &loaded.remote, plan)
+        .await
 }
 
 pub(super) async fn apply_seed_reconciliation_with_remote(
@@ -520,7 +521,7 @@ pub(super) async fn apply_seed_reconciliation_with_remote(
 
     // 4. Mark matched live Tracks as `delivered` in server `blob_deliveries`.
     if !acks.is_empty() {
-        let resp = post_blobs_ack(remote, acks).await?;
+        let resp = remote.ack_blobs(&BlobsAckRequest { acks }).await?;
         outcome.acked_blobs = resp.updated;
     }
 

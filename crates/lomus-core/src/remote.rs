@@ -401,11 +401,16 @@ pub(crate) async fn decode_json_response<T: DeserializeOwned>(
     resp.json().await.map_err(CoreError::from)
 }
 
+/// Formats a structured server `409 Conflict` (`code`, `message`) into [`CoreError::Conflict`].
+pub(crate) fn conflict_error(code: &str, message: &str) -> CoreError {
+    CoreError::Conflict(format!("{code}: {message}"))
+}
+
 /// Maps a non-2xx HTTP status + body from `lomus-server` to a typed [`CoreError`].
 pub(crate) fn parse_http_error(status: StatusCode, body: String) -> CoreError {
     if status == StatusCode::CONFLICT {
         if let Ok(parsed) = serde_json::from_str::<ApiErrorBody>(&body) {
-            return CoreError::Conflict(format!("{}: {}", parsed.code, parsed.message));
+            return conflict_error(&parsed.code, &parsed.message);
         }
         return CoreError::Conflict(body);
     }
