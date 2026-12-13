@@ -1,5 +1,5 @@
 use super::pull::{materialize_pulled_deltas_filtering, pending_outbox_entity_sets, pull_deltas};
-use super::{SyncContext, SyncDiskContext, load_sync_remote};
+use super::{SyncContext, load_sync_remote};
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
 use crate::credentials::CredentialStore;
 use crate::domain::{DuplicateIgnore, Track};
@@ -16,13 +16,7 @@ use uuid::Uuid;
 async fn pull_and_materialize_with_ctx(ctx: &SyncContext<'_>) -> Result<(), CoreError> {
     let deltas = pull_deltas(ctx.store, ctx.remote).await?;
     let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(ctx.store)?;
-    let mut disk_ctx = SyncDiskContext {
-        store: ctx.store,
-        library_root: ctx.library_root,
-        fs_ops: ctx.fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
+    let mut disk_ctx = ctx.disk_context();
     let _ = materialize_pulled_deltas_filtering(
         &mut disk_ctx,
         &deltas,
@@ -58,13 +52,7 @@ fn place_track_into_playlists_if_local(
     if let Some(lf) = existing_local {
         let existing_abs = ctx.library_root.join(&lf.relative_path);
         if existing_abs.exists() {
-            let mut disk_ctx = SyncDiskContext {
-                store: ctx.store,
-                library_root: ctx.library_root,
-                fs_ops: ctx.fs_ops,
-                deferred_count: 0,
-                warnings: Vec::new(),
-            };
+            let mut disk_ctx = ctx.disk_context();
             place_existing_track_into_missing_playlists(
                 &mut disk_ctx,
                 track,

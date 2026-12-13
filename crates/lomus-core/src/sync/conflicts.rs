@@ -1,5 +1,5 @@
 use super::pull::{materialize_pulled_deltas, pull_deltas};
-use super::{SyncContext, SyncDiskContext, load_sync_remote};
+use super::{SyncContext, load_sync_remote};
 use crate::credentials::CredentialStore;
 use crate::domain::ConflictResolution;
 use crate::error::CoreError;
@@ -34,13 +34,7 @@ pub(super) async fn resolve_conflict_with_ctx(
     ctx.store.record_sync_conflict(&body.conflict)?;
     let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
     let deltas = pull_deltas(ctx.store, ctx.remote).await?;
-    let mut disk_ctx = SyncDiskContext {
-        store: ctx.store,
-        library_root: ctx.library_root,
-        fs_ops: ctx.fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
+    let mut disk_ctx = ctx.disk_context();
     materialize_pulled_deltas(&mut disk_ctx, &deltas)?;
     let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
     let _ = ctx.store.gc_local_cover_art(ctx.library_root)?;

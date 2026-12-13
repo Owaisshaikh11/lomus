@@ -1,7 +1,6 @@
 use super::conflicts::resolve_conflict_with_ctx;
 use super::devices::{
-    InitOptions, PairOptions, init_device, list_devices_with, mint_pairing_code_with, pair_device,
-    revoke_device_with, rotate_tls_identity_with,
+    InitOptions, PairOptions, init_device, pair_device, rotate_tls_identity_with,
 };
 use super::hygiene::{
     consolidate_duplicates_with_ctx, ignore_duplicate_pair_with_ctx,
@@ -14,7 +13,8 @@ use super::seed_reconcile::{
     reconcile_seed_library_with,
 };
 use super::{
-    SyncContext, SyncDiskContext, SyncSummary, TransferRetryPolicy, run_sync_with_context,
+    SyncContext, SyncDiskContext, SyncSummary, TransferRetryPolicy, load_sync_identity,
+    run_sync_with_context,
 };
 use crate::audio::CoverArtData;
 use crate::credentials::CredentialStore;
@@ -22,12 +22,13 @@ use crate::domain::{ConflictResolution, ScanSummary, SyncMode, Track};
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
 use crate::p2p::{
-    DeviceDiscovery, MdnsDeviceDiscovery, ServeOptions, ServeSession, start_serve_session_with,
+    DeviceDiscovery, MdnsDeviceDiscovery, ServeOptions, ServeSession, ServeSessionTarget,
+    start_serve_session_with,
 };
 use crate::protocol::{
-    ConsolidateDuplicatesResponse, CreatePairingCodeResponse, DeleteDuplicateIgnoreResponse,
-    DeviceInfo, DuplicateIgnoreResponse, InitDeviceResponse, ResolveConflictResponse,
-    RevokeDeviceResponse,
+    ConsolidateDuplicatesResponse, CreatePairingCodeRequest, CreatePairingCodeResponse,
+    DeleteDuplicateIgnoreResponse, DeviceInfo, DuplicateIgnoreResponse, InitDeviceResponse,
+    ResolveConflictResponse, RevokeDeviceResponse,
 };
 use crate::remote::{CatalogRemote, HttpCatalogRemote};
 use crate::scanner::scan_library_with_fs;
@@ -136,24 +137,13 @@ impl SyncSession {
         credentials: Arc<dyn CredentialStore>,
         adapters: SessionAdapters,
     ) -> Result<Self, CoreError> {
-        let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-        let raw_server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-        let server_url = raw_server_url.trim_end_matches('/').to_string();
-        if server_url.is_empty() {
-            return Err(CoreError::NotInitialized);
-        }
-        let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-        if library_root.as_os_str().is_empty() {
-            return Err(CoreError::NotInitialized);
-        }
-        let token = credentials
-            .load_token(device_id)?
-            .ok_or(CoreError::NotInitialized)?;
+        let identity = load_sync_identity(&store, credentials.as_ref())?;
 
         let (remote, r2_http): (Arc<dyn CatalogRemote>, reqwest::Client) = match adapters.remote {
             Some(custom_remote) => (custom_remote, reqwest::Client::new()),
             None => {
-                let http_remote = HttpCatalogRemote::new(server_url.clone(), token);
+                let http_remote =
+                    HttpCatalogRemote::new(identity.server_url.clone(), identity.token);
                 let r2_http = http_remote.http_client().clone();
                 (Arc::new(http_remote), r2_http)
             }
@@ -163,9 +153,9 @@ impl SyncSession {
             inner: Arc::new(SyncSessionInner {
                 store,
                 credentials,
-                device_id,
-                server_url,
-                library_root,
+                device_id: identity.device_id,
+                server_url: identity.server_url,
+                library_root: identity.library_root,
                 remote,
                 r2_http,
                 fs_ops: adapters.fs_ops,
@@ -367,12 +357,16 @@ impl SyncSession {
         &self,
         ttl_secs: Option<u64>,
     ) -> Result<CreatePairingCodeResponse, CoreError> {
-        mint_pairing_code_with(self.inner.remote.as_ref(), ttl_secs).await
+        self.inner
+            .remote
+            .create_pairing_code(&CreatePairingCodeRequest { ttl_secs })
+            .await
     }
 
     /// Lists active **Devices** and fleet health via the session's [`CatalogRemote`].
     pub async fn list_devices(&self) -> Result<Vec<DeviceInfo>, CoreError> {
-        list_devices_with(self.inner.remote.as_ref()).await
+        let body = self.inner.remote.list_devices().await?;
+        Ok(body.devices)
     }
 
     /// Rotates this **Device**'s LAN TLS identity and publishes the fingerprint via [`CatalogRemote`].
@@ -390,12 +384,22 @@ impl SyncSession {
         &self,
         target_device_id: Uuid,
     ) -> Result<RevokeDeviceResponse, CoreError> {
-        revoke_device_with(self.inner.remote.as_ref(), target_device_id).await
+        self.inner.remote.revoke_device(target_device_id).await
     }
 
     /// Starts a LAN P2P serve session using the session's `DeviceDiscovery` and `CatalogRemote`.
     pub async fn start_serve_session(&self, opts: ServeOptions) -> Result<ServeSession, CoreError> {
-        let ctx = self.sync_context();
-        start_serve_session_with(&ctx, self.inner.remote.clone(), opts).await
+        start_serve_session_with(
+            ServeSessionTarget {
+                store: &self.inner.store,
+                credentials: self.inner.credentials.as_ref(),
+                device_id: self.inner.device_id,
+                library_root: self.inner.library_root.clone(),
+                remote: self.inner.remote.clone(),
+                discovery: self.inner.discovery.as_ref(),
+            },
+            opts,
+        )
+        .await
     }
 }

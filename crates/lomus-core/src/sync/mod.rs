@@ -163,6 +163,16 @@ impl<'a> SyncContext<'a> {
             retry_policy: TransferRetryPolicy::default(),
         }
     }
+
+    pub(crate) fn disk_context(&self) -> SyncDiskContext<'a> {
+        SyncDiskContext {
+            store: self.store,
+            library_root: self.library_root,
+            fs_ops: self.fs_ops,
+            deferred_count: 0,
+            warnings: Vec::new(),
+        }
+    }
 }
 
 /// Pulls monotonic `catalog_seq` deltas, scans local audio files, pushes `sync_outbox`,
@@ -186,14 +196,13 @@ pub async fn sync_device_with_options(
     };
 
     if let Some(custom_remote) = opts.remote {
-        let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-        let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+        let identity = load_sync_identity(store, credentials)?;
         let fallback_http = reqwest::Client::new();
         let ctx = SyncContext {
             store,
             credentials,
-            device_id,
-            library_root: &library_root,
+            device_id: identity.device_id,
+            library_root: &identity.library_root,
             remote: custom_remote,
             r2_http: &fallback_http,
             fs_ops: opts.fs_ops,
@@ -229,13 +238,7 @@ pub(super) async fn run_sync_with_context(
         None => ctx.store.get_sync_mode()?,
     };
 
-    let mut disk_ctx = SyncDiskContext {
-        store: ctx.store,
-        library_root: ctx.library_root,
-        fs_ops: ctx.fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
+    let mut disk_ctx = ctx.disk_context();
 
     // 0. Drain deferred sharing-violation operations before scanning new diffs.
     let drained_fs_ops = drain_pending_fs_ops(&mut disk_ctx)?;
@@ -423,6 +426,13 @@ async fn run_standard_sync_phases(
     Ok((scan, pushed_mutations, pulled_deltas))
 }
 
+pub(crate) struct LoadedSyncIdentity {
+    pub device_id: Uuid,
+    pub server_url: String,
+    pub library_root: PathBuf,
+    pub token: String,
+}
+
 pub(crate) struct LoadedSyncRemote {
     pub device_id: Uuid,
     pub library_root: PathBuf,
@@ -441,15 +451,39 @@ pub(crate) fn load_auth_remote(
     Ok((device_id, HttpCatalogRemote::new(server_url, token)))
 }
 
+pub(crate) fn load_sync_identity(
+    store: &LocalStore,
+    credentials: &dyn CredentialStore,
+) -> Result<LoadedSyncIdentity, CoreError> {
+    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
+    let raw_server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
+    let server_url = raw_server_url.trim_end_matches('/').to_string();
+    if server_url.is_empty() {
+        return Err(CoreError::NotInitialized);
+    }
+    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+    if library_root.as_os_str().is_empty() {
+        return Err(CoreError::NotInitialized);
+    }
+    let token = credentials
+        .load_token(device_id)?
+        .ok_or(CoreError::NotInitialized)?;
+    Ok(LoadedSyncIdentity {
+        device_id,
+        server_url,
+        library_root,
+        token,
+    })
+}
+
 pub(crate) fn load_sync_remote(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
 ) -> Result<LoadedSyncRemote, CoreError> {
-    let (device_id, remote) = load_auth_remote(store, credentials)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+    let identity = load_sync_identity(store, credentials)?;
     Ok(LoadedSyncRemote {
-        device_id,
-        library_root,
-        remote,
+        device_id: identity.device_id,
+        library_root: identity.library_root,
+        remote: HttpCatalogRemote::new(identity.server_url, identity.token),
     })
 }

@@ -322,10 +322,12 @@ async fn run_with_confirm_opt(
                     resp.catalog_seq
                 ))
             } else {
-                let _ = store.get_server_url()?.context(
-                    "device is not initialized; run `lomus init` or `lomus pair --code` first",
-                )?;
-                let session = SyncSession::open(store, credentials)?;
+                let session = SyncSession::open(store, credentials).map_err(|err| match err {
+                    CoreError::NotInitialized => anyhow::anyhow!(
+                        "device is not initialized; run `lomus init` or `lomus pair --code` first"
+                    ),
+                    other => other.into(),
+                })?;
                 let minted = session.mint_pairing_code(ttl_secs).await?;
                 let server_url = session.server_url();
                 let uri = build_pairing_uri(server_url, &minted.code);

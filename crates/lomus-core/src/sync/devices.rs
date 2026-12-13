@@ -86,13 +86,6 @@ pub async fn mint_pairing_code(
     ttl_secs: Option<u64>,
 ) -> Result<CreatePairingCodeResponse, CoreError> {
     let (_device_id, remote) = load_auth_remote(store, credentials)?;
-    mint_pairing_code_with(&remote, ttl_secs).await
-}
-
-pub(super) async fn mint_pairing_code_with(
-    remote: &dyn CatalogRemote,
-    ttl_secs: Option<u64>,
-) -> Result<CreatePairingCodeResponse, CoreError> {
     remote
         .create_pairing_code(&CreatePairingCodeRequest { ttl_secs })
         .await
@@ -127,12 +120,6 @@ pub async fn list_devices(
     credentials: &dyn CredentialStore,
 ) -> Result<Vec<DeviceInfo>, CoreError> {
     let (_device_id, remote) = load_auth_remote(store, credentials)?;
-    list_devices_with(&remote).await
-}
-
-pub(super) async fn list_devices_with(
-    remote: &dyn CatalogRemote,
-) -> Result<Vec<DeviceInfo>, CoreError> {
     let body = remote.list_devices().await?;
     Ok(body.devices)
 }
@@ -173,13 +160,6 @@ pub async fn revoke_device(
     target_device_id: Uuid,
 ) -> Result<RevokeDeviceResponse, CoreError> {
     let (_device_id, remote) = load_auth_remote(store, credentials)?;
-    revoke_device_with(&remote, target_device_id).await
-}
-
-pub(super) async fn revoke_device_with(
-    remote: &dyn CatalogRemote,
-    target_device_id: Uuid,
-) -> Result<RevokeDeviceResponse, CoreError> {
     remote.revoke_device(target_device_id).await
 }
 
