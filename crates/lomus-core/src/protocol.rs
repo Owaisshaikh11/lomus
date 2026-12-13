@@ -322,6 +322,23 @@ pub struct DeleteDuplicateIgnoreResponse {
     pub seq: Option<i64>,
 }
 
+/// Request payload for `POST /hygiene/consolidate`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsolidateDuplicatesRequest {
+    pub kept_track_id: Uuid,
+    pub dropped_track_ids: Vec<Uuid>,
+}
+
+/// Response body for `POST /hygiene/consolidate`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsolidateDuplicatesResponse {
+    pub kept_track: Track,
+    pub merged_playlist_ids: Vec<Uuid>,
+    pub backfilled_fields: Vec<String>,
+    pub tombstoned_track_ids: Vec<Uuid>,
+    pub seq: i64,
+}
+
 /// Response body for `POST /blobs/gc-cover-art` (and local/server Cover Art GC reports).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverArtGcResponse {

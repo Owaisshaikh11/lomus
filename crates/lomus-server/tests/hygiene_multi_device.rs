@@ -1,10 +1,13 @@
 use lomus_core::{
-    DuplicateMatchReason, EmbeddedTags, InitOptions, LocalStore, MemoryCredentialStore,
-    MemoryDeviceDiscovery, RealFsOps, SyncMode, SyncOptions, ignore_duplicate_pair, init_device,
-    inspect_audio_file, remove_duplicate_ignore, sync_device_with_options, update_track_tags,
+    CoverArtData, DuplicateMatchReason, EmbeddedTags, InitOptions, LocalStore,
+    MemoryCredentialStore, MemoryDeviceDiscovery, MissingTagField, MissingTagTier, RealFsOps,
+    ServeOptions, SyncMode, SyncOptions, consolidate_duplicates, ignore_duplicate_pair,
+    init_device, inspect_audio_file, remove_duplicate_ignore, restore_trashed_track,
+    start_serve_session, sync_device_with_options, update_track_tags,
     write_tags_to_temp_and_verify,
 };
 use lomus_server::{ServerConfig, router};
+use sha2::Digest;
 use sqlx::PgPool;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -357,4 +360,483 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
         .await
         .unwrap();
     assert_eq!(store_a.detect_near_duplicates().unwrap().len(), 3);
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_and_trashes_reversibly(
+    pool: PgPool,
+) {
+    let base_url = spawn_test_server(pool.clone(), "consolidate-secret").await;
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+
+    let tmp_a = TempDir::new().unwrap();
+    let lib_a = tmp_a.path().join("lib-a");
+    let store_a = LocalStore::open(tmp_a.path().join("a.db")).unwrap();
+
+    let tmp_b = TempDir::new().unwrap();
+    let lib_b = tmp_b.path().join("lib-b");
+    let store_b = LocalStore::open(tmp_b.path().join("b.db")).unwrap();
+
+    let dev_a = init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "desktop-a",
+            platform: "linux",
+            bootstrap_secret: "consolidate-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    let dev_b = init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "laptop-b",
+            platform: "linux",
+            bootstrap_secret: "consolidate-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    let p2p_opts = ServeOptions {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        advertise_addr: None,
+        enable_mdns: true,
+        register_tailscale_fallback: false,
+    };
+    let _serve_a = start_serve_session(&store_a, &creds, &discovery, p2p_opts.clone())
+        .await
+        .unwrap();
+    let _serve_b = start_serve_session(&store_b, &creds, &discovery, p2p_opts)
+        .await
+        .unwrap();
+
+    // Device B creates the MP3 copy first so it has an earlier date_added, with richer tags + cover art.
+    let drop_path_b_roadtrip = lib_b.join("Roadtrip").join("Horizon.mp3");
+    let drop_path_b_shared = lib_b.join("Shared").join("Horizon.mp3");
+    copy_fixture_with_tags(
+        &lib_b,
+        "sample.mp3",
+        &drop_path_b_roadtrip,
+        Some("Horizon"),
+        Some("Star Band"),
+    );
+    fs::create_dir_all(lib_b.join("Shared")).unwrap();
+    fs::copy(&drop_path_b_roadtrip, &drop_path_b_shared).unwrap();
+
+    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+
+    let drop_track = store_b
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "Horizon.mp3")
+        .unwrap();
+    let drop_id = drop_track.track_id;
+
+    let art_bytes = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    let art_hash = format!("{:x}", sha2::Sha256::digest(&art_bytes));
+    let cover_art = CoverArtData {
+        art_hash,
+        mime_type: "image/png".to_string(),
+        bytes: art_bytes,
+    };
+    update_track_tags(
+        &store_b,
+        drop_id,
+        &[
+            ("album", Some("Sky LP")),
+            ("genre", Some("Ambient")),
+            ("year", Some("2023")),
+            ("cover_art_hash", Some(&cover_art.art_hash)),
+            ("rating", Some("5")),
+            ("notes", Some("MP3 portable copy")),
+        ],
+        Some(&cover_art),
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+
+    // Device A adds the FLAC copy later (later date_added), missing album/genre/year/cover_art.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let kept_path_a_fav = lib_a.join("Favorites").join("Horizon.flac");
+    let kept_path_a_shared = lib_a.join("Shared").join("Horizon.flac");
+    copy_fixture_with_tags(
+        &lib_a,
+        "sample.flac",
+        &kept_path_a_fav,
+        Some("Horizon"),
+        Some("Star Band"),
+    );
+    fs::create_dir_all(lib_a.join("Shared")).unwrap();
+    fs::copy(&kept_path_a_fav, &kept_path_a_shared).unwrap();
+
+    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+    let kept_track = store_a
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "Horizon.flac")
+        .unwrap();
+    let kept_id = kept_track.track_id;
+    assert!(drop_track.date_added < kept_track.date_added);
+
+    update_track_tags(
+        &store_a,
+        kept_id,
+        &[("rating", Some("3")), ("notes", Some("Lossless master"))],
+        None,
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+
+    // Register P2P endpoints for Phase 5 blob transfer if needed, then verify duplicate group on A.
+    let _ = (dev_a.device_id, dev_b.device_id);
+    let summary_a_before = store_a.query_hygiene_summary().unwrap();
+    assert_eq!(summary_a_before.duplicate_groups.len(), 1);
+    assert_eq!(summary_a_before.duplicate_groups[0].tracks.len(), 2);
+
+    // Consolidate & Keep Selected (keep FLAC, drop MP3) on Device A.
+    let resp = consolidate_duplicates(&store_a, &creds, kept_id, &[drop_id], &RealFsOps)
+        .await
+        .unwrap();
+    assert_eq!(resp.kept_track.track_id, kept_id);
+    assert_eq!(resp.tombstoned_track_ids, vec![drop_id]);
+
+    // Verify kept track on Device A disk: placed into Roadtrip, backfilled embedded tags written!
+    let kept_a_roadtrip = lib_a.join("Roadtrip").join("Horizon.flac");
+    assert!(kept_a_roadtrip.exists());
+    assert!(kept_path_a_fav.exists());
+    assert!(kept_path_a_shared.exists());
+    let inspected_a = inspect_audio_file(&kept_a_roadtrip).unwrap();
+    assert_eq!(inspected_a.tags.album.as_deref(), Some("Sky LP"));
+    assert_eq!(inspected_a.tags.genre.as_deref(), Some("Ambient"));
+    assert_eq!(inspected_a.tags.year.as_deref(), Some("2023"));
+    assert_eq!(
+        inspected_a
+            .tags
+            .cover_art
+            .as_ref()
+            .map(|c| c.art_hash.as_str()),
+        Some(cover_art.art_hash.as_str())
+    );
+
+    // Verify personal fields & earliest date_added on Device A.
+    let kept_a_after = store_a
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.track_id == kept_id)
+        .unwrap();
+    assert_eq!(kept_a_after.date_added, drop_track.date_added);
+    let tags_a = store_a.list_track_tags(kept_id).unwrap();
+    let tag_val = |name: &str| {
+        tags_a
+            .iter()
+            .find(|t| t.field_name == name)
+            .and_then(|t| t.field_value.clone())
+    };
+    assert_eq!(tag_val("rating").as_deref(), Some("5"));
+    assert_eq!(
+        tag_val("notes").as_deref(),
+        Some("Lossless master\nMP3 portable copy")
+    );
+
+    // Dropped MP3 is quarantined into Device A's .lomus/trash/ and removed from Playlists.
+    assert!(!lib_a.join("Roadtrip").join("Horizon.mp3").exists());
+    assert!(!lib_a.join("Shared").join("Horizon.mp3").exists());
+    let summary_a_after = store_a.query_hygiene_summary().unwrap();
+    assert!(summary_a_after.duplicate_groups.is_empty());
+    assert_eq!(summary_a_after.trash_entries.len(), 1);
+    assert_eq!(summary_a_after.trash_entries[0].track_id, drop_id);
+    assert!(
+        lib_a
+            .join(&summary_a_after.trash_entries[0].trash_relative_path)
+            .exists()
+    );
+
+    // Device B syncs and converges: dropped MP3 trashed, kept FLAC placed into Roadtrip with backfilled tags.
+    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+    assert!(!drop_path_b_roadtrip.exists());
+    assert!(!drop_path_b_shared.exists());
+    let kept_b_roadtrip = lib_b.join("Roadtrip").join("Horizon.flac");
+    assert!(kept_b_roadtrip.exists());
+    let inspected_b = inspect_audio_file(&kept_b_roadtrip).unwrap();
+    assert_eq!(inspected_b.tags.album.as_deref(), Some("Sky LP"));
+    assert_eq!(inspected_b.tags.genre.as_deref(), Some("Ambient"));
+    assert_eq!(inspected_b.tags.year.as_deref(), Some("2023"));
+
+    let summary_b_after = store_b.query_hygiene_summary().unwrap();
+    assert!(summary_b_after.duplicate_groups.is_empty());
+    assert_eq!(summary_b_after.trash_entries.len(), 1);
+    assert_eq!(summary_b_after.trash_entries[0].track_id, drop_id);
+
+    // Reversibility: Device A restores the dropped track from .lomus/trash/.
+    let restored = restore_trashed_track(&store_a, &creds, drop_id, &RealFsOps)
+        .await
+        .unwrap();
+    assert!(restored.deleted_at.is_none());
+    assert!(store_a.list_local_trash().unwrap().is_empty());
+    assert!(
+        lib_a.join("Roadtrip").join("Horizon.mp3").exists()
+            || lib_a.join("Shared").join("Horizon.mp3").exists()
+    );
+    assert_eq!(store_a.detect_duplicate_groups().unwrap().len(), 1);
+
+    // Device B syncs and also restores Horizon.mp3 from its .lomus/trash/.
+    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+    assert!(store_b.list_local_trash().unwrap().is_empty());
+    assert!(drop_path_b_roadtrip.exists() || drop_path_b_shared.exists());
+    assert_eq!(store_b.detect_duplicate_groups().unwrap().len(), 1);
+
+    // Re-consolidate and verify 30-day trash expiry purges the quarantined file cleanly.
+    consolidate_duplicates(&store_a, &creds, kept_id, &[drop_id], &RealFsOps)
+        .await
+        .unwrap();
+    let trash_entry = store_a.get_local_trash_for_track(drop_id).unwrap().unwrap();
+    let trash_file_a = lib_a.join(&trash_entry.trash_relative_path);
+    assert!(trash_file_a.exists());
+    let purged = store_a
+        .purge_local_trash(
+            &lib_a,
+            &RealFsOps,
+            trash_entry.trashed_at + chrono::Duration::days(31),
+        )
+        .unwrap();
+    assert_eq!(purged, 1);
+    assert!(!trash_file_a.exists());
+    assert!(store_a.list_local_trash().unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_sync(pool: PgPool) {
+    let base_url = spawn_test_server(pool.clone(), "audit-secret").await;
+    let creds = MemoryCredentialStore::new();
+    let discovery = MemoryDeviceDiscovery::new();
+
+    let tmp_a = TempDir::new().unwrap();
+    let lib_a = tmp_a.path().join("lib-a");
+    let store_a = LocalStore::open(tmp_a.path().join("a.db")).unwrap();
+
+    let tmp_b = TempDir::new().unwrap();
+    let lib_b = tmp_b.path().join("lib-b");
+    let store_b = LocalStore::open(tmp_b.path().join("b.db")).unwrap();
+
+    init_device(
+        &store_a,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "desktop-a",
+            platform: "linux",
+            bootstrap_secret: "audit-secret",
+            library_root: &lib_a,
+        },
+    )
+    .await
+    .unwrap();
+    init_device(
+        &store_b,
+        &creds,
+        InitOptions {
+            server_url: &base_url,
+            name: "laptop-b",
+            platform: "linux",
+            bootstrap_secret: "audit-secret",
+            library_root: &lib_b,
+        },
+    )
+    .await
+    .unwrap();
+
+    let p2p_opts = ServeOptions {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        advertise_addr: None,
+        enable_mdns: true,
+        register_tailscale_fallback: false,
+    };
+    let _serve_a = start_serve_session(&store_a, &creds, &discovery, p2p_opts)
+        .await
+        .unwrap();
+
+    // 1) Missing Core Tags (no title/artist)
+    copy_fixture_with_tags(
+        &lib_a,
+        "sample.flac",
+        &lib_a.join("Inbox").join("untagged.flac"),
+        None,
+        None,
+    );
+    // 2) Incomplete Metadata (title & artist present, album/genre/year/cover_art missing)
+    copy_fixture_with_tags(
+        &lib_a,
+        "sample.mp3",
+        &lib_a.join("Inbox").join("partial.mp3"),
+        Some("Partial Tune"),
+        Some("Some Artist"),
+    );
+    // 3) Complete track (needs extra metadata + cover art)
+    copy_fixture_with_tags(
+        &lib_a,
+        "sample.m4a",
+        &lib_a.join("Inbox").join("complete.m4a"),
+        Some("Full Tune"),
+        Some("Full Artist"),
+    );
+
+    let sync_a = sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+    assert!(sync_a.pushed_mutations > 0);
+
+    let complete_id = store_a
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "complete.m4a")
+        .unwrap()
+        .track_id;
+    let partial_id = store_a
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "partial.mp3")
+        .unwrap()
+        .track_id;
+    let untagged_id = store_a
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.canonical_filename == "untagged.flac")
+        .unwrap()
+        .track_id;
+
+    let art_bytes = vec![0x89, 0x50, 0x4E, 0x47, 7, 8, 9];
+    let art = CoverArtData {
+        art_hash: format!("{:x}", sha2::Sha256::digest(&art_bytes)),
+        mime_type: "image/png".to_string(),
+        bytes: art_bytes,
+    };
+    update_track_tags(
+        &store_a,
+        complete_id,
+        &[
+            ("album", Some("Complete Album")),
+            ("genre", Some("Indie")),
+            ("year", Some("2025")),
+            ("cover_art_hash", Some(&art.art_hash)),
+        ],
+        Some(&art),
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+
+    // Device B syncs without ever blocking on missing core tags or incomplete metadata.
+    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+    assert!(lib_b.join("Inbox").join("untagged.flac").exists());
+    assert!(lib_b.join("Inbox").join("partial.mp3").exists());
+    assert!(lib_b.join("Inbox").join("complete.m4a").exists());
+
+    for summary in [
+        store_a.query_hygiene_summary().unwrap(),
+        store_b.query_hygiene_summary().unwrap(),
+    ] {
+        assert_eq!(summary.missing_tags.missing_core_tags.len(), 1);
+        assert_eq!(
+            summary.missing_tags.missing_core_tags[0].track_id,
+            untagged_id
+        );
+        assert_eq!(
+            summary.missing_tags.missing_core_tags[0].tier,
+            MissingTagTier::MissingCoreTags
+        );
+        assert_eq!(
+            summary.missing_tags.missing_core_tags[0].missing_core_fields,
+            vec![MissingTagField::Title, MissingTagField::Artist]
+        );
+
+        assert_eq!(summary.missing_tags.incomplete_metadata.len(), 1);
+        assert_eq!(
+            summary.missing_tags.incomplete_metadata[0].track_id,
+            partial_id
+        );
+        assert_eq!(
+            summary.missing_tags.incomplete_metadata[0].tier,
+            MissingTagTier::IncompleteMetadata
+        );
+        assert_eq!(
+            summary.missing_tags.incomplete_metadata[0].missing_metadata_fields,
+            vec![
+                MissingTagField::Album,
+                MissingTagField::Genre,
+                MissingTagField::Year,
+                MissingTagField::CoverArt,
+            ]
+        );
+    }
+
+    // Device B completes metadata on partial.mp3 and syncs -> incomplete_metadata clears on both.
+    update_track_tags(
+        &store_b,
+        partial_id,
+        &[
+            ("album", Some("Filled LP")),
+            ("genre", Some("Pop")),
+            ("year", Some("2024")),
+            ("cover_art_hash", Some(&art.art_hash)),
+        ],
+        Some(&art),
+        &RealFsOps,
+    )
+    .unwrap();
+    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
+        .await
+        .unwrap();
+
+    assert!(
+        store_a
+            .audit_missing_tags()
+            .unwrap()
+            .incomplete_metadata
+            .is_empty()
+    );
+    assert!(
+        store_b
+            .audit_missing_tags()
+            .unwrap()
+            .incomplete_metadata
+            .is_empty()
+    );
 }

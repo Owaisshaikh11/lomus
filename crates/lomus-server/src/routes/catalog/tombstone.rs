@@ -237,16 +237,43 @@ pub(super) async fn apply_track_tombstone(
     }
 
     let deleted_at = truncate_utc_micros(server_now);
-    let follow_up =
-        tombstone_track_if_live(tx, track.track_id, device_id, deleted_at, r2_keys_to_delete)
-            .await?
-            .ok_or_else(|| ServerError::not_found("track_not_found", "track does not exist"))?;
+    let (track_follow_up, follow_ups) = tombstone_live_track_and_memberships(
+        tx,
+        track.track_id,
+        device_id,
+        deleted_at,
+        r2_keys_to_delete,
+    )
+    .await?
+    .ok_or_else(|| ServerError::not_found("track_not_found", "track does not exist"))?;
 
-    let new_version = follow_up
+    let new_version = track_follow_up
         .payload
         .get("version")
         .and_then(|v| v.as_i64())
         .unwrap_or(existing.version + 1);
+
+    Ok(LwwOutcome::Applied {
+        payload: track_follow_up.payload,
+        new_version,
+        op: MutationOp::Tombstone,
+        conflicts: Vec::new(),
+        follow_ups,
+    })
+}
+
+pub(crate) async fn tombstone_live_track_and_memberships(
+    tx: &mut Transaction<'_, Postgres>,
+    track_id: Uuid,
+    device_id: Uuid,
+    deleted_at: DateTime<Utc>,
+    r2_keys_to_delete: &mut Vec<String>,
+) -> Result<Option<(CatalogFollowUp, Vec<CatalogFollowUp>)>, ServerError> {
+    let Some(track_follow_up) =
+        tombstone_track_if_live(tx, track_id, device_id, deleted_at, r2_keys_to_delete).await?
+    else {
+        return Ok(None);
+    };
 
     let tombstoned_memberships = sqlx::query!(
         "UPDATE playlist_memberships
@@ -255,7 +282,7 @@ pub(super) async fn apply_track_tombstone(
              version = version + 1
          WHERE track_id = $1 AND deleted_at IS NULL
          RETURNING playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by",
-        track.track_id,
+        track_id,
         deleted_at,
         device_id,
     )
@@ -275,13 +302,7 @@ pub(super) async fn apply_track_tombstone(
         })?);
     }
 
-    Ok(LwwOutcome::Applied {
-        payload: follow_up.payload,
-        new_version,
-        op: MutationOp::Tombstone,
-        conflicts: Vec::new(),
-        follow_ups,
-    })
+    Ok(Some((track_follow_up, follow_ups)))
 }
 
 fn membership_follow_up(membership: PlaylistMembership) -> Result<CatalogFollowUp, ServerError> {

@@ -30,8 +30,10 @@ pub use domain::{
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};
 pub use hygiene::{
-    DuplicateMatchReason, DuplicatePlaylistRef, DuplicateTrackSummary,
-    NEAR_DUPLICATE_DURATION_TOLERANCE_MS, NearDuplicatePair, detect_near_duplicates_in_catalog,
+    DuplicateGroup, DuplicateMatchReason, DuplicatePlaylistRef, DuplicateTrackSummary,
+    HygieneSummary, MissingTagAudit, MissingTagField, MissingTagTier, MissingTagTrackSummary,
+    NEAR_DUPLICATE_DURATION_TOLERANCE_MS, NearDuplicatePair, audit_missing_tags_in_catalog,
+    detect_near_duplicates_in_catalog, group_near_duplicates,
 };
 pub use p2p::{
     DeviceAnnouncement, DeviceDiscovery, DiscoveredDevice, DiscoveryRegistration, DiscoverySource,
@@ -44,7 +46,8 @@ pub use p2p::{
 pub use protocol::{
     ApiErrorBody, AppliedMutation, BlobAckItem, BlobsAckRequest, BlobsAckResponse,
     CatalogDeltaEntry, CatalogDeltasResponse, CatalogMutationsRequest, CatalogMutationsResponse,
-    CatalogSnapshotResponse, CollisionErrorDetails, CoverArtGcResponse, CreatePairingCodeRequest,
+    CatalogSnapshotResponse, CollisionErrorDetails, ConsolidateDuplicatesRequest,
+    ConsolidateDuplicatesResponse, CoverArtGcResponse, CreatePairingCodeRequest,
     CreatePairingCodeResponse, DeleteDuplicateIgnoreResponse, DeviceInfo, DevicesListResponse,
     DuplicateIgnoreRequest, DuplicateIgnoreResponse, InitDeviceRequest, InitDeviceResponse,
     MutationItem, P2pHealthResponse, PairDeviceRequest, PendingBlobSource, PendingBlobsResponse,
@@ -62,8 +65,9 @@ pub use store::LocalStore;
 pub use sync::{
     InitOptions, PairOptions, SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
     SyncOptions, SyncSummary, TransferRetryPolicy, apply_seed_reconciliation, build_pairing_uri,
-    ignore_duplicate_pair, init_device, list_devices, mint_pairing_code, pair_device,
-    plan_seed_reconciliation, reconcile_seed_library, remove_duplicate_ignore, resolve_conflict,
-    revoke_device, rotate_tls_identity, sync_device, sync_device_with_fs, sync_device_with_options,
-    sync_device_with_options_and_confirm, update_canonical_filename, update_track_tags,
+    consolidate_duplicates, ignore_duplicate_pair, init_device, list_devices, mint_pairing_code,
+    pair_device, plan_seed_reconciliation, reconcile_seed_library, remove_duplicate_ignore,
+    resolve_conflict, restore_trashed_track, revoke_device, rotate_tls_identity, sync_device,
+    sync_device_with_fs, sync_device_with_options, sync_device_with_options_and_confirm,
+    update_canonical_filename, update_track_tags,
 };

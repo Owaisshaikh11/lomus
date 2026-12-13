@@ -13,7 +13,9 @@ pub use devices::{
     pair_device, revoke_device, rotate_tls_identity,
 };
 pub(crate) use fs_align::materialize_track_tags_on_disk;
-pub use hygiene::{ignore_duplicate_pair, remove_duplicate_ignore};
+pub use hygiene::{
+    consolidate_duplicates, ignore_duplicate_pair, remove_duplicate_ignore, restore_trashed_track,
+};
 pub use push::{update_canonical_filename, update_track_tags};
 pub use seed_reconcile::{
     SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary, apply_seed_reconciliation,

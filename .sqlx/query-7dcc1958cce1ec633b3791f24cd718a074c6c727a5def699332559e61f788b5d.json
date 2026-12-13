@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT track_id, field_name, field_value\n         FROM track_tags\n         WHERE track_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "track_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "field_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "field_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "track_tags",
+            "name": "field_value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "7dcc1958cce1ec633b3791f24cd718a074c6c727a5def699332559e61f788b5d"
+}

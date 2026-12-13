@@ -32,29 +32,7 @@ impl LocalStore {
         include_resolved: bool,
     ) -> Result<Vec<SyncConflict>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let sql = if include_resolved {
-            "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
-                    field_name, winning_value, winning_edited_at, winning_device_id,
-                    losing_value, losing_edited_at, losing_device_id,
-                    created_at, resolved_at, resolution, resolved_by
-             FROM sync_conflicts
-             ORDER BY created_at DESC, conflict_id ASC"
-        } else {
-            "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
-                    field_name, winning_value, winning_edited_at, winning_device_id,
-                    losing_value, losing_edited_at, losing_device_id,
-                    created_at, resolved_at, resolution, resolved_by
-             FROM sync_conflicts
-             WHERE resolved_at IS NULL
-             ORDER BY created_at DESC, conflict_id ASC"
-        };
-        let mut stmt = conn.prepare(sql)?;
-        let rows = stmt.query_map([], map_sync_conflict_row)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
-        Ok(out)
+        list_sync_conflicts_conn(&conn, include_resolved)
     }
 
     /// Prunes resolved `sync_conflicts` entries whose `resolved_at` is older than 30 days.
@@ -69,6 +47,35 @@ impl LocalStore {
             Ok(deleted)
         })
     }
+}
+
+pub(crate) fn list_sync_conflicts_conn(
+    conn: &Connection,
+    include_resolved: bool,
+) -> Result<Vec<SyncConflict>, CoreError> {
+    let sql = if include_resolved {
+        "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+                field_name, winning_value, winning_edited_at, winning_device_id,
+                losing_value, losing_edited_at, losing_device_id,
+                created_at, resolved_at, resolution, resolved_by
+         FROM sync_conflicts
+         ORDER BY created_at DESC, conflict_id ASC"
+    } else {
+        "SELECT conflict_id, conflict_kind, entity_type, entity_id, track_id, playlist_id,
+                field_name, winning_value, winning_edited_at, winning_device_id,
+                losing_value, losing_edited_at, losing_device_id,
+                created_at, resolved_at, resolution, resolved_by
+         FROM sync_conflicts
+         WHERE resolved_at IS NULL
+         ORDER BY created_at DESC, conflict_id ASC"
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map([], map_sync_conflict_row)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
 }
 
 pub(crate) fn upsert_local_sync_conflict(

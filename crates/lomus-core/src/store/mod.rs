@@ -12,10 +12,10 @@ pub(crate) use catalog::{
     list_playlists_conn, list_tracks_conn, read_pending_outbox, upsert_local_cover_art,
     upsert_local_track_tag,
 };
-pub(crate) use conflicts::upsert_local_sync_conflict;
+pub(crate) use conflicts::{list_sync_conflicts_conn, upsert_local_sync_conflict};
 pub(crate) use fs_ops::enqueue_pending_fs_op_tx;
 pub(crate) use hygiene::{delete_local_duplicate_ignore, upsert_local_duplicate_ignore};
-pub(crate) use trash::remove_local_trash_tx;
+pub(crate) use trash::{list_local_trash_conn, remove_local_trash_tx};
 
 use crate::domain::SyncMode;
 use crate::error::CoreError;
