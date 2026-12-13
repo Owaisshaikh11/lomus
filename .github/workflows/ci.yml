@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Static Checks & Clippy
+    runs-on: ubuntu-latest
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Run static checks (fmt, purity, clippy ban, glossary)
+        run: ./scripts/check.sh --pre-commit
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  deny:
+    name: Cargo Deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  test:
+    name: Workspace Tests & SQLx Check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lomus_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lomus_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      s3:
+        image: rustfs/rustfs:latest
+        env:
+          RUSTFS_ACCESS_KEY: minioadmin
+          RUSTFS_SECRET_KEY: minioadmin
+          RUSTFS_ADDRESS: ":9000"
+          RUSTFS_REGION: us-east-1
+          RUSTFS_VOLUMES: /data
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -sf http://127.0.0.1:9000/health || exit 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/lomus_dev
+      LOMUS_R2_ENDPOINT: http://127.0.0.1:9000
+      LOMUS_R2_BUCKET: lomus-staging
+      LOMUS_R2_REGION: us-east-1
+      LOMUS_R2_ACCESS_KEY_ID: minioadmin
+      LOMUS_R2_SECRET_ACCESS_KEY: minioadmin
+      LOMUS_R2_PATH_STYLE: "true"
+      LOMUS_DISABLE_OS_KEYRING: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-nextest
+      - uses: taiki-e/install-action@sqlx-cli
+      - name: Create S3 staging bucket
+        run: |
+          status=$(curl -s -o /dev/null -w "%{http_code}" -X PUT \
+            --aws-sigv4 "aws:amz:${LOMUS_R2_REGION}:s3" \
+            --user "${LOMUS_R2_ACCESS_KEY_ID}:${LOMUS_R2_SECRET_ACCESS_KEY}" \
+            "${LOMUS_R2_ENDPOINT}/${LOMUS_R2_BUCKET}")
+          if [ "$status" != "200" ] && [ "$status" != "409" ]; then
+            echo "Failed to create S3 bucket ${LOMUS_R2_BUCKET} (HTTP $status)" >&2
+            exit 1
+          fi
+      - name: Apply migrations and verify SQLx offline metadata
+        run: |
+          cargo sqlx migrate run --source migrations/postgres
+          cargo sqlx prepare --check --workspace -- --all-targets
+      - name: Run workspace tests
+        run: cargo nextest run --workspace
+
+  docker:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: lomus-server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Verify container image metadata
+        run: docker image inspect lomus-server:ci --format 'size={{.Size}} user={{.Config.User}} entrypoint={{.Config.Entrypoint}}'
