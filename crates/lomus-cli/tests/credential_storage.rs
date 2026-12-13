@@ -1,4 +1,7 @@
-use lomus_cli::{DesktopCredentialStore, KeyringError, KeyringPort, OsKeyringPort};
+use lomus_cli::{
+    DesktopCredentialStore, KeyringError, KeyringPort, OsKeyringPort, decode_keyring_secret,
+    encode_keyring_secret,
+};
 use lomus_core::{CredentialStore, TlsIdentity};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -139,6 +142,61 @@ fn os_keyring_adapter_round_trip_or_clean_fallback() {
         Some("smoke-token")
     );
 
+    let tls = TlsIdentity {
+        cert_pem:
+            "-----BEGIN CERTIFICATE-----\nMIIB1jCCAVygAwIBAgIUtest\n-----END CERTIFICATE-----\n"
+                .to_string(),
+        key_pem:
+            "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49test\n-----END PRIVATE KEY-----\n"
+                .to_string(),
+        fingerprint: "abcd1234".to_string(),
+    };
+    store.save_tls_identity(device_id, &tls).unwrap();
+    assert_eq!(store.load_tls_identity(device_id).unwrap(), Some(tls));
+
     // Clean up if a real Secret Service daemon was active on the host.
     let _ = OsKeyringPort.delete_secret(&format!("token:{device_id}"));
+    let _ = OsKeyringPort.delete_secret(&format!("tls:{device_id}"));
+}
+
+#[test]
+fn keyring_secret_encoding_is_single_line_ini_safe_and_backwards_compatible() {
+    let cases = [
+        "",
+        "a",
+        "ab",
+        "abc",
+        "abcd",
+        "-----BEGIN CERTIFICATE-----\nMIIB1jCCAVygAwIBAgIU\n-----END CERTIFICATE-----\n",
+        "{\"cert_pem\":\"line1\\nline2\\r\\n\",\"notes\":\"café 🎵 \\\\ [section]\"}",
+    ];
+    for raw in cases {
+        let encoded = encode_keyring_secret(raw);
+        let payload = encoded
+            .strip_prefix("lomus-b64-v1:")
+            .expect("encoded secret must carry version prefix");
+        assert!(
+            payload
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+            "encoded payload must be strictly INI-safe base64url: {encoded}"
+        );
+        assert_eq!(decode_keyring_secret(&encoded).unwrap(), raw);
+    }
+
+    // Legacy unprefixed entries stored before encoding was introduced still decode cleanly.
+    assert_eq!(
+        decode_keyring_secret("legacy-bearer-token").unwrap(),
+        "legacy-bearer-token"
+    );
+
+    // Corrupted prefixed payloads fail explicitly instead of silently returning garbage.
+    assert!(matches!(
+        decode_keyring_secret("lomus-b64-v1:a"),
+        Err(KeyringError::Other(_))
+    ));
+    assert!(matches!(
+        decode_keyring_secret("lomus-b64-v1:bad!char"),
+        Err(KeyringError::Other(_))
+    ));
 }
