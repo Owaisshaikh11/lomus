@@ -15,48 +15,7 @@ impl LocalStore {
 
     pub fn list_local_trash(&self) -> Result<Vec<LocalTrashEntry>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT trash_id, track_id, codec, stream_hash, original_relative_path,
-                    trash_relative_path, byte_size, trashed_at
-             FROM local_trash
-             ORDER BY trash_id ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, String>(7)?,
-            ))
-        })?;
-        let mut entries = Vec::new();
-        for row in rows {
-            let (
-                trash_id,
-                track_id_raw,
-                codec,
-                stream_hash,
-                original_relative_path,
-                trash_relative_path,
-                byte_size,
-                trashed_at_raw,
-            ) = row?;
-            entries.push(LocalTrashEntry {
-                trash_id,
-                track_id: Uuid::parse_str(&track_id_raw)?,
-                codec,
-                stream_hash,
-                original_relative_path,
-                trash_relative_path,
-                byte_size,
-                trashed_at: parse_dt(&trashed_at_raw)?,
-            });
-        }
-        Ok(entries)
+        list_local_trash_conn(&conn)
     }
 
     pub fn get_local_trash_for_track(
@@ -106,6 +65,51 @@ impl LocalStore {
         }
         Ok(purged)
     }
+}
+
+pub(crate) fn list_local_trash_conn(conn: &Connection) -> Result<Vec<LocalTrashEntry>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT trash_id, track_id, codec, stream_hash, original_relative_path,
+                trash_relative_path, byte_size, trashed_at
+         FROM local_trash
+         ORDER BY trash_id ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+            row.get::<_, i64>(6)?,
+            row.get::<_, String>(7)?,
+        ))
+    })?;
+    let mut entries = Vec::new();
+    for row in rows {
+        let (
+            trash_id,
+            track_id_raw,
+            codec,
+            stream_hash,
+            original_relative_path,
+            trash_relative_path,
+            byte_size,
+            trashed_at_raw,
+        ) = row?;
+        entries.push(LocalTrashEntry {
+            trash_id,
+            track_id: Uuid::parse_str(&track_id_raw)?,
+            codec,
+            stream_hash,
+            original_relative_path,
+            trash_relative_path,
+            byte_size,
+            trashed_at: parse_dt(&trashed_at_raw)?,
+        });
+    }
+    Ok(entries)
 }
 
 pub(crate) fn record_local_trash_tx(

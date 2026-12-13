@@ -1,30 +1,96 @@
 use super::{
-    LocalStore, list_all_track_tags_conn, list_playlist_memberships_conn, list_playlists_conn,
-    list_tracks_conn, parse_dt,
+    LocalStore, list_all_track_tags_conn, list_local_trash_conn, list_playlist_memberships_conn,
+    list_playlists_conn, list_sync_conflicts_conn, list_tracks_conn, parse_dt,
 };
-use crate::domain::DuplicateIgnore;
+use crate::domain::{DuplicateIgnore, Playlist, PlaylistMembership, Track, TrackTag};
 use crate::error::CoreError;
-use crate::hygiene::{NearDuplicatePair, detect_near_duplicates_in_catalog};
+use crate::hygiene::{
+    DuplicateGroup, HygieneSummary, MissingTagAudit, NearDuplicatePair,
+    audit_missing_tags_in_catalog, detect_near_duplicates_in_catalog, group_near_duplicates,
+};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
+
+struct HygieneCatalogSnapshot {
+    tracks: Vec<Track>,
+    tags: Vec<TrackTag>,
+    playlists: Vec<Playlist>,
+    memberships: Vec<PlaylistMembership>,
+}
+
+fn load_hygiene_catalog_snapshot_conn(
+    conn: &Connection,
+) -> Result<HygieneCatalogSnapshot, CoreError> {
+    Ok(HygieneCatalogSnapshot {
+        tracks: list_tracks_conn(conn)?,
+        tags: list_all_track_tags_conn(conn)?,
+        playlists: list_playlists_conn(conn)?,
+        memberships: list_playlist_memberships_conn(conn)?,
+    })
+}
 
 impl LocalStore {
     /// Scans active **Catalog** entities in SQLite and returns near-duplicate **Track** pairs,
     /// excluding any pairs present in `duplicate_ignores`.
     pub fn detect_near_duplicates(&self) -> Result<Vec<NearDuplicatePair>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let tracks = list_tracks_conn(&conn)?;
-        let tags = list_all_track_tags_conn(&conn)?;
-        let playlists = list_playlists_conn(&conn)?;
-        let memberships = list_playlist_memberships_conn(&conn)?;
+        let snap = load_hygiene_catalog_snapshot_conn(&conn)?;
         let ignores = list_duplicate_ignores_conn(&conn)?;
         Ok(detect_near_duplicates_in_catalog(
-            &tracks,
-            &tags,
-            &playlists,
-            &memberships,
+            &snap.tracks,
+            &snap.tags,
+            &snap.playlists,
+            &snap.memberships,
             &ignores,
         ))
+    }
+
+    /// Scans active **Catalog** entities in SQLite and returns connected near-duplicate clusters.
+    pub fn detect_duplicate_groups(&self) -> Result<Vec<DuplicateGroup>, CoreError> {
+        let pairs = self.detect_near_duplicates()?;
+        Ok(group_near_duplicates(&pairs))
+    }
+
+    /// Runs the non-blocking tiered missing-tag audit against active **Catalog** entities in SQLite.
+    pub fn audit_missing_tags(&self) -> Result<MissingTagAudit, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let snap = load_hygiene_catalog_snapshot_conn(&conn)?;
+        Ok(audit_missing_tags_in_catalog(
+            &snap.tracks,
+            &snap.tags,
+            &snap.playlists,
+            &snap.memberships,
+        ))
+    }
+
+    /// Returns a unified Library Hygiene snapshot (unresolved **Sync Conflicts**, duplicate groups,
+    /// tiered missing-tag lists, and `.lomus/trash/` entries) under a single SQLite read lock.
+    pub fn query_hygiene_summary(&self) -> Result<HygieneSummary, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let snap = load_hygiene_catalog_snapshot_conn(&conn)?;
+        let ignores = list_duplicate_ignores_conn(&conn)?;
+        let pairs = detect_near_duplicates_in_catalog(
+            &snap.tracks,
+            &snap.tags,
+            &snap.playlists,
+            &snap.memberships,
+            &ignores,
+        );
+        let duplicate_groups = group_near_duplicates(&pairs);
+        let missing_tags = audit_missing_tags_in_catalog(
+            &snap.tracks,
+            &snap.tags,
+            &snap.playlists,
+            &snap.memberships,
+        );
+        let unresolved_conflicts = list_sync_conflicts_conn(&conn, false)?;
+        let trash_entries = list_local_trash_conn(&conn)?;
+        Ok(HygieneSummary {
+            unresolved_conflicts,
+            duplicate_groups,
+            missing_tags,
+            trash_entries,
+        })
     }
 
     /// Persists a dismissed near-duplicate pair monotonically, keeping the earliest `created_at`.

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT playlist_id\n         FROM playlists\n         WHERE deleted_at IS NULL\n         ORDER BY playlist_id ASC\n         FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "playlist_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "playlist_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d59a7daabc7f01043ba4b057993a8a78b4ff304ee913e149fa8ca411477da93c"
+}

@@ -11,7 +11,9 @@ pub(crate) use lww::SyncConflictRow;
 pub(crate) use mutations::map_case_collision;
 pub use mutations::post_mutations;
 pub use prune::post_prune_catalog;
+pub(crate) use resurrect::restore_track_deliveries_on_resurrection;
 pub use snapshot::get_snapshot;
+pub(crate) use tombstone::tombstone_live_track_and_memberships;
 
 use crate::error::ServerError;
 use lomus_core::{CatalogEntityType, MutationOp};
@@ -57,7 +59,7 @@ pub(crate) async fn append_changelog(
     Ok(seq)
 }
 
-async fn append_follow_ups(
+pub(crate) async fn append_follow_ups(
     tx: &mut Transaction<'_, Postgres>,
     follow_ups: &[lww::CatalogFollowUp],
     origin_device_id: Uuid,

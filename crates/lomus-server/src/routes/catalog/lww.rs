@@ -10,7 +10,7 @@ use sqlx::{Postgres, Transaction};
 use std::cmp::Ordering;
 use uuid::Uuid;
 
-pub(super) struct CatalogFollowUp {
+pub(crate) struct CatalogFollowUp {
     pub entity_type: CatalogEntityType,
     pub entity_id: String,
     pub op: MutationOp,
