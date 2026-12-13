@@ -8,6 +8,7 @@ pub mod hygiene;
 pub mod p2p;
 pub mod protocol;
 pub mod remote;
+pub mod remote_memory;
 pub mod sanitize;
 pub mod scanner;
 pub mod store;
@@ -60,6 +61,7 @@ pub use protocol::{
 pub use remote::{
     BoxFuture, CatalogDeltasFetch, CatalogRemote, HttpCatalogRemote, PushMutationsOutcome,
 };
+pub use remote_memory::{MemoryCatalogRemote, MemoryCatalogServer, RemoteFault, RemoteMethod};
 pub use sanitize::{
     MAX_CANONICAL_FILENAME_BYTES, MAX_PLAYLIST_NAME_BYTES, disambiguate_canonical_filename,
     disambiguate_playlist_name, sanitize_canonical_filename, sanitize_playlist_name,
