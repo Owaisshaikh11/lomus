@@ -1,12 +1,10 @@
-use super::SyncDiskContext;
-use super::load_sync_remote;
 use super::pull::{materialize_pulled_deltas, pull_deltas};
+use super::{SyncContext, SyncDiskContext, load_sync_remote};
 use crate::credentials::CredentialStore;
 use crate::domain::ConflictResolution;
 use crate::error::CoreError;
 use crate::fs_ops::RealFsOps;
 use crate::protocol::{ResolveConflictRequest, ResolveConflictResponse};
-use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
 use chrono::Utc;
 use uuid::Uuid;
@@ -20,22 +18,31 @@ pub async fn resolve_conflict(
     action: ConflictResolution,
 ) -> Result<ResolveConflictResponse, CoreError> {
     let loaded = load_sync_remote(store, credentials)?;
-    let body = loaded
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, &RealFsOps);
+    resolve_conflict_with_ctx(&ctx, conflict_id, action).await
+}
+
+pub(super) async fn resolve_conflict_with_ctx(
+    ctx: &SyncContext<'_>,
+    conflict_id: Uuid,
+    action: ConflictResolution,
+) -> Result<ResolveConflictResponse, CoreError> {
+    let body = ctx
         .remote
         .resolve_conflict(conflict_id, &ResolveConflictRequest { action })
         .await?;
-    store.record_sync_conflict(&body.conflict)?;
-    let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let deltas = pull_deltas(store, &loaded.remote).await?;
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &loaded.library_root,
-        fs_ops: &RealFsOps,
+    ctx.store.record_sync_conflict(&body.conflict)?;
+    let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
+    let deltas = pull_deltas(ctx.store, ctx.remote).await?;
+    let mut disk_ctx = SyncDiskContext {
+        store: ctx.store,
+        library_root: ctx.library_root,
+        fs_ops: ctx.fs_ops,
         deferred_count: 0,
         warnings: Vec::new(),
     };
-    materialize_pulled_deltas(&mut ctx, &deltas)?;
-    let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let _ = store.gc_local_cover_art(&loaded.library_root)?;
+    materialize_pulled_deltas(&mut disk_ctx, &deltas)?;
+    let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
+    let _ = ctx.store.gc_local_cover_art(ctx.library_root)?;
     Ok(body)
 }

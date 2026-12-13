@@ -39,6 +39,25 @@ pub fn update_track_tags(
 ) -> Result<Vec<String>, CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
     let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+    let mut ctx = SyncDiskContext {
+        store,
+        library_root: &library_root,
+        fs_ops,
+        deferred_count: 0,
+        warnings: Vec::new(),
+    };
+    update_track_tags_with(&mut ctx, device_id, track_id, updates, cover_art)
+}
+
+pub(super) fn update_track_tags_with(
+    ctx: &mut SyncDiskContext<'_>,
+    device_id: Uuid,
+    track_id: Uuid,
+    updates: &[(&str, Option<&str>)],
+    cover_art: Option<&CoverArtData>,
+) -> Result<Vec<String>, CoreError> {
+    let store = ctx.store;
+    let library_root = ctx.library_root;
 
     for &(field, value) in updates {
         validate_track_tag_field(field, value).map_err(CoreError::InvalidTagField)?;
@@ -48,7 +67,7 @@ pub fn update_track_tags(
     let mut embedded_touched = cover_art.is_some();
 
     if let Some(art) = cover_art {
-        store.cache_cover_art(&library_root, art)?;
+        store.cache_cover_art(library_root, art)?;
     }
 
     store.with_tx(|conn| {
@@ -151,17 +170,10 @@ pub fn update_track_tags(
         Ok(())
     })?;
 
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
     if embedded_touched {
-        materialize_track_tags_on_disk(&mut ctx, track_id)?;
+        materialize_track_tags_on_disk(ctx, track_id)?;
     }
-    Ok(ctx.warnings)
+    Ok(std::mem::take(&mut ctx.warnings))
 }
 
 /// Updates a **Track**'s **Canonical Filename** (with cross-OS sanitization + LWW timestamp),
@@ -174,6 +186,23 @@ pub fn update_canonical_filename(
 ) -> Result<String, CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
     let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+    let mut ctx = SyncDiskContext {
+        store,
+        library_root: &library_root,
+        fs_ops,
+        deferred_count: 0,
+        warnings: Vec::new(),
+    };
+    update_canonical_filename_with(&mut ctx, device_id, track_id, new_filename)
+}
+
+pub(super) fn update_canonical_filename_with(
+    ctx: &mut SyncDiskContext<'_>,
+    device_id: Uuid,
+    track_id: Uuid,
+    new_filename: &str,
+) -> Result<String, CoreError> {
+    let store = ctx.store;
 
     if new_filename.trim().is_empty() {
         return Err(CoreError::InvalidTagField(
@@ -279,14 +308,7 @@ pub fn update_canonical_filename(
         Ok(final_name)
     })?;
 
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
-    align_local_track_filenames(&mut ctx, track_id)?;
+    align_local_track_filenames(ctx, track_id)?;
     Ok(final_filename)
 }
 

@@ -1162,6 +1162,7 @@ fn test_sync_options<'a>(
             initial_backoff: Duration::from_millis(10),
             max_backoff: Duration::from_millis(50),
         },
+        ..SyncOptions::default()
     }
 }
 

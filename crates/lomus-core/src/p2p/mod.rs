@@ -2,6 +2,7 @@ pub mod discovery;
 pub mod server;
 pub mod tls;
 
+pub(crate) use discovery::start_serve_session_with;
 pub use discovery::{
     DeviceAnnouncement, DeviceDiscovery, DiscoveredDevice, DiscoveryRegistration, DiscoverySource,
     LOMUS_MDNS_SERVICE_TYPE, MdnsDeviceDiscovery, MemoryDeviceDiscovery, ServeOptions,

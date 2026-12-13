@@ -1,10 +1,9 @@
-use super::SyncDiskContext;
 use super::fs_align::{
     align_local_playlist_dir, align_local_track_filenames, materialize_track_tags_on_disk,
     move_or_defer_file_to_trash, remove_or_defer_local_file,
 };
-use super::load_sync_remote;
 use super::pull::{confirm_snapshot_deltas, materialize_pulled_deltas};
+use super::{SyncContext, SyncDiskContext, load_sync_remote};
 use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, is_supported_audio_file,
 };
@@ -153,8 +152,15 @@ pub async fn plan_seed_reconciliation(
     credentials: &dyn CredentialStore,
 ) -> Result<SeedReconcilePlan, CoreError> {
     let loaded = load_sync_remote(store, credentials)?;
-    let snapshot = loaded.remote.fetch_catalog_snapshot().await?;
-    build_plan_from_snapshot(&loaded.library_root, snapshot)
+    plan_seed_reconciliation_with(&loaded.library_root, &loaded.remote).await
+}
+
+pub(super) async fn plan_seed_reconciliation_with(
+    library_root: &Path,
+    remote: &dyn CatalogRemote,
+) -> Result<SeedReconcilePlan, CoreError> {
+    let snapshot = remote.fetch_catalog_snapshot().await?;
+    build_plan_from_snapshot(library_root, snapshot)
 }
 
 pub(super) fn build_plan_from_snapshot(
@@ -320,11 +326,24 @@ pub async fn reconcile_seed_library<F>(
 where
     F: FnOnce(&SeedReconcileSummary) -> bool,
 {
-    let plan = plan_seed_reconciliation(store, credentials).await?;
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext::from_loaded(store, credentials, &loaded, fs_ops);
+    reconcile_seed_library_with(&ctx, confirm).await
+}
+
+pub(super) async fn reconcile_seed_library_with<F>(
+    ctx: &SyncContext<'_>,
+    confirm: F,
+) -> Result<SeedReconcileOutcome, CoreError>
+where
+    F: FnOnce(&SeedReconcileSummary) -> bool,
+{
+    let plan = plan_seed_reconciliation_with(ctx.library_root, ctx.remote).await?;
     if !confirm(&plan.summary) {
         return Err(CoreError::ReconcileAborted);
     }
-    apply_seed_reconciliation(store, credentials, fs_ops, plan).await
+    apply_seed_reconciliation_with_remote(ctx.store, ctx.library_root, ctx.fs_ops, ctx.remote, plan)
+        .await
 }
 
 /// Applies a confirmed [`SeedReconcilePlan`] to disk, SQLite, and server `blob_deliveries`.

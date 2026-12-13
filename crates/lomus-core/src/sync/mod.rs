@@ -6,6 +6,7 @@ mod pull;
 mod push;
 mod reconcile;
 mod seed_reconcile;
+mod session;
 
 pub use conflicts::resolve_conflict;
 pub use devices::{
@@ -21,6 +22,7 @@ pub use seed_reconcile::{
     SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary, apply_seed_reconciliation,
     plan_seed_reconciliation, reconcile_seed_library,
 };
+pub use session::{SessionAdapters, SyncRunOptions, SyncSession};
 
 use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
 use crate::credentials::CredentialStore;
@@ -72,14 +74,16 @@ impl TransferRetryPolicy {
     }
 }
 
-/// Optional OS/network edge adapters for [`sync_device_with_options`].
+/// Optional OS/network edge adapters and per-run options for [`sync_device_with_options`].
 pub struct SyncOptions<'a> {
+    pub remote: Option<&'a dyn CatalogRemote>,
     pub fs_ops: &'a dyn FsOps,
     pub discovery: &'a dyn DeviceDiscovery,
     pub discovery_timeout: Duration,
     /// Optional per-run **Sync Mode** override; `None` uses the persisted value from SQLite `local_state`.
     pub sync_mode: Option<SyncMode>,
     pub retry_policy: TransferRetryPolicy,
+    pub reconcile_confirm: Option<&'a (dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
 }
 
 impl Default for SyncOptions<'static> {
@@ -87,11 +91,13 @@ impl Default for SyncOptions<'static> {
         static DEFAULT_FS: RealFsOps = RealFsOps;
         static DEFAULT_MDNS: MdnsDeviceDiscovery = MdnsDeviceDiscovery;
         Self {
+            remote: None,
             fs_ops: &DEFAULT_FS,
             discovery: &DEFAULT_MDNS,
             discovery_timeout: Duration::from_millis(500),
             sync_mode: None,
             retry_policy: TransferRetryPolicy::default(),
+            reconcile_confirm: None,
         }
     }
 }
@@ -123,6 +129,42 @@ pub(crate) struct SyncDiskContext<'a> {
     pub warnings: Vec<String>,
 }
 
+pub(crate) struct SyncContext<'a> {
+    pub store: &'a LocalStore,
+    pub credentials: &'a dyn CredentialStore,
+    pub device_id: Uuid,
+    pub library_root: &'a Path,
+    pub remote: &'a dyn CatalogRemote,
+    pub r2_http: &'a reqwest::Client,
+    pub fs_ops: &'a dyn FsOps,
+    pub discovery: &'a dyn DeviceDiscovery,
+    pub discovery_timeout: Duration,
+    pub retry_policy: TransferRetryPolicy,
+}
+
+impl<'a> SyncContext<'a> {
+    pub(crate) fn from_loaded(
+        store: &'a LocalStore,
+        credentials: &'a dyn CredentialStore,
+        loaded: &'a LoadedSyncRemote,
+        fs_ops: &'a dyn FsOps,
+    ) -> Self {
+        static DEFAULT_MDNS: MdnsDeviceDiscovery = MdnsDeviceDiscovery;
+        Self {
+            store,
+            credentials,
+            device_id: loaded.device_id,
+            library_root: &loaded.library_root,
+            remote: &loaded.remote,
+            r2_http: loaded.remote.http_client(),
+            fs_ops,
+            discovery: &DEFAULT_MDNS,
+            discovery_timeout: Duration::from_millis(500),
+            retry_policy: TransferRetryPolicy::default(),
+        }
+    }
+}
+
 /// Pulls monotonic `catalog_seq` deltas, scans local audio files, pushes `sync_outbox`,
 /// and executes Phase 5 resumable LAN P2P blob transfers.
 pub async fn sync_device(
@@ -132,85 +174,94 @@ pub async fn sync_device(
     sync_device_with_options(store, credentials, SyncOptions::default()).await
 }
 
-/// Runs [`sync_device`] using a caller-supplied [`FsOps`] OS-edge adapter.
-pub async fn sync_device_with_fs(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    fs_ops: &dyn FsOps,
-) -> Result<SyncSummary, CoreError> {
-    let defaults = SyncOptions::default();
-    sync_device_with_options(
-        store,
-        credentials,
-        SyncOptions {
-            fs_ops,
-            discovery: defaults.discovery,
-            discovery_timeout: defaults.discovery_timeout,
-            sync_mode: defaults.sync_mode,
-            retry_policy: defaults.retry_policy,
-        },
-    )
-    .await
-}
-
-/// Runs [`sync_device`] with custom [`SyncOptions`] (filesystem and device-discovery adapters).
+/// Runs [`sync_device`] with custom [`SyncOptions`] (adapters, sync mode, and seed-reconciliation hook).
 pub async fn sync_device_with_options(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
     opts: SyncOptions<'_>,
 ) -> Result<SyncSummary, CoreError> {
-    sync_device_with_options_and_confirm(store, credentials, opts, None).await
-}
-
-/// Runs [`sync_device`] with custom [`SyncOptions`] and an explicit seed-reconciliation confirmation hook.
-pub async fn sync_device_with_options_and_confirm(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    opts: SyncOptions<'_>,
-    reconcile_confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
-) -> Result<SyncSummary, CoreError> {
-    let LoadedSyncRemote {
-        device_id,
-        library_root,
-        remote,
-    } = load_sync_remote(store, credentials)?;
-    let sync_mode = match opts.sync_mode {
-        Some(mode) => mode,
-        None => store.get_sync_mode()?,
+    let run_opts = SyncRunOptions {
+        sync_mode: opts.sync_mode,
+        reconcile_confirm: opts.reconcile_confirm,
     };
 
-    let mut ctx = SyncDiskContext {
+    if let Some(custom_remote) = opts.remote {
+        let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
+        let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
+        let fallback_http = reqwest::Client::new();
+        let ctx = SyncContext {
+            store,
+            credentials,
+            device_id,
+            library_root: &library_root,
+            remote: custom_remote,
+            r2_http: &fallback_http,
+            fs_ops: opts.fs_ops,
+            discovery: opts.discovery,
+            discovery_timeout: opts.discovery_timeout,
+            retry_policy: opts.retry_policy,
+        };
+        return run_sync_with_context(&ctx, run_opts).await;
+    }
+
+    let loaded = load_sync_remote(store, credentials)?;
+    let ctx = SyncContext {
         store,
-        library_root: &library_root,
+        credentials,
+        device_id: loaded.device_id,
+        library_root: &loaded.library_root,
+        remote: &loaded.remote,
+        r2_http: loaded.remote.http_client(),
         fs_ops: opts.fs_ops,
+        discovery: opts.discovery,
+        discovery_timeout: opts.discovery_timeout,
+        retry_policy: opts.retry_policy,
+    };
+    run_sync_with_context(&ctx, run_opts).await
+}
+
+pub(super) async fn run_sync_with_context(
+    ctx: &SyncContext<'_>,
+    opts: SyncRunOptions<'_>,
+) -> Result<SyncSummary, CoreError> {
+    let sync_mode = match opts.sync_mode {
+        Some(mode) => mode,
+        None => ctx.store.get_sync_mode()?,
+    };
+
+    let mut disk_ctx = SyncDiskContext {
+        store: ctx.store,
+        library_root: ctx.library_root,
+        fs_ops: ctx.fs_ops,
         deferred_count: 0,
         warnings: Vec::new(),
     };
 
     // 0. Drain deferred sharing-violation operations before scanning new diffs.
-    let drained_fs_ops = drain_pending_fs_ops(&mut ctx)?;
+    let drained_fs_ops = drain_pending_fs_ops(&mut disk_ctx)?;
 
     // Adopt any external edits to already-indexed disk files BEFORE pulling Catalog deltas so
     // disjoint remote fields cannot look like local tag deletions during scan comparison.
     let mut pre_pull_tracks_needing_tags = Vec::new();
     let mut pre_scan_summary = None;
-    if !tracks_with_unscanned_disk_edits(store, &library_root)?.is_empty() {
-        let (pre_scan, pre_tracks, _) = scan_library_internal(store, &library_root, opts.fs_ops)?;
-        ctx.deferred_count += pre_scan.deferred_fs_ops;
-        ctx.warnings.extend(pre_scan.warnings.clone());
+    if !tracks_with_unscanned_disk_edits(ctx.store, ctx.library_root)?.is_empty() {
+        let (pre_scan, pre_tracks, _) =
+            scan_library_internal(ctx.store, ctx.library_root, ctx.fs_ops)?;
+        disk_ctx.deferred_count += pre_scan.deferred_fs_ops;
+        disk_ctx.warnings.extend(pre_scan.warnings.clone());
         pre_pull_tracks_needing_tags = pre_tracks;
         pre_scan_summary = Some(pre_scan);
     }
 
     let (scan, pushed_mutations, pulled_deltas, seed_reconcile) = if let Some(outcome) =
-        maybe_auto_seed_reconcile(&mut ctx, &remote, reconcile_confirm).await?
+        maybe_auto_seed_reconcile(&mut disk_ctx, ctx.remote, opts.reconcile_confirm).await?
     {
         let pulled = outcome.pulled_entries;
         (ScanSummary::default(), 0, pulled, Some(outcome))
     } else {
         let (scan, pushed, pulled) = run_standard_sync_phases(
-            &mut ctx,
-            &remote,
+            &mut disk_ctx,
+            ctx.remote,
             pre_scan_summary,
             pre_pull_tracks_needing_tags,
         )
@@ -221,25 +272,27 @@ pub async fn sync_device_with_options_and_confirm(
     // 5. Stage pending blobs to R2 (when enabled), download missing audio and Cover Art blobs
     //    via LAN P2P or R2 presigned fallback, verify hashes, place into Playlists, and ack.
     let phase5 = transfer_missing_blobs(
-        &mut ctx,
+        &mut disk_ctx,
         &BlobTransferContext {
-            remote: &remote,
-            r2_http: remote.http_client(),
-            credentials,
-            device_id,
-            discovery: opts.discovery,
-            discovery_timeout: opts.discovery_timeout,
+            remote: ctx.remote,
+            r2_http: ctx.r2_http,
+            credentials: ctx.credentials,
+            device_id: ctx.device_id,
+            discovery: ctx.discovery,
+            discovery_timeout: ctx.discovery_timeout,
             sync_mode,
-            retry_policy: opts.retry_policy,
+            retry_policy: ctx.retry_policy,
         },
     )
     .await?;
 
-    let _ = store.prune_resolved_conflicts(Utc::now())?;
-    let _ = store.gc_local_cover_art(&library_root)?;
-    let _ = store.purge_local_trash(&library_root, opts.fs_ops, Utc::now())?;
+    let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
+    let _ = ctx.store.gc_local_cover_art(ctx.library_root)?;
+    let _ = ctx
+        .store
+        .purge_local_trash(ctx.library_root, ctx.fs_ops, Utc::now())?;
 
-    let last_pulled_seq = store.get_last_pulled_seq()?;
+    let last_pulled_seq = ctx.store.get_last_pulled_seq()?;
     Ok(SyncSummary {
         sync_mode,
         scan,
@@ -247,21 +300,21 @@ pub async fn sync_device_with_options_and_confirm(
         pulled_deltas,
         last_pulled_seq,
         drained_fs_ops,
-        deferred_fs_ops: ctx.deferred_count,
+        deferred_fs_ops: disk_ctx.deferred_count,
         staged_blobs: phase5.staged_blobs,
         downloaded_tracks: phase5.downloaded_tracks,
         downloaded_cover_arts: phase5.downloaded_cover_arts,
         resumed_downloads: phase5.resumed_downloads,
         acked_blobs: phase5.acked_blobs,
         seed_reconcile,
-        warnings: ctx.warnings,
+        warnings: disk_ctx.warnings,
     })
 }
 
 async fn maybe_auto_seed_reconcile(
     ctx: &mut SyncDiskContext<'_>,
     remote: &dyn CatalogRemote,
-    reconcile_confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
+    reconcile_confirm: Option<&(dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
 ) -> Result<Option<SeedReconcileOutcome>, CoreError> {
     let should_check = ctx.store.get_last_pulled_seq()? == 0
         && ctx.store.pending_outbox()?.is_empty()

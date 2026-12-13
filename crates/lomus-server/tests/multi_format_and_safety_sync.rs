@@ -4,8 +4,9 @@ use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag, items::Timestamp};
 use lomus_core::{
-    CoreError, FsOps, InitOptions, LocalStore, MemoryCredentialStore, RealFsOps, init_device,
-    inspect_audio_file, scan_library, sync_device, sync_device_with_fs, update_track_tags,
+    CoreError, FsOps, InitOptions, LocalStore, MemoryCredentialStore, RealFsOps, SyncOptions,
+    init_device, inspect_audio_file, scan_library, sync_device, sync_device_with_options,
+    update_track_tags,
 };
 use lomus_server::{ServerConfig, router};
 use sha2::{Digest, Sha256};
@@ -565,9 +566,16 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
         fast_delays: true,
     };
 
-    let sum_deferred = sync_device_with_fs(&store_b, &creds, &sim_fs)
-        .await
-        .unwrap();
+    let sum_deferred = sync_device_with_options(
+        &store_b,
+        &creds,
+        SyncOptions {
+            fs_ops: &sim_fs,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
     // 1 initial attempt + 3 retries = 4 attempts before deferring.
     assert_eq!(attempts.load(Ordering::SeqCst), 4);
     assert_eq!(sum_deferred.deferred_fs_ops, 1);
@@ -587,9 +595,16 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
 
     // Release the player lock and run next sync: pending_fs_ops drains at the start of sync.
     locked_flag.store(false, Ordering::SeqCst);
-    let sum_recovered = sync_device_with_fs(&store_b, &creds, &sim_fs)
-        .await
-        .unwrap();
+    let sum_recovered = sync_device_with_options(
+        &store_b,
+        &creds,
+        SyncOptions {
+            fs_ops: &sim_fs,
+            ..SyncOptions::default()
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(sum_recovered.drained_fs_ops, 1);
     assert_eq!(sum_recovered.deferred_fs_ops, 0);
     assert!(store_b.list_pending_fs_ops().unwrap().is_empty());

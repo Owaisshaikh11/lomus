@@ -8,16 +8,16 @@ pub use credentials::{
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use lomus_core::{
-    CoreError, InitOptions, LocalStore, MdnsDeviceDiscovery, PairOptions, RealFsOps,
-    SeedReconcileSummary, ServeOptions, SyncMode, SyncOptions, build_pairing_uri, init_device,
-    list_devices, mint_pairing_code, pair_device, reconcile_seed_library, revoke_device,
-    start_serve_session, sync_device_with_options_and_confirm,
+    CoreError, CredentialStore, InitOptions, LocalStore, MdnsDeviceDiscovery, PairOptions,
+    SeedReconcileSummary, ServeOptions, SessionAdapters, SyncMode, SyncRunOptions, SyncSession,
+    build_pairing_uri, init_device, pair_device,
 };
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Debug, Parser)]
@@ -206,7 +206,7 @@ pub async fn run_from_with_confirm<I, T, F>(
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
-    F: Fn(&SeedReconcileSummary) -> bool,
+    F: Fn(&SeedReconcileSummary) -> bool + Send + Sync,
 {
     let cli = Cli::parse_from(args);
     run_with_confirm(cli, opts, confirm).await
@@ -225,7 +225,7 @@ pub async fn run_with_options(cli: Cli, opts: CliRunOptions) -> Result<String> {
 /// Executes a parsed [`Cli`] command with explicit runtime options and confirmation callback.
 pub async fn run_with_confirm<F>(cli: Cli, opts: CliRunOptions, confirm: F) -> Result<String>
 where
-    F: Fn(&SeedReconcileSummary) -> bool,
+    F: Fn(&SeedReconcileSummary) -> bool + Send + Sync,
 {
     run_with_confirm_opt(cli, opts, Some(&confirm)).await
 }
@@ -233,7 +233,7 @@ where
 async fn run_with_confirm_opt(
     cli: Cli,
     opts: CliRunOptions,
-    confirm: Option<&dyn Fn(&SeedReconcileSummary) -> bool>,
+    confirm: Option<&(dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
 ) -> Result<String> {
     let explicit_data_dir = cli.data_dir.is_some();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
@@ -248,11 +248,11 @@ async fn run_with_confirm_opt(
     let credentials_path = fallback_dir.join("credentials.json");
 
     let store = LocalStore::open(data_dir.join("lomus.db"))?;
-    let credentials = if opts.use_os_keyring {
+    let credentials: Arc<dyn CredentialStore> = Arc::new(if opts.use_os_keyring {
         DesktopCredentialStore::with_os_keyring(credentials_path)
     } else {
         DesktopCredentialStore::file_only(credentials_path)
-    };
+    });
 
     match cli.command {
         Command::Init {
@@ -267,7 +267,7 @@ async fn run_with_confirm_opt(
             })?;
             let resp = init_device(
                 &store,
-                &credentials,
+                credentials.as_ref(),
                 InitOptions {
                     server_url: &server_url,
                     name: &name,
@@ -304,7 +304,7 @@ async fn run_with_confirm_opt(
                 })?;
                 let resp = pair_device(
                     &store,
-                    &credentials,
+                    credentials.as_ref(),
                     PairOptions {
                         server_url: &server_url,
                         code: &code,
@@ -322,11 +322,13 @@ async fn run_with_confirm_opt(
                     resp.catalog_seq
                 ))
             } else {
-                let server_url = store.get_server_url()?.context(
+                let _ = store.get_server_url()?.context(
                     "device is not initialized; run `lomus init` or `lomus pair --code` first",
                 )?;
-                let minted = mint_pairing_code(&store, &credentials, ttl_secs).await?;
-                let uri = build_pairing_uri(&server_url, &minted.code);
+                let session = SyncSession::open(store, credentials)?;
+                let minted = session.mint_pairing_code(ttl_secs).await?;
+                let server_url = session.server_url();
+                let uri = build_pairing_uri(server_url, &minted.code);
                 let qr = qrcode::QrCode::new(uri.as_bytes())
                     .map_err(|err| {
                         anyhow::anyhow!("failed encoding pairing URI into QR code: {err}")
@@ -337,72 +339,74 @@ async fn run_with_confirm_opt(
                 Ok(format!(
                     "{qr}\nCode: {}\nServer: {}\nURI: {}\nExpires: {}",
                     minted.code,
-                    server_url.trim_end_matches('/'),
+                    server_url,
                     uri,
                     minted.expires_at.to_rfc3339(),
                 ))
             }
         }
-        Command::Devices { action } => match action {
-            DevicesCommand::List => {
-                let devices = list_devices(&store, &credentials).await?;
-                if devices.is_empty() {
-                    return Ok("No active devices.".to_string());
+        Command::Devices { action } => {
+            let session = SyncSession::open(store, credentials)?;
+            match action {
+                DevicesCommand::List => {
+                    let devices = session.list_devices().await?;
+                    if devices.is_empty() {
+                        return Ok("No active devices.".to_string());
+                    }
+                    let lines: Vec<String> = devices
+                        .iter()
+                        .map(|d| {
+                            let last_sync = d
+                                .last_sync_at
+                                .map(|t| t.to_rfc3339())
+                                .unwrap_or_else(|| "never".to_string());
+                            let ip = d.last_seen_ip.as_deref().unwrap_or("-");
+                            let tls = d.tls_fingerprint.as_deref().unwrap_or("-");
+                            format!(
+                                "{} ({}) platform={} seq={} pending_blobs={} last_sync={} ip={} tls={}",
+                                d.name,
+                                d.device_id,
+                                d.platform,
+                                d.last_pulled_seq,
+                                d.pending_blob_deliveries,
+                                last_sync,
+                                ip,
+                                tls,
+                            )
+                        })
+                        .collect();
+                    Ok(lines.join("\n"))
                 }
-                let lines: Vec<String> = devices
-                    .iter()
-                    .map(|d| {
-                        let last_sync = d
-                            .last_sync_at
-                            .map(|t| t.to_rfc3339())
-                            .unwrap_or_else(|| "never".to_string());
-                        let ip = d.last_seen_ip.as_deref().unwrap_or("-");
-                        let tls = d.tls_fingerprint.as_deref().unwrap_or("-");
-                        format!(
-                            "{} ({}) platform={} seq={} pending_blobs={} last_sync={} ip={} tls={}",
-                            d.name,
-                            d.device_id,
-                            d.platform,
-                            d.last_pulled_seq,
-                            d.pending_blob_deliveries,
-                            last_sync,
-                            ip,
-                            tls,
-                        )
-                    })
-                    .collect();
-                Ok(lines.join("\n"))
+                DevicesCommand::Revoke { device } => {
+                    let target_id = if let Ok(id) = Uuid::parse_str(device.trim()) {
+                        id
+                    } else {
+                        let devices = session.list_devices().await?;
+                        devices
+                            .into_iter()
+                            .find(|d| d.name == device.trim())
+                            .map(|d| d.device_id)
+                            .with_context(|| {
+                                format!("no active device named '{}'", device.trim())
+                            })?
+                    };
+                    let resp = session.revoke_device(target_id).await?;
+                    Ok(format!(
+                        "Revoked device {} (cleaned_blob_deliveries={}, cleaned_r2_objects={})",
+                        resp.device_id, resp.cleaned_blob_deliveries, resp.cleaned_r2_objects
+                    ))
+                }
             }
-            DevicesCommand::Revoke { device } => {
-                let target_id = if let Ok(id) = Uuid::parse_str(device.trim()) {
-                    id
-                } else {
-                    let devices = list_devices(&store, &credentials).await?;
-                    devices
-                        .into_iter()
-                        .find(|d| d.name == device.trim())
-                        .map(|d| d.device_id)
-                        .with_context(|| format!("no active device named '{}'", device.trim()))?
-                };
-                let resp = revoke_device(&store, &credentials, target_id).await?;
-                Ok(format!(
-                    "Revoked device {} (cleaned_blob_deliveries={}, cleaned_r2_objects={})",
-                    resp.device_id, resp.cleaned_blob_deliveries, resp.cleaned_r2_objects
-                ))
-            }
-        },
+        }
         Command::Sync { mode, yes } => {
+            let session = SyncSession::open(store, credentials)?;
             let confirm_cb = build_reconcile_confirm(yes, confirm);
-            let summary = match sync_device_with_options_and_confirm(
-                &store,
-                &credentials,
-                SyncOptions {
+            let summary = match session
+                .sync_with(SyncRunOptions {
                     sync_mode: mode.map(Into::into),
-                    ..SyncOptions::default()
-                },
-                Some(&confirm_cb),
-            )
-            .await
+                    reconcile_confirm: Some(&confirm_cb),
+                })
+                .await
             {
                 Ok(s) => s,
                 Err(CoreError::ReconcileAborted) => {
@@ -440,15 +444,15 @@ async fn run_with_confirm_opt(
             Ok(out)
         }
         Command::Reconcile { yes } => {
+            let session = SyncSession::open(store, credentials)?;
             let confirm_cb = build_reconcile_confirm(yes, confirm);
-            let outcome =
-                match reconcile_seed_library(&store, &credentials, &RealFsOps, confirm_cb).await {
-                    Ok(o) => o,
-                    Err(CoreError::ReconcileAborted) => {
-                        return Ok(RECONCILE_ABORTED_MESSAGE.into());
-                    }
-                    Err(err) => return Err(err.into()),
-                };
+            let outcome = match session.reconcile_seed_library(confirm_cb).await {
+                Ok(o) => o,
+                Err(CoreError::ReconcileAborted) => {
+                    return Ok(RECONCILE_ABORTED_MESSAGE.into());
+                }
+                Err(err) => return Err(err.into()),
+            };
             let mut out = format!(
                 "{}\nReconciliation complete: matched={} acked={} placed={} removed={} renamed={} retagged={} trashed={} unknown={}",
                 outcome.summary,
@@ -487,19 +491,22 @@ async fn run_with_confirm_opt(
             disable_mdns,
             no_tailscale_fallback,
         } => {
-            let discovery = MdnsDeviceDiscovery;
-            let session = start_serve_session(
-                &store,
-                &credentials,
-                &discovery,
-                ServeOptions {
+            let sync_session = SyncSession::open_with(
+                store,
+                credentials,
+                SessionAdapters {
+                    discovery: Arc::new(MdnsDeviceDiscovery),
+                    ..SessionAdapters::default()
+                },
+            )?;
+            let session = sync_session
+                .start_serve_session(ServeOptions {
                     bind_addr: bind,
                     advertise_addr,
                     enable_mdns: !disable_mdns,
                     register_tailscale_fallback: !no_tailscale_fallback,
-                },
-            )
-            .await?;
+                })
+                .await?;
 
             let local_addr = session.local_addr;
             let fingerprint = session.fingerprint.clone();
@@ -562,8 +569,8 @@ const RECONCILE_ABORTED_MESSAGE: &str =
 
 fn build_reconcile_confirm<'a>(
     yes: bool,
-    confirm: Option<&'a dyn Fn(&SeedReconcileSummary) -> bool>,
-) -> impl Fn(&SeedReconcileSummary) -> bool + 'a {
+    confirm: Option<&'a (dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
+) -> impl Fn(&SeedReconcileSummary) -> bool + Send + Sync + 'a {
     move |summary: &SeedReconcileSummary| {
         if yes {
             true

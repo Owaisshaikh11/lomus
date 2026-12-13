@@ -35,3 +35,7 @@ _Avoid_: Soft delete, archive, dead record
 **Sync Conflict**:
 A logged record created when two **Devices** make concurrent offline edits to the same **Track** field or delete-versus-edit the same **Track**, preserving auditability after automatic resolution.
 _Avoid_: Merge error, collision alert, warning
+
+**Sync Session**:
+An authenticated **Device**'s active coordination lifecycle against the **Catalog** and **Library Root**, executing trigger-first synchronization, library hygiene, and **Device** management under one identity.
+_Avoid_: Client handle, connection, daemon

@@ -2,10 +2,11 @@ use super::server::{P2P_PROTOCOL_VERSION, P2pServerConfig, P2pServerHandle, star
 use super::tls::ensure_tls_identity;
 use crate::credentials::CredentialStore;
 use crate::error::CoreError;
+use crate::fs_ops::RealFsOps;
 use crate::protocol::UpdateDeviceEndpointRequest;
 use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
-use crate::sync::{LoadedSyncRemote, load_sync_remote};
+use crate::sync::{LoadedSyncRemote, SyncContext, TransferRetryPolicy, load_sync_remote};
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -399,17 +400,38 @@ pub async fn start_serve_session(
         library_root,
         remote: http_remote,
     } = load_sync_remote(store, credentials)?;
+    let r2_http = http_remote.http_client().clone();
     let remote: Arc<dyn CatalogRemote> = Arc::new(http_remote);
+    let ctx = SyncContext {
+        store,
+        credentials,
+        device_id,
+        library_root: &library_root,
+        remote: remote.as_ref(),
+        r2_http: &r2_http,
+        fs_ops: &RealFsOps,
+        discovery,
+        discovery_timeout: Duration::from_millis(500),
+        retry_policy: TransferRetryPolicy::default(),
+    };
+    start_serve_session_with(&ctx, remote.clone(), opts).await
+}
 
+pub(crate) async fn start_serve_session_with(
+    ctx: &SyncContext<'_>,
+    remote: Arc<dyn CatalogRemote>,
+    opts: ServeOptions,
+) -> Result<ServeSession, CoreError> {
+    let device_id = ctx.device_id;
     let device_label = device_id.simple().to_string();
-    let identity = ensure_tls_identity(credentials, device_id, &device_label)?;
+    let identity = ensure_tls_identity(ctx.credentials, device_id, &device_label)?;
 
     let server = start_p2p_server(
-        store.clone(),
+        ctx.store.clone(),
         P2pServerConfig {
             bind_addr: opts.bind_addr,
             device_id,
-            library_root,
+            library_root: ctx.library_root.to_path_buf(),
             identity: identity.clone(),
         },
     )
@@ -431,7 +453,7 @@ pub async fn start_serve_session(
         } else {
             None
         };
-        match discovery.register(&DeviceAnnouncement {
+        match ctx.discovery.register(&DeviceAnnouncement {
             device_id,
             device_name: device_label,
             port: local_addr.port(),
