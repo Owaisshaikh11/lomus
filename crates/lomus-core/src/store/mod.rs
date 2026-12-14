@@ -3,6 +3,7 @@ mod catalog;
 mod conflicts;
 mod fs_ops;
 mod hygiene;
+mod library;
 mod migrations;
 mod trash;
 
@@ -10,7 +11,7 @@ pub(crate) use blobs::cache_cover_art_tx;
 pub(crate) use catalog::{
     extract_outbox_entity_sets, list_all_track_tags_conn, list_playlist_memberships_conn,
     list_playlists_conn, list_tracks_conn, read_pending_outbox, upsert_local_cover_art,
-    upsert_local_track_tag,
+    upsert_local_membership, upsert_local_playlist, upsert_local_track_tag,
 };
 pub(crate) use conflicts::{list_sync_conflicts_conn, upsert_local_sync_conflict};
 pub(crate) use fs_ops::enqueue_pending_fs_op_tx;

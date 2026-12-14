@@ -5,12 +5,16 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
-
     let cli = Cli::parse();
+    if !cli.is_tui_command() {
+        tracing_subscriber::fmt()
+            .with_env_filter(EnvFilter::from_default_env())
+            .init();
+    }
+
     let output = run(cli).await?;
-    println!("{output}");
+    if !output.is_empty() {
+        println!("{output}");
+    }
     Ok(())
 }

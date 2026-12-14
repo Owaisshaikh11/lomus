@@ -2,6 +2,8 @@
 mod audio_identity_and_tags;
 #[path = "integration/hygiene_duplicates.rs"]
 mod hygiene_duplicates;
+#[path = "integration/library_mutations.rs"]
+mod library_mutations;
 #[path = "integration/local_scan_and_store.rs"]
 mod local_scan_and_store;
 #[path = "integration/p2p_server_and_discovery.rs"]

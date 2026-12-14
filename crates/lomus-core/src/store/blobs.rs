@@ -11,36 +11,44 @@ use uuid::Uuid;
 impl LocalStore {
     pub fn list_cover_art_blobs(&self) -> Result<Vec<(CoverArtBlob, Option<PathBuf>)>, CoreError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT art_hash, mime_type, byte_size, local_cached_path
-             FROM cover_art_blobs
-             ORDER BY art_hash ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, Option<String>>(3)?,
-            ))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (art_hash, mime_type, byte_size, local_cached_path) = row?;
-            out.push((
-                CoverArtBlob {
-                    art_hash,
-                    mime_type,
-                    byte_size,
-                    r2_key: None,
-                    created_at: Utc::now(),
-                },
-                local_cached_path.map(PathBuf::from),
-            ));
-        }
-        Ok(out)
+        list_cover_art_blobs_conn(&conn)
     }
+}
 
+pub(crate) fn list_cover_art_blobs_conn(
+    conn: &rusqlite::Connection,
+) -> Result<Vec<(CoverArtBlob, Option<PathBuf>)>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT art_hash, mime_type, byte_size, local_cached_path
+         FROM cover_art_blobs
+         ORDER BY art_hash ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, Option<String>>(3)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (art_hash, mime_type, byte_size, local_cached_path) = row?;
+        out.push((
+            CoverArtBlob {
+                art_hash,
+                mime_type,
+                byte_size,
+                r2_key: None,
+                created_at: Utc::now(),
+            },
+            local_cached_path.map(PathBuf::from),
+        ));
+    }
+    Ok(out)
+}
+
+impl LocalStore {
     pub fn cache_cover_art(
         &self,
         library_root: &Path,

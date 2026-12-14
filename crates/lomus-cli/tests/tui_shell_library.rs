@@ -1,0 +1,650 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use lomus_cli::tui::app::{AppEffect, AppMessage, TuiApp, TuiBackend, spawn_effect};
+use lomus_cli::tui::state::{ActiveView, InputMode, LibraryPane, ModalKind};
+use lomus_cli::tui::theme::Theme;
+use lomus_core::{
+    CredentialStore, FsOps, LocalStore, MemoryCatalogServer, MemoryCredentialStore,
+    MemoryDeviceDiscovery, RealFsOps, SessionAdapters, SyncMode, SyncSession,
+};
+use lomus_server::{ServerConfig, router};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::style::Color;
+use sqlx::PgPool;
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+fn press(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+fn repeat(code: KeyCode) -> KeyEvent {
+    KeyEvent::new_with_kind(code, KeyModifiers::NONE, KeyEventKind::Repeat)
+}
+
+fn type_str(app: &mut TuiApp, text: &str) {
+    for ch in text.chars() {
+        app.handle_key_event(press(KeyCode::Char(ch)));
+    }
+}
+
+fn render_text(app: &TuiApp, width: u16, height: u16) -> String {
+    let backend = TestBackend::new(width, height);
+    let mut term = Terminal::new(backend).unwrap();
+    term.draw(|f| app.render(f)).unwrap();
+    let buf = term.backend().buffer();
+    let mut out = String::new();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            out.push_str(buf[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn write_minimal_flac(path: &Path, md5: [u8; 16]) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    let mut buf = Vec::with_capacity(42);
+    buf.extend_from_slice(b"fLaC");
+    buf.extend_from_slice(&[0x80, 0x00, 0x00, 0x22]);
+    buf.extend_from_slice(&4096u16.to_be_bytes());
+    buf.extend_from_slice(&4096u16.to_be_bytes());
+    buf.extend_from_slice(&[0u8; 6]);
+    let packed: u64 = (44100u64 << 44) | (1u64 << 41) | (15u64 << 36) | 44100u64;
+    buf.extend_from_slice(&packed.to_be_bytes());
+    buf.extend_from_slice(&md5);
+    fs::write(path, buf).unwrap();
+}
+
+struct TuiHarness {
+    _tmp: TempDir,
+    lib_root: std::path::PathBuf,
+    store: LocalStore,
+    server: MemoryCatalogServer,
+    backend: TuiBackend,
+}
+
+impl TuiHarness {
+    fn uninitialized() -> Self {
+        let tmp = TempDir::new().unwrap();
+        let lib_root = tmp.path().join("library");
+        let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+        let creds = Arc::new(MemoryCredentialStore::new());
+        let backend = TuiBackend::from_store(store.clone(), creds);
+        Self {
+            _tmp: tmp,
+            lib_root,
+            store,
+            server: MemoryCatalogServer::new(),
+            backend,
+        }
+    }
+
+    fn seeded() -> Self {
+        let tmp = TempDir::new().unwrap();
+        let device_id = Uuid::new_v4();
+        let lib_root = tmp.path().join("library");
+        fs::create_dir_all(&lib_root).unwrap();
+
+        let server = MemoryCatalogServer::new();
+        server.register_device(device_id, "desktop", "linux");
+        let remote = Arc::new(server.connect(device_id));
+
+        let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+        store
+            .set_device_registration(device_id, "https://memory.catalog.test", &lib_root)
+            .unwrap();
+        store.set_sync_mode(SyncMode::LocalOnly).unwrap();
+
+        let creds = Arc::new(MemoryCredentialStore::new());
+        creds.save_token(device_id, "mem-token").unwrap();
+
+        write_minimal_flac(&lib_root.join("Ambient").join("drift.flac"), [0x01; 16]);
+        write_minimal_flac(&lib_root.join("Ambient").join("mist.flac"), [0x02; 16]);
+        write_minimal_flac(&lib_root.join("Jazz").join("blue_train.flac"), [0x03; 16]);
+        write_minimal_flac(&lib_root.join("Jazz").join("so_what.flac"), [0x04; 16]);
+
+        let session = SyncSession::open_with(
+            store.clone(),
+            creds.clone(),
+            SessionAdapters {
+                remote: Some(remote.clone()),
+                fs_ops: Arc::new(RealFsOps),
+                discovery: Arc::new(MemoryDeviceDiscovery::new()),
+                ..SessionAdapters::default()
+            },
+        )
+        .unwrap();
+        session.scan_library().unwrap();
+
+        let backend = TuiBackend {
+            store: store.clone(),
+            credentials: creds,
+            fs_ops: Arc::new(RealFsOps),
+            remote_override: Some(remote),
+            discovery_override: Some(Arc::new(MemoryDeviceDiscovery::new())),
+        };
+
+        Self {
+            _tmp: tmp,
+            lib_root,
+            store,
+            server,
+            backend,
+        }
+    }
+}
+
+#[test]
+fn uninitialized_renders_inline_guidance_and_handles_all_breakpoints_including_0x0() {
+    let h = TuiHarness::uninitialized();
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 120, 40).unwrap();
+
+    for (w, h_rows) in [(140, 40), (100, 30), (60, 24)] {
+        app.handle_resize(w, h_rows);
+        let text = render_text(&app, w, h_rows);
+        assert!(text.contains("Device not initialized"), "width={w}");
+    }
+
+    // 0x0 must never panic.
+    let zero = render_text(&app, 0, 0);
+    assert!(zero.is_empty());
+
+    // Below 40x12 renders too-small guard and q still quits cleanly.
+    app.handle_resize(35, 10);
+    let tiny = render_text(&app, 35, 10);
+    assert!(tiny.contains("Terminal too small"));
+    app.handle_key_event(press(KeyCode::Char('q')));
+    assert!(app.should_quit);
+}
+
+#[test]
+fn shell_tabs_help_overlay_scroll_and_exact_cursor_restoration() {
+    let h = TuiHarness::seeded();
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 40).unwrap();
+
+    // Move Track cursor down twice.
+    app.handle_key_event(press(KeyCode::Char('j')));
+    app.handle_key_event(press(KeyCode::Char('j')));
+    assert_eq!(app.track_cursor, 2);
+
+    // Tab views 2, 3, 4 render honest read-only summaries.
+    app.handle_key_event(press(KeyCode::Char('2')));
+    assert_eq!(app.active_view, ActiveView::SyncAndServe);
+    assert!(render_text(&app, 140, 40).contains("SYNC & LAN SERVE"));
+
+    app.handle_key_event(press(KeyCode::Char('3')));
+    assert_eq!(app.active_view, ActiveView::Hygiene);
+    assert!(render_text(&app, 140, 40).contains("HYGIENE"));
+
+    app.handle_key_event(press(KeyCode::Char('4')));
+    assert_eq!(app.active_view, ActiveView::DevicesAndTrash);
+    assert!(render_text(&app, 140, 40).contains("DEVICES & TRASH"));
+
+    app.handle_key_event(press(KeyCode::Char('1')));
+    assert_eq!(app.active_view, ActiveView::Library);
+
+    // Open '?' Help Overlay: context-first order puts TRACKS PANE before GLOBAL SHELL.
+    app.handle_key_event(press(KeyCode::Char('?')));
+    let help_frame = render_text(&app, 140, 40);
+    let tracks_pos = help_frame.find("TRACKS PANE (FOCUSED)").unwrap();
+    let global_pos = help_frame.find("GLOBAL SHELL").unwrap();
+    assert!(tracks_pos < global_pos);
+
+    // Scroll Help and close via Esc, verifying exact cursor & focus restored.
+    app.handle_key_event(press(KeyCode::Char('j')));
+    app.handle_key_event(press(KeyCode::Esc));
+    assert_eq!(app.mode, InputMode::Browse);
+    assert_eq!(app.track_cursor, 2);
+
+    // Re-open Help and verify 'q' closes Help cleanly without quitting the app.
+    app.handle_key_event(press(KeyCode::Char('?')));
+    assert!(matches!(
+        app.mode,
+        InputMode::ModalOverlay(ModalKind::Help { .. })
+    ));
+    app.handle_key_event(press(KeyCode::Char('q')));
+    assert_eq!(app.mode, InputMode::Browse);
+    assert!(!app.should_quit);
+}
+
+#[test]
+fn strict_input_isolation_and_live_filter() {
+    let h = TuiHarness::seeded();
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 40).unwrap();
+    assert_eq!(app.filtered_track_indices.len(), 4);
+
+    // Enter Filter mode; typing 'q', 'j', 's', '1' must never quit, move cursor, sync, or switch tab!
+    app.handle_key_event(press(KeyCode::Char('/')));
+    assert_eq!(app.mode, InputMode::Filter);
+    type_str(&mut app, "qjs1");
+    assert!(!app.should_quit);
+    assert_eq!(app.active_view, ActiveView::Library);
+    assert!(app.sync_in_flight_req_id.is_none());
+    assert_eq!(app.filter_input.value, "qjs1");
+    assert_eq!(app.filtered_track_indices.len(), 0);
+
+    // Esc clears filter cleanly.
+    app.handle_key_event(press(KeyCode::Esc));
+    assert_eq!(app.mode, InputMode::Browse);
+    assert_eq!(app.filtered_track_indices.len(), 4);
+
+    // Filter for "blue" and Keep with Enter.
+    app.handle_key_event(press(KeyCode::Char('/')));
+    type_str(&mut app, "blue");
+    app.handle_key_event(press(KeyCode::Enter));
+    assert_eq!(app.mode, InputMode::Browse);
+    assert_eq!(app.filtered_track_indices.len(), 1);
+    let view = render_text(&app, 140, 40);
+    assert!(view.contains("blue_train.flac"));
+}
+
+#[test]
+fn playlist_crud_modals_64b_preview_and_cancel_default_safety() {
+    let h = TuiHarness::seeded();
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 40).unwrap();
+
+    // Focus Playlists pane and open Create modal.
+    app.handle_key_event(press(KeyCode::Tab));
+    app.handle_key_event(press(KeyCode::Char('n')));
+    type_str(&mut app, "Nocturne / Beats?");
+    let modal_view = render_text(&app, 140, 40);
+    assert!(modal_view.contains("Nocturne _ Beats_"));
+    assert!(modal_view.contains("/64B)"));
+    assert!(!app.should_quit); // typing 'n'/'q' inside modal didn't quit!
+
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(h.lib_root.join("Nocturne _ Beats_").is_dir());
+
+    // Rename newly created Playlist (currently focused).
+    app.handle_key_event(press(KeyCode::Char('r')));
+    // Clear existing text with backspaces.
+    for _ in 0..20 {
+        app.handle_key_event(press(KeyCode::Backspace));
+    }
+    type_str(&mut app, "Late Night");
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(h.lib_root.join("Late Night").is_dir());
+
+    // Delete Playlist confirmation defaults to [ Cancel ]!
+    app.handle_key_event(press(KeyCode::Char('d')));
+    assert!(matches!(
+        app.mode,
+        InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist {
+            confirm_focused: false,
+            ..
+        })
+    ));
+    // Pressing Enter immediately cancels without deleting!
+    app.handle_key_event(press(KeyCode::Enter));
+    assert_eq!(app.mode, InputMode::Browse);
+    assert!(h.lib_root.join("Late Night").is_dir());
+
+    // Re-open Delete modal, Tab to [ Move to Trash ], Enter confirms!
+    app.handle_key_event(press(KeyCode::Char('d')));
+    app.handle_key_event(press(KeyCode::Tab));
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(!h.lib_root.join("Late Night").exists());
+}
+
+#[test]
+fn space_ignores_repeat_and_morphing_batch_editor_applies_across_breakpoints() {
+    let h = TuiHarness::seeded();
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 40).unwrap();
+
+    // Tracks sort alphabetically: 0=blue_train.flac, 1=drift.flac, 2=mist.flac, 3=so_what.flac.
+    // Repeat Space must not toggle!
+    app.handle_key_event(repeat(KeyCode::Char(' ')));
+    assert!(app.selected_track_ids.is_empty());
+
+    // Select drift.flac (1) and mist.flac (2) via Press Space -> Wide pane morphs into Batch Editor!
+    app.handle_key_event(press(KeyCode::Char('j')));
+    app.handle_key_event(press(KeyCode::Char(' ')));
+    app.handle_key_event(press(KeyCode::Char('j')));
+    app.handle_key_event(press(KeyCode::Char(' ')));
+    assert_eq!(app.selected_track_ids.len(), 2);
+    assert!(app.batch_panel_active);
+
+    let wide_view = render_text(&app, 140, 40);
+    assert!(wide_view.contains("BATCH EDITOR (2 Tracks)"));
+
+    // Tab into Morphing Batch Editor (cursor 0 = first Playlist "Ambient", 1 = "Jazz", 2 = Artist).
+    app.handle_key_event(press(KeyCode::Tab));
+    // Move down to Jazz and toggle Checked.
+    app.handle_key_event(press(KeyCode::Char('j')));
+    app.handle_key_event(press(KeyCode::Char(' ')));
+    // Move down to Artist tag field, press Enter -> InputMode::EditField.
+    app.handle_key_event(press(KeyCode::Char('j')));
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(matches!(app.mode, InputMode::EditField(_)));
+    // Modal input isolation inside EditField: q/j///s stay inside text buffer and do not trigger global shortcuts!
+    type_str(&mut app, "q/s j ");
+    assert!(!app.should_quit);
+    assert!(app.sync_in_flight_req_id.is_none());
+    let edit_frame = render_text(&app, 140, 40);
+    assert!(edit_frame.contains("[EDIT]"));
+    // Discard unsaved field edit with Esc and re-enter with clean Miles Davis value.
+    app.handle_key_event(press(KeyCode::Esc));
+    assert_eq!(app.mode, InputMode::Browse);
+    app.handle_key_event(press(KeyCode::Enter));
+    type_str(&mut app, "Miles Davis");
+    // Tab commits Artist and advances to Album tag field!
+    app.handle_key_event(press(KeyCode::Tab));
+    assert!(matches!(
+        app.mode,
+        InputMode::EditField(ref e) if e.field == lomus_cli::tui::state::BatchTagField::Album
+    ));
+    type_str(&mut app, "Kind of Blue");
+    app.handle_key_event(press(KeyCode::Enter));
+
+    // Apply with 'a'.
+    app.handle_key_event(press(KeyCode::Char('a')));
+
+    // Verify local copy appeared under Jazz/ and tags applied to both tracks in store!
+    assert!(h.lib_root.join("Jazz").join("drift.flac").exists());
+    assert!(h.lib_root.join("Jazz").join("mist.flac").exists());
+    let snap = h.store.effective_library_snapshot().unwrap();
+    let miles_count = snap
+        .track_tags
+        .iter()
+        .filter(|t| t.field_name == "artist" && t.field_value.as_deref() == Some("Miles Davis"))
+        .count();
+    assert_eq!(miles_count, 2);
+
+    // Resize to Medium (100x30) and press 'b' -> opens DetailDrawer Batch modal!
+    app.handle_resize(100, 30);
+    app.handle_key_event(press(KeyCode::Char('b')));
+    assert_eq!(app.mode, InputMode::ModalOverlay(ModalKind::DetailDrawer));
+    let medium_drawer = render_text(&app, 100, 30);
+    assert!(medium_drawer.contains("BATCH EDITOR (2 Tracks)"));
+}
+
+#[tokio::test]
+async fn async_sync_with_server_and_monotonic_request_id_discards_stale_snapshot() {
+    let h = TuiHarness::seeded();
+    let mut app = TuiApp::new(h.backend.clone(), Theme::new(false), 140, 40).unwrap();
+
+    // Newer snapshot arrives first at request_id = 5.
+    let fresh_data = h.backend.load_library_data().unwrap();
+    app.apply_message(AppMessage::SnapshotLoaded {
+        request_id: 5,
+        result: Ok(fresh_data),
+    });
+    assert_eq!(app.latest_snapshot_req_id, 5);
+
+    // Stale snapshot at request_id = 2 with empty library MUST be discarded!
+    app.apply_message(AppMessage::SnapshotLoaded {
+        request_id: 2,
+        result: Ok(Default::default()),
+    });
+    assert_eq!(app.data.tracks.len(), 4);
+
+    // Trigger background sync via 's'.
+    let effect = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
+    assert!(matches!(effect, AppEffect::RunSync { .. }));
+    assert!(app.sync_in_flight_req_id.is_some());
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    spawn_effect(&app.backend, &tx, effect);
+    let msg = rx.recv().await.unwrap();
+    app.apply_message(msg);
+
+    assert!(app.sync_in_flight_req_id.is_none());
+    assert!(app.data.last_pulled_seq > 0);
+    assert_eq!(app.data.pending_outbox_count, 0);
+    assert_eq!(h.server.snapshot().tracks.len(), 4);
+}
+
+#[test]
+fn no_color_renders_reset_colors_only_and_keeps_glyphs() {
+    let h = TuiHarness::seeded();
+    let app = TuiApp::new(h.backend, Theme::new(true), 140, 40).unwrap();
+    let backend = TestBackend::new(140, 40);
+    let mut term = Terminal::new(backend).unwrap();
+    term.draw(|f| app.render(f)).unwrap();
+
+    let buf = term.backend().buffer();
+    let mut saw_focus = false;
+    let mut saw_diamond = false;
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            let cell = &buf[(x, y)];
+            assert_eq!(cell.fg, Color::Reset, "fg at ({x},{y})");
+            assert_eq!(cell.bg, Color::Reset, "bg at ({x},{y})");
+            if cell.symbol() == "▸" {
+                saw_focus = true;
+            }
+            if cell.symbol() == "◆" {
+                saw_diamond = true;
+            }
+        }
+    }
+    assert!(saw_focus);
+    assert!(saw_diamond);
+}
+
+#[test]
+fn single_track_inspector_playlist_membership_toggle_and_narrow_drawer() {
+    let h = TuiHarness::seeded();
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 40).unwrap();
+
+    // Focused Track 0 is blue_train.flac (in Jazz, NOT in Ambient).
+    // Tab once -> Inspector pane; Ambient is row 0; press Enter -> adds Ambient membership & copies file!
+    app.handle_key_event(press(KeyCode::Tab));
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(h.lib_root.join("Ambient").join("blue_train.flac").is_file());
+
+    // Resize to Narrow (60x24) -> [p] opens NarrowPlaylistDrawer, Esc closes cleanly.
+    app.handle_resize(60, 24);
+    app.handle_key_event(press(KeyCode::Char('p')));
+    assert_eq!(
+        app.mode,
+        InputMode::ModalOverlay(ModalKind::NarrowPlaylistDrawer)
+    );
+    let drawer = render_text(&app, 60, 24);
+    assert!(drawer.contains("All Tracks"));
+    app.handle_key_event(press(KeyCode::Esc));
+    assert_eq!(app.mode, InputMode::Browse);
+}
+
+#[test]
+fn cli_entrypoint_dispatches_bare_and_tui_while_preserving_subcommands() {
+    use clap::Parser;
+    use lomus_cli::{Cli, Command};
+
+    let bare = Cli::try_parse_from(["lomus"]).unwrap();
+    assert!(bare.is_tui_command());
+    assert!(bare.command.is_none());
+
+    let explicit = Cli::try_parse_from(["lomus", "--data-dir", "/tmp/lomus-test", "tui"]).unwrap();
+    assert!(explicit.is_tui_command());
+    assert!(matches!(explicit.command, Some(Command::Tui)));
+    assert_eq!(
+        explicit.data_dir.as_deref(),
+        Some(Path::new("/tmp/lomus-test"))
+    );
+
+    let sync_cmd = Cli::try_parse_from(["lomus", "sync"]).unwrap();
+    assert!(!sync_cmd.is_tui_command());
+}
+
+#[derive(Default)]
+struct LockingRenameFsOps {
+    lock_renames: AtomicBool,
+}
+
+impl FsOps for LockingRenameFsOps {
+    fn rename_file(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealFsOps.rename_file(from, to)
+    }
+
+    fn is_sharing_violation(&self, err: &io::Error) -> bool {
+        err.kind() == io::ErrorKind::PermissionDenied || RealFsOps.is_sharing_violation(err)
+    }
+
+    fn retry_delays(&self) -> Vec<std::time::Duration> {
+        vec![std::time::Duration::ZERO]
+    }
+
+    fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if self.lock_renames.load(Ordering::SeqCst) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "locked by external player",
+            ));
+        }
+        RealFsOps.rename_dir(from, to)
+    }
+}
+
+#[tokio::test]
+async fn narrow_tab_cycling_membership_badges_hygiene_count_and_grapheme_truncation() {
+    let h = TuiHarness::seeded();
+    // Add a long Unicode Canonical Filename to verify TestBackend middle-ellipsize preservation.
+    let long_name = "01 - Très Lǒng Track Name For Terminal Width Boundary Check (Live).flac";
+    write_minimal_flac(&h.lib_root.join("Ambient").join(long_name), [0x55; 16]);
+    let session = SyncSession::open_with(
+        h.store.clone(),
+        h.backend.credentials.clone(),
+        SessionAdapters {
+            remote: h.backend.remote_override.clone(),
+            ..SessionAdapters::default()
+        },
+    )
+    .unwrap();
+    session.scan_library().unwrap();
+    session.sync().await.unwrap();
+
+    let fs_mock = Arc::new(LockingRenameFsOps::default());
+    let mut backend = h.backend.clone();
+    backend.fs_ops = fs_mock.clone();
+
+    let mut app = TuiApp::new(backend, Theme::new(false), 120, 40).unwrap();
+
+    // Wide 120: Hygiene(5) count, [NORMAL] footer pill, All Tracks Playlist Membership badges, and middle-ellipsized filename.
+    let wide_120 = render_text(&app, 120, 40);
+    assert!(wide_120.contains("[3] Hygiene(5)"));
+    assert!(wide_120.contains("[NORMAL]"));
+    assert!(wide_120.contains("[Ambient]"));
+    assert!(wide_120.contains("[Jazz]"));
+    assert!(wide_120.contains("…") && wide_120.contains(".flac"));
+
+    // Medium 100 still renders Membership badges in Tracks list.
+    let med_100 = render_text(&app, 100, 30);
+    assert!(med_100.contains("[Ambient]") || med_100.contains("[Jazz]"));
+
+    // Narrow 60x24: collapsed top bar ([1] Lib, [3] Hyg(5), [4] Dev), 1-row breadcrumb, Tab cycles Tracks -> Inspector -> Playlists.
+    app.handle_resize(60, 24);
+    let narrow_tracks = render_text(&app, 60, 24);
+    assert!(narrow_tracks.contains("[1] Lib"));
+    assert!(narrow_tracks.contains("[3] Hyg(5)"));
+    assert!(
+        narrow_tracks.contains("Playlists ›  Tracks  ›  Inspector")
+            || (narrow_tracks.contains("Playlists")
+                && narrow_tracks.contains("Tracks")
+                && narrow_tracks.contains("Inspector"))
+    );
+    assert!(narrow_tracks.contains("[Ambient]") || narrow_tracks.contains("[Jazz]"));
+
+    app.handle_key_event(press(KeyCode::Tab));
+    assert_eq!(app.focus, LibraryPane::Inspector);
+    let narrow_insp = render_text(&app, 60, 24);
+    assert!(narrow_insp.contains("TRACK INSPECTOR"));
+
+    app.handle_key_event(press(KeyCode::Tab));
+    assert_eq!(app.focus, LibraryPane::Playlists);
+    let narrow_pl = render_text(&app, 60, 24);
+    assert!(narrow_pl.contains("All Tracks"));
+
+    // Move to custom Playlist ("Ambient") and trigger deferred-lock rename -> surfaces warning banner!
+    app.handle_key_event(press(KeyCode::Char('j')));
+    fs_mock.lock_renames.store(true, Ordering::SeqCst);
+    app.handle_key_event(press(KeyCode::Char('r')));
+    type_str(&mut app, " Locked");
+    app.handle_key_event(press(KeyCode::Enter));
+    let warn_frame = render_text(&app, 120, 40);
+    assert!(warn_frame.contains("Deferred folder rename"));
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn tui_syncs_with_real_lomus_server_over_http(pool: PgPool) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app_router = router(
+        pool.clone(),
+        ServerConfig {
+            bootstrap_secret: "tui-secret".to_string(),
+            r2: None,
+        },
+    );
+    tokio::spawn(async move {
+        axum::serve(listener, app_router).await.unwrap();
+    });
+    let server_url = format!("http://{addr}");
+
+    let tmp = TempDir::new().unwrap();
+    let data_dir = tmp.path().join("data");
+    let lib_root = tmp.path().join("library");
+    fs::create_dir_all(&lib_root).unwrap();
+    write_minimal_flac(&lib_root.join("Ambient").join("rain.flac"), [0x77; 16]);
+
+    lomus_cli::run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_dir.to_str().unwrap(),
+            "init",
+            "--server-url",
+            &server_url,
+            "--name",
+            "tui-pc",
+            "--platform",
+            "linux",
+            "--library-root",
+            lib_root.to_str().unwrap(),
+            "--bootstrap-secret",
+            "tui-secret",
+        ],
+        lomus_cli::CliRunOptions {
+            use_os_keyring: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    let store = LocalStore::open(data_dir.join("lomus.db")).unwrap();
+    let creds: Arc<dyn CredentialStore> = Arc::new(lomus_cli::DesktopCredentialStore::file_only(
+        data_dir.join("credentials.json"),
+    ));
+    let session =
+        SyncSession::open_with(store.clone(), creds.clone(), SessionAdapters::default()).unwrap();
+    session.scan_library().unwrap();
+
+    let backend = TuiBackend::from_store(store, creds);
+    let mut app = TuiApp::new(backend, Theme::new(false), 120, 40).unwrap();
+    let before = render_text(&app, 120, 40);
+    assert!(before.contains("rain.flac"));
+    assert!(app.data.pending_outbox_count > 0);
+    assert!(before.contains("Outbox"));
+
+    let effect = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    spawn_effect(&app.backend, &tx, effect);
+    let msg = rx.recv().await.unwrap();
+    app.apply_message(msg);
+
+    let after = render_text(&app, 120, 40);
+    assert!(after.contains("Synced"));
+    assert_eq!(app.data.pending_outbox_count, 0);
+    assert!(app.data.last_pulled_seq > 0);
+}

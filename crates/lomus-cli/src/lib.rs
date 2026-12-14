@@ -1,4 +1,5 @@
 mod credentials;
+pub mod tui;
 
 pub use credentials::{
     DesktopCredentialStore, FileCredentialStore, KeyringError, KeyringPort, OsKeyringPort,
@@ -32,11 +33,20 @@ pub struct Cli {
     pub data_dir: Option<PathBuf>,
 
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
+}
+
+impl Cli {
+    /// Returns `true` when bare `lomus` or `lomus tui` should launch the Desktop TUI.
+    pub fn is_tui_command(&self) -> bool {
+        matches!(self.command, None | Some(Command::Tui))
+    }
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Launch the interactive Desktop TUI (default when no subcommand is given).
+    Tui,
     /// Register this Device with lomus-server and persist local Library Root state.
     Init {
         #[arg(long, env = "LOMUS_SERVER_URL")]
@@ -254,7 +264,17 @@ async fn run_with_confirm_opt(
         DesktopCredentialStore::file_only(credentials_path)
     });
 
-    match cli.command {
+    let command = match cli.command {
+        None | Some(Command::Tui) => {
+            crate::tui::run_interactive_tui(crate::tui::TuiBackend::from_store(store, credentials))
+                .await?;
+            return Ok(String::new());
+        }
+        Some(cmd) => cmd,
+    };
+
+    match command {
+        Command::Tui => unreachable!("handled above"),
         Command::Init {
             server_url,
             name,

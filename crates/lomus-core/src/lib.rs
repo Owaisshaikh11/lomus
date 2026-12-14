@@ -22,10 +22,11 @@ pub use audio::{
 
 pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{
-    ALL_TRACK_TAG_FIELDS, BlobDeliveryState, BlobKind, CONFLICT_PRUNE_DAYS, CatalogEntityType,
-    ConflictKind, ConflictResolution, CoverArtBlob, DEFAULT_MAX_CLOCK_SKEW_SECS, DuplicateIgnore,
-    LocalFileRecord, LocalTrashEntry, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind,
-    PendingFsOpPayload, Playlist, PlaylistMembership, ScanSummary, SyncConflict, SyncMode,
+    ALL_TRACK_TAG_FIELDS, BatchTrackUpdate, BatchTrackUpdateResult, BlobDeliveryState, BlobKind,
+    CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictKind, ConflictResolution, CoverArtBlob,
+    DEFAULT_MAX_CLOCK_SKEW_SECS, DuplicateIgnore, LibrarySnapshot, LocalFileRecord,
+    LocalTrashEntry, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload,
+    Playlist, PlaylistMembership, RenamePlaylistResult, ScanSummary, SyncConflict, SyncMode,
     SyncOutboxItem, TRASH_RETENTION_DAYS, Track, TrackTag, truncate_utc_micros,
     validate_track_tag_field,
 };
@@ -72,9 +73,10 @@ pub use store::LocalStore;
 pub use sync::{
     InitOptions, PairOptions, SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
     SessionAdapters, SyncOptions, SyncRunOptions, SyncSession, SyncSummary, TransferRetryPolicy,
-    apply_seed_reconciliation, build_pairing_uri, consolidate_duplicates, ignore_duplicate_pair,
-    init_device, list_devices, mint_pairing_code, pair_device, plan_seed_reconciliation,
-    reconcile_seed_library, remove_duplicate_ignore, resolve_conflict, restore_trashed_track,
-    revoke_device, rotate_tls_identity, sync_device, sync_device_with_options,
-    update_canonical_filename, update_track_tags,
+    apply_seed_reconciliation, batch_update_tracks, build_pairing_uri, consolidate_duplicates,
+    create_playlist, ignore_duplicate_pair, init_device, list_devices, mint_pairing_code,
+    pair_device, plan_seed_reconciliation, reconcile_seed_library, remove_duplicate_ignore,
+    rename_playlist, resolve_conflict, restore_trashed_track, revoke_device, rotate_tls_identity,
+    sync_device, sync_device_with_options, tombstone_playlist, update_canonical_filename,
+    update_track_tags,
 };

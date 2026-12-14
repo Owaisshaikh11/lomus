@@ -352,6 +352,47 @@ impl SyncSession {
         update_canonical_filename_with(&mut ctx, self.inner.device_id, track_id, new_filename)
     }
 
+    /// Creates a new **Playlist** using the session's workspace and queues sync outbox.
+    pub fn create_playlist(&self, raw_name: &str) -> Result<crate::Playlist, CoreError> {
+        super::library::create_playlist_with(
+            &self.inner.store,
+            self.inner.device_id,
+            &self.inner.library_root,
+            raw_name,
+        )
+    }
+
+    /// Renames an active **Playlist** using the session's `FsOps` and queues sync outbox.
+    pub fn rename_playlist(
+        &self,
+        playlist_id: Uuid,
+        raw_new_name: &str,
+    ) -> Result<crate::RenamePlaylistResult, CoreError> {
+        let mut ctx = self.disk_context();
+        super::library::rename_playlist_with(
+            &mut ctx,
+            self.inner.device_id,
+            playlist_id,
+            raw_new_name,
+        )
+    }
+
+    /// Tombstones an active **Playlist** using the session's `FsOps`, cascading orphaned **Tracks** to trash.
+    pub fn tombstone_playlist(&self, playlist_id: Uuid) -> Result<Vec<String>, CoreError> {
+        let mut ctx = self.disk_context();
+        super::library::tombstone_playlist_with(&mut ctx, self.inner.device_id, playlist_id)
+    }
+
+    /// Applies a uniform [`crate::BatchTrackUpdate`] across `track_ids` using the session's `FsOps`.
+    pub fn batch_update_tracks(
+        &self,
+        track_ids: &[Uuid],
+        update: &crate::BatchTrackUpdate<'_>,
+    ) -> Result<crate::BatchTrackUpdateResult, CoreError> {
+        let mut ctx = self.disk_context();
+        super::library::batch_update_tracks_with(&mut ctx, self.inner.device_id, track_ids, update)
+    }
+
     /// Mints a short-lived, single-use pairing code via the session's [`CatalogRemote`].
     pub async fn mint_pairing_code(
         &self,

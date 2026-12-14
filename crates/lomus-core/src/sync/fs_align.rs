@@ -686,7 +686,7 @@ fn build_desired_embedded_tags(
     track_id: Uuid,
     existing_file_path: &Path,
 ) -> Result<EmbeddedTags, CoreError> {
-    let tags = store.list_track_tags(track_id)?;
+    let tags = store.effective_track_tags(track_id)?;
     let mut map: BTreeMap<String, Option<String>> = BTreeMap::new();
     for t in tags {
         if EMBEDDED_TAG_FIELDS.contains(&t.field_name.as_str()) {
@@ -870,7 +870,15 @@ pub(super) fn delete_membership_local_file(
         return trash_or_delete_track_files(ctx, &track);
     }
 
-    let playlist_name_ci = playlist.name.to_lowercase();
+    delete_membership_local_file_with(ctx, &playlist.name, &track)
+}
+
+pub(super) fn delete_membership_local_file_with(
+    ctx: &mut SyncDiskContext<'_>,
+    playlist_name: &str,
+    track: &Track,
+) -> Result<(), CoreError> {
+    let playlist_name_ci = playlist_name.to_lowercase();
     let membership_files: Vec<LocalFileRecord> = ctx
         .store
         .list_local_files()?
