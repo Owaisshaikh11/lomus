@@ -16,6 +16,7 @@ Mechanical checks (formatting, `clippy -- -D warnings`, `allow(clippy::...)` ban
   1. Detect and scan already-indexed `<Library Root>` files whose `mtime_ns`/size drifted *before* materializing pulled deltas, so unscanned offline tag edits are not overwritten.
   2. Pull **Catalog** deltas before scanning *new/unindexed* files, so existing Catalog identities match instead of generating conflicting `base_version = 0` creates.
 - **Retire only `applied` outbox items**: After `POST /catalog/mutations`, delete only `sync_outbox` rows matched in `response.applied`—never the entire pre-request snapshot—so a cached idempotency replay never drops items scanned mid-flight.
+- **Cancel unpushed (`version == 0`) outbox rows instead of tombstoning**: Every `tombstone_or_cancel_*` handler (`Track`, `Playlist`, `PlaylistMembership`) must require `base_version > 0` before queuing `MutationOp::Tombstone`; when `version == 0`, delete the local row and remove its `sync_outbox` entry so `lomus-server` never receives a tombstone for an uncreated entity.
 - **Authoritative changelog payloads**: On `POST /catalog/mutations`, build `catalog_changelog.payload` from Postgres `RETURNING` columns rather than echoing raw incoming **Device** JSON.
 - **Snapshot-consistent delta reads & conservative cursor**: Wrap multi-query `GET /catalog/deltas` reads (`MAX(seq)` + `WHERE seq > $1`) in `REPEATABLE READ`, and advance `device_sync_state.last_pulled_seq` only up to `since_seq` (sequences the **Device** already committed).
 - **SQLite `BEGIN IMMEDIATE` migrations**: Set `WAL`, `foreign_keys = ON`, and `busy_timeout` on open, then read `PRAGMA user_version` *inside* `BEGIN IMMEDIATE` before applying migrations.
@@ -24,3 +25,4 @@ Mechanical checks (formatting, `clippy -- -D warnings`, `allow(clippy::...)` ban
 
 - **Atomic `0o600` secret creation**: Create local credential/key files with `0o600` mode at open time (`OpenOptionsExt::mode(0o600)` + temp-file rename), never `fs::write` followed by `set_permissions`.
 - **Typed library errors, contextual CLI errors**: Use `thiserror` enums in `lomus-core` and `lomus-server` (mapping SQLSTATE `23505` constraints to structured `409` codes), and `anyhow` in `lomus-cli`.
+- **Surface deferred filesystem-lock warnings (`ADR 0007 §4`)**: Forward `ctx.warnings` from `lomus-core` mutations (`rename_playlist`, `tombstone_*`, `batch_update_*`) and keep `pending_fs_ops` warnings visible in CLI/TUI rather than dropping them or hiding them behind generic success notices.
