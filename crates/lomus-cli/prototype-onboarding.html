@@ -1,0 +1,2268 @@
+<!DOCTYPE html>
+<!--
+  THROW-AWAY UI PROTOTYPE (v2) — Lomus TUI Onboarding Wordmark & Sanctuary Flow
+  Plan: Two typographic wordmark variants rendered into authentic 2x4 Unicode Braille
+  subpixels (U+2800..U+28FF) inside a simulated ratatui terminal viewport, switchable
+  via ?variant=A|B and the floating bottom bar:
+    - Variant A: Monoton (4-lane Art Deco grooved strokes, left-to-right stroke draw)
+    - Variant B: Moirai One (continuous monoline + ordered 4x4 Bayer dither fill)
+  Followed by a unified 4-stage ultra-minimal onboarding flow adhering strictly to
+  GLOSSARY.md and DESIGN.md.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lomus TUI Onboarding — Monoton vs Moirai One Braille Prototype</title>
+  <style>
+    :root {
+      --mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace;
+      --ui-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+      /* Lab chrome (visually separate from terminal viewport) */
+      --lab-bg: #07090d;
+      --lab-surface: #0e1219;
+      --lab-border: #1e2531;
+      --lab-text: #d4dce8;
+      --lab-muted: #768399;
+      --lab-accent: #5ea8ff;
+
+      /* Terminal canvas defaults (Dark) */
+      --term-bg: #0b0e14;
+      --term-bar: #0f131b;
+      --ink-primary: #dce8ff;
+      --ink-muted: #6e7787;
+      --hairline: #262e3d;
+
+      /* Active wordmark / accent palette (Braun Nocturne default) */
+      --wm-c0: #3E7BFF;
+      --wm-c1: #5EA8FF;
+      --wm-c2: #6E7BF2;
+      --wm-c3: #DCE8FF;
+      --wm-tip: #64D2FF;
+      --ui-accent: #5EA8FF;
+
+      /* Semantic status colors (always paired with glyphs per DESIGN.md) */
+      --status-synced: #4e9a65;
+      --status-warn: #e0a526;
+      --status-error: #c94f4f;
+
+      /* Terminal responsive geometry */
+      --term-cols: 128;
+      --term-font-size: 13.5px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--lab-bg);
+      color: var(--lab-text);
+      font-family: var(--ui-sans);
+      font-size: 12.5px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── Lean Top Lab Bar ────────────────────────────────────────────────── */
+    .lab-wrap {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 14px 20px 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .lab-bar {
+      width: 100%;
+      background: var(--lab-surface);
+      border: 1px solid var(--lab-border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 16px;
+      justify-content: space-between;
+    }
+
+    .lab-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--lab-text);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .lab-tag {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--lab-accent);
+      background: rgba(94, 168, 255, 0.12);
+      border: 1px solid rgba(94, 168, 255, 0.28);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    .lab-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+    }
+
+    .ctrl-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ctrl-label {
+      font-size: 11px;
+      color: var(--lab-muted);
+      white-space: nowrap;
+    }
+
+    .lab-select, .lab-btn {
+      font-family: var(--ui-sans);
+      font-size: 11.5px;
+      color: var(--lab-text);
+      background: #141923;
+      border: 1px solid var(--lab-border);
+      border-radius: 5px;
+      padding: 4px 8px;
+      cursor: pointer;
+      outline: none;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+
+    .lab-select:hover, .lab-btn:hover {
+      border-color: #364357;
+      background: #19202d;
+    }
+
+    .lab-btn.active {
+      border-color: var(--lab-accent);
+      color: #ffffff;
+      background: rgba(94, 168, 255, 0.16);
+    }
+
+    /* ── Simulated ratatui Terminal Viewport ─────────────────────────────── */
+    .term-frame {
+      width: min(100%, calc(var(--term-cols) * 1ch + 36px));
+      background: var(--term-bg);
+      color: var(--ink-primary);
+      border: 1px solid #242b38;
+      border-radius: 8px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      transition: width 200ms ease, background-color 180ms ease, color 180ms ease;
+    }
+
+    .term-frame[data-canvas="light"] {
+      border-color: #d0d7e2;
+      box-shadow: 0 20px 56px rgba(15, 23, 42, 0.14);
+    }
+
+    .term-titlebar {
+      height: 28px;
+      padding: 0 12px;
+      background: var(--term-bar);
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      user-select: none;
+    }
+
+    .term-dots {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .term-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ink-muted);
+      opacity: 0.35;
+    }
+
+    .term-viewport {
+      font-family: var(--mono);
+      font-size: var(--term-font-size);
+      line-height: 1.45;
+      padding: 14px 18px 10px;
+      min-height: 540px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    .term-frame[data-width="narrow"] .term-viewport {
+      padding: 12px 10px 8px;
+      min-height: 500px;
+    }
+
+    /* NO_COLOR mode override (DESIGN.md contract) */
+    .term-frame[data-nocolor="true"] {
+      --ui-accent: currentColor;
+      --status-synced: currentColor;
+      --status-warn: currentColor;
+      --status-error: currentColor;
+    }
+
+    /* ── Stage Header / Morphing Sanctuary ───────────────────────────────── */
+    .stage-main {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+    }
+
+    .stage-main.is-welcome {
+      justify-content: center;
+      padding: 18px 0 22px;
+    }
+
+    .stage-main.is-compact {
+      justify-content: flex-start;
+      padding-top: 6px;
+    }
+
+    /* Wordmark block */
+    .wm-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+    }
+
+    .wm-braille {
+      font-family: var(--mono);
+      line-height: 1.06;
+      letter-spacing: 0;
+      white-space: pre;
+      user-select: none;
+      margin: 0;
+      text-align: center;
+    }
+
+    .wm-row {
+      display: block;
+      height: 1.06em;
+    }
+
+    .bc {
+      display: inline-block;
+      width: 1ch;
+      text-align: center;
+    }
+
+    .bc-dim {
+      opacity: 0.72;
+    }
+
+    .term-frame[data-nocolor="true"] .bc-dim {
+      opacity: 0.52;
+    }
+
+    .wm-compact {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 18px;
+      animation: fadeSlideUp 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .wm-compact-mark {
+      font-weight: 700;
+      letter-spacing: 0.42em;
+      padding-left: 0.42em;
+      color: var(--wm-c3);
+      font-size: 1em;
+    }
+
+    .term-frame[data-nocolor="true"] .wm-compact-mark {
+      color: var(--ink-primary);
+    }
+
+    .wm-compact-rule {
+      color: var(--hairline);
+      user-select: none;
+      line-height: 1;
+    }
+
+    .wm-compact-sub {
+      color: var(--ink-muted);
+      font-size: 0.92em;
+    }
+
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Stage 1: Welcome Sanctuary ──────────────────────────────────────── */
+    .welcome-tagline {
+      margin: 18px 0 28px;
+      color: var(--ink-muted);
+      text-align: center;
+      max-width: 100%;
+    }
+
+    .welcome-choices {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      width: min(100%, 44ch);
+    }
+
+    .choice-row {
+      cursor: pointer;
+      padding: 2px 0;
+      outline: none;
+      user-select: none;
+    }
+
+    .choice-head {
+      display: flex;
+      align-items: baseline;
+      gap: 0;
+      white-space: pre-wrap;
+    }
+
+    .choice-cursor {
+      color: var(--ui-accent);
+      font-weight: 700;
+    }
+
+    .choice-title {
+      font-weight: 400;
+      color: var(--ink-primary);
+    }
+
+    .choice-row.is-selected .choice-title {
+      font-weight: 700;
+      color: var(--ui-accent);
+    }
+
+    .term-frame[data-nocolor="true"] .choice-row.is-selected .choice-title {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .choice-desc {
+      color: var(--ink-muted);
+      padding-left: 2ch;
+      font-size: 0.94em;
+    }
+
+    /* ── Stage 2: Borderless Hairline Form ───────────────────────────────── */
+    .form-wrap {
+      width: min(100%, 66ch);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      animation: fadeSlideUp 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 18ch 1fr;
+      gap: 2ch;
+      align-items: baseline;
+    }
+
+    .term-frame[data-width="narrow"] .form-row {
+      grid-template-columns: 1fr;
+      gap: 2px;
+    }
+
+    .field-label {
+      color: var(--ink-muted);
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .form-row.is-focused .field-label {
+      color: var(--ui-accent);
+      font-weight: 700;
+    }
+
+    .field-control {
+      display: flex;
+      align-items: center;
+      gap: 1ch;
+      border-bottom: 1px solid var(--hairline);
+      padding-bottom: 2px;
+      min-width: 0;
+    }
+
+    .form-row.is-focused .field-control {
+      border-bottom-color: var(--ui-accent);
+    }
+
+    .term-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--ink-primary);
+      font-family: var(--mono);
+      font-size: inherit;
+      line-height: inherit;
+      padding: 0;
+    }
+
+    .inline-action {
+      background: transparent;
+      border: none;
+      padding: 0;
+      margin: 0;
+      font-family: var(--mono);
+      font-size: inherit;
+      color: var(--ui-accent);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .inline-action:hover {
+      text-decoration: underline;
+    }
+
+    .pill-group {
+      display: inline-flex;
+      gap: 3ch;
+      align-items: center;
+      border-bottom: 1px solid transparent;
+      padding-bottom: 2px;
+      outline: none;
+    }
+
+    .pill-opt {
+      cursor: pointer;
+      color: var(--ink-muted);
+      user-select: none;
+    }
+
+    .pill-opt.is-active {
+      color: var(--ink-primary);
+      font-weight: 700;
+    }
+
+    .pill-opt.is-active .pill-dot {
+      color: var(--ui-accent);
+    }
+
+    .field-note {
+      grid-column: 2;
+      color: var(--status-synced);
+      font-size: 0.92em;
+      margin-top: -6px;
+    }
+
+    .term-frame[data-width="narrow"] .field-note {
+      grid-column: 1;
+    }
+
+    .form-submit-row {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1ch 2ch;
+    }
+
+    .submit-btn {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-family: var(--mono);
+      font-size: inherit;
+      font-weight: 700;
+      color: var(--ui-accent);
+      cursor: pointer;
+    }
+
+    .submit-btn:hover {
+      text-decoration: underline;
+    }
+
+    .status-line {
+      color: var(--ui-accent);
+      margin-top: 6px;
+    }
+
+    /* ── Stage 3: Post-Initialize Add Device QR Gate ─────────────────────── */
+    .gate-wrap {
+      width: min(100%, 72ch);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      animation: fadeSlideUp 240ms ease;
+    }
+
+    .confirm-banner {
+      color: var(--ink-primary);
+    }
+
+    .glyph-synced { color: var(--status-synced); font-weight: 700; }
+    .glyph-warn   { color: var(--status-warn); font-weight: 700; }
+    .glyph-active { color: var(--ui-accent); font-weight: 700; }
+    .text-muted   { color: var(--ink-muted); }
+
+    .qr-panel {
+      margin-top: 4px;
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      gap: 3ch;
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+
+    .qr-ascii {
+      margin: 0;
+      font-family: var(--mono);
+      line-height: 1.0;
+      letter-spacing: 0;
+      color: var(--ink-primary);
+      user-select: all;
+      white-space: pre;
+    }
+
+    .qr-meta {
+      flex: 1 1 26ch;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .kv-line {
+      display: flex;
+      gap: 1.5ch;
+      flex-wrap: wrap;
+    }
+
+    .kv-k {
+      color: var(--ink-muted);
+      min-width: 11ch;
+    }
+
+    .kv-v {
+      color: var(--ink-primary);
+      word-break: break-all;
+    }
+
+    /* ── Stage 4: Device Ready & Seed Reconciliation ─────────────────────── */
+    .ready-wrap {
+      width: min(100%, 68ch);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      animation: fadeSlideUp 240ms ease;
+    }
+
+    .summary-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 0;
+      border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .summary-row {
+      display: grid;
+      grid-template-columns: 16ch 1fr;
+      gap: 2ch;
+    }
+
+    .term-frame[data-width="narrow"] .summary-row {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+
+    .gauge-row {
+      color: var(--ui-accent);
+      white-space: pre-wrap;
+    }
+
+    /* ── Quiet Terminal Footer Hint Line ─────────────────────────────────── */
+    .term-footer {
+      border-top: 1px solid var(--hairline);
+      padding-top: 8px;
+      margin-top: 16px;
+      color: var(--ink-muted);
+      font-size: 0.92em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: center;
+      user-select: none;
+    }
+
+    .key-cap {
+      color: var(--ink-primary);
+      font-weight: 700;
+    }
+
+    /* ── Floating Bottom Variant Switcher (prototype/UI.md) ──────────────── */
+    .proto-switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(15, 20, 30, 0.94);
+      border: 1px solid rgba(94, 168, 255, 0.35);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(10px);
+      color: #e6eefb;
+      font-family: var(--ui-sans);
+      font-size: 12px;
+      user-select: none;
+    }
+
+    .sw-arrow {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e6eefb;
+      border-radius: 999px;
+      width: 26px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 13px;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    .sw-arrow:hover {
+      background: rgba(94, 168, 255, 0.2);
+      border-color: rgba(94, 168, 255, 0.6);
+    }
+
+    .sw-label {
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      padding: 0 4px;
+    }
+
+    .sw-hint {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: #8b9bb4;
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      padding-left: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="lab-wrap">
+    <!-- Lean Top Lab Bar -->
+    <header class="lab-bar" aria-label="Prototype controls">
+      <div class="lab-brand">
+        <span class="lab-tag">Prototype v2</span>
+        <span>Lomus Onboarding · Braille Wordmark Lab</span>
+      </div>
+      <div class="lab-controls">
+        <label class="ctrl-group">
+          <span class="ctrl-label">Palette</span>
+          <select id="ctrl-palette" class="lab-select">
+            <option value="nocturne">Braun Nocturne (Recommended)</option>
+            <option value="cyanotype">Cyanotype Blueprint</option>
+            <option value="vfd">Hi-Fi VFD</option>
+          </select>
+        </label>
+
+        <label class="ctrl-group">
+          <span class="ctrl-label">Width</span>
+          <select id="ctrl-width" class="lab-select">
+            <option value="wide">Wide (128ch)</option>
+            <option value="medium">Medium (92ch)</option>
+            <option value="narrow">Narrow (60ch)</option>
+          </select>
+        </label>
+
+        <label class="ctrl-group">
+          <span class="ctrl-label">Canvas</span>
+          <select id="ctrl-canvas" class="lab-select">
+            <option value="dark">Dark</option>
+            <option value="slate">Deep Slate</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+
+        <button id="ctrl-nocolor" type="button" class="lab-btn" aria-pressed="false">NO_COLOR</button>
+
+        <label class="ctrl-group">
+          <span class="ctrl-label">Stage</span>
+          <select id="ctrl-stage" class="lab-select">
+            <option value="welcome">Welcome</option>
+            <option value="pair-form">Pair Form</option>
+            <option value="init-form">Init Form</option>
+            <option value="add-device">Add Device QR</option>
+            <option value="ready">Ready</option>
+          </select>
+        </label>
+
+        <button id="ctrl-replay" type="button" class="lab-btn">Replay (r)</button>
+      </div>
+    </header>
+
+    <!-- Simulated ratatui Terminal Viewport -->
+    <main id="term-frame" class="term-frame" data-width="wide" data-canvas="dark" data-nocolor="false">
+      <div class="term-titlebar">
+        <div class="term-dots" aria-hidden="true">
+          <span class="term-dot"></span>
+          <span class="term-dot"></span>
+          <span class="term-dot"></span>
+        </div>
+        <span id="term-title">lomus tui — onboarding</span>
+        <span id="term-dims">128×36</span>
+      </div>
+      <div id="term-viewport" class="term-viewport"></div>
+    </main>
+  </div>
+
+  <!-- Floating Bottom Variant Switcher (prototype/UI.md) -->
+  <nav class="proto-switcher" aria-label="Prototype variant switcher">
+    <button id="sw-prev" class="sw-arrow" type="button" title="Previous variant (←)">←</button>
+    <span id="sw-label" class="sw-label">Variant A (Monoton · Stroke Draw)</span>
+    <button id="sw-next" class="sw-arrow" type="button" title="Next variant (→)">→</button>
+    <span class="sw-hint">← / →</span>
+  </nav>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ── 1. Pure-JS Vector-to-Braille Wordmark Rasterizer ────────────────────
+      const BRAILLE_BITS = [
+        [0x01, 0x08],
+        [0x02, 0x10],
+        [0x04, 0x20],
+        [0x40, 0x80],
+      ];
+
+      const BAYER4 = [
+        [ 0,  8,  2, 10],
+        [12,  4, 14,  6],
+        [ 3, 11,  1,  9],
+        [15,  7, 13,  5],
+      ];
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : v > hi ? hi : v;
+      }
+
+      function easeOutCubic(t) {
+        const u = 1 - clamp(t, 0, 1);
+        return 1 - u * u * u;
+      }
+
+      function distToSegment(px, py, ax, ay, bx, by) {
+        const vx = bx - ax, vy = by - ay;
+        const wx = px - ax, wy = py - ay;
+        const len2 = vx * vx + vy * vy;
+        let t = len2 > 0 ? (wx * vx + wy * vy) / len2 : 0;
+        t = clamp(t, 0, 1);
+        const dx = px - (ax + t * vx);
+        const dy = py - (ay + t * vy);
+        return { d: Math.hypot(dx, dy), t };
+      }
+
+      function sampleCubic(p0, p1, p2, p3, steps = 36) {
+        const pts = [];
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const u = 1 - t;
+          pts.push([
+            u*u*u*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t*t*t*p3[0],
+            u*u*u*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t*t*t*p3[1],
+          ]);
+        }
+        return pts;
+      }
+
+      function sampleArc(cx, cy, rx, ry, a0, a1, steps = 44) {
+        const pts = [];
+        for (let i = 0; i <= steps; i++) {
+          const a = a0 + (a1 - a0) * (i / steps);
+          pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+        }
+        return pts;
+      }
+
+      function offsetPolyline(pts, d) {
+        const out = [];
+        for (let i = 0; i < pts.length; i++) {
+          const prev = pts[Math.max(0, i - 1)];
+          const next = pts[Math.min(pts.length - 1, i + 1)];
+          let tx = next[0] - prev[0];
+          let ty = next[1] - prev[1];
+          const len = Math.hypot(tx, ty) || 1;
+          tx /= len; ty /= len;
+          out.push([pts[i][0] - ty * d, pts[i][1] + tx * d]);
+        }
+        return out;
+      }
+
+      function distToPolyline(px, py, pts) {
+        let minD = Infinity;
+        let bestT = 0;
+        const n = pts.length - 1;
+        for (let i = 0; i < n; i++) {
+          const res = distToSegment(px, py, pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1]);
+          if (res.d < minD) {
+            minD = res.d;
+            bestT = (i + res.t) / n;
+          }
+        }
+        return { d: minD, t: bestT };
+      }
+
+      // Variant A (Monoton) geometry: 4 parallel concentric/offset lanes
+      function buildMonotonStrokes(subW, subH) {
+        const sx = subW / 168;
+        const sy = subH / 44;
+        const isNarrow = subW <= 60;
+        const lanes = isNarrow ? 1 : (subW >= 150 ? 4 : 3);
+        const pitch = isNarrow ? 0 : (subW >= 150 ? 2.15 : 2.05);
+        const strokes = [];
+
+        const lX0 = isNarrow ? 2.5 : Math.round(2.5 * sx) + 0.5;
+        const lYBase = isNarrow ? 5.2 : Math.round(40 * sy) + 0.5;
+        const lYTop = isNarrow ? 0.8 : Math.round(3 * sy) + 0.5;
+        const lXEnd = 22.0 * sx;
+        for (let k = 0; k < lanes; k++) {
+          const off = k * pitch;
+          strokes.push({
+            lane: k,
+            pts: [
+              [lX0 + off, lYTop],
+              [lX0 + off, lYBase - off],
+              [lXEnd, lYBase - off],
+            ],
+          });
+        }
+
+        // o: concentric circles
+        const oCx = 41.5 * sx;
+        const oCy = isNarrow ? 3.5 : 26.5 * sy;
+        for (let k = 0; k < lanes; k++) {
+          const off = k * pitch;
+          strokes.push({
+            lane: k,
+            pts: sampleArc(oCx, oCy, 13.8 * sx - off, (isNarrow ? 1.8 : 14.0 * sy) - off, 0, Math.PI * 2, 68),
+          });
+        }
+
+        // m: concentric twin arches with fixed arch center Y
+        const mL = isNarrow ? 61 * sx : Math.round(61 * sx) + 0.5;
+        const halfSpan = (lanes - 1) * 0.5 * pitch;
+        const mSpan = 22.0 * sx;
+        const mM = mL + mSpan;
+        const mR = mL + 2 * mSpan;
+        const r1Outer = (mM + halfSpan - mL) / 2;
+        const acyFixed = isNarrow ? 3.0 : (12.5 * sy + r1Outer);
+
+        for (let k = 0; k < lanes; k++) {
+          const off = k * pitch;
+          const x1 = mL + off;
+          const xMidR = mM + halfSpan - off;
+          const r1 = (xMidR - x1) / 2;
+          const acx1 = (x1 + xMidR) / 2;
+          strokes.push({
+            lane: k,
+            pts: [
+              [x1, lYBase],
+              [x1, acyFixed],
+              ...sampleArc(acx1, acyFixed, r1, isNarrow ? 1.4 : r1, Math.PI, Math.PI * 2, 34),
+              [xMidR, lYBase],
+            ],
+          });
+
+          const xMidL = mM - halfSpan + off;
+          const x2 = mR - off;
+          const r2 = (x2 - xMidL) / 2;
+          const acx2 = (xMidL + x2) / 2;
+          strokes.push({
+            lane: k,
+            pts: [
+              ...sampleArc(acx2, acyFixed, r2, isNarrow ? 1.4 : r2, Math.PI + (isNarrow ? 0 : 0.32), Math.PI * 2, 32),
+              [x2, lYBase],
+            ],
+          });
+        }
+
+        // u: concentric U-curves + right descending stem (aligned to .5 subpixel center)
+        const uL = isNarrow ? 114 * sx : Math.round(114 * sx) + 0.5;
+        const uR = isNarrow ? (uL + 26.5 * sx) : Math.round(140 * sx) + 0.5;
+        const uTop = isNarrow ? 1.7 : 12.5 * sy;
+        const rUOuter = (uR - uL) / 2;
+        const uCyFixed = isNarrow ? 3.5 : (lYBase - rUOuter);
+        for (let k = 0; k < lanes; k++) {
+          const off = k * pitch;
+          const lx = uL + off;
+          const rx = uR - off;
+          const r = (rx - lx) / 2;
+          strokes.push({
+            lane: k,
+            pts: [
+              [lx, uTop],
+              [lx, uCyFixed],
+              ...sampleArc((lx + rx) / 2, uCyFixed, r, isNarrow ? 1.7 : r, Math.PI, 0, 34),
+              [rx, uTop],
+            ],
+          });
+        }
+
+        // s: offset S-curve
+        const sSpine = [
+          ...sampleCubic([164.0 * sx, 16.5 * sy], [158.5 * sx, 14.5 * sy], [150.0 * sx, 15.5 * sy], [150.0 * sx, 20.5 * sy], 22),
+          ...sampleCubic([150.0 * sx, 20.5 * sy], [149.5 * sx, 26.0 * sy], [164.0 * sx, 26.5 * sy], [164.0 * sx, 32.0 * sy], 22).slice(1),
+          ...sampleCubic([164.0 * sx, 32.0 * sy], [164.0 * sx, 37.5 * sy], [154.5 * sx, 38.5 * sy], [148.0 * sx, 36.0 * sy], 22).slice(1),
+        ];
+        for (let k = 0; k < lanes; k++) {
+          const off = (k - (lanes - 1) * 0.5) * pitch;
+          strokes.push({ lane: k, pts: offsetPolyline(sSpine, off) });
+        }
+
+        return strokes;
+      }
+
+      // Variant B (Moirai One) geometry: continuous curled spines with letter order + parameter t
+      function buildMoiraiSpines(subW, subH) {
+        const sx = subW / 168;
+        const sy = subH / 44;
+        const isNarrow = subW <= 60;
+        const R = isNarrow ? 0.52 : 3.25 * ((sx + sy) * 0.5);
+        const spines = [];
+
+        // Letter 0: L
+        spines.push({
+          letter: 0,
+          pts: [
+            [5.8 * sx, 5.5 * sy],
+            [5.8 * sx, 32.5 * sy],
+            ...sampleCubic([5.8 * sx, 32.5 * sy], [5.8 * sx, 38.5 * sy], [8.5 * sx, 38.5 * sy], [14.0 * sx, 38.5 * sy], 14).slice(1),
+            [17.5 * sx, 38.5 * sy],
+            ...sampleArc(17.8 * sx, 35.4 * sy, 3.1 * sx, 3.1 * sy, Math.PI * 0.5, -Math.PI * 0.35, 14).slice(1),
+          ],
+        });
+
+        // Letter 1: o
+        spines.push({
+          letter: 1,
+          pts: sampleArc(41.0 * sx, 26.5 * sy, 10.2 * sx, isNarrow ? 1.8 / sy * sy : 10.2 * sy, -Math.PI * 0.5, Math.PI * 1.5, 56),
+        });
+
+        // Letter 2: m
+        spines.push({
+          letter: 2,
+          pts: [
+            ...sampleArc(61.5 * sx, 35.8 * sy, 2.5 * sx, 2.5 * sy, Math.PI * 0.9, Math.PI * 0.05, 10),
+            [64.0 * sx, 22.0 * sy],
+            ...sampleArc(72.6 * sx, 22.0 * sy, 8.6 * sx, 8.2 * sy, Math.PI, Math.PI * 2, 22).slice(1),
+            [81.2 * sx, 37.8 * sy],
+          ],
+        });
+        spines.push({
+          letter: 2.35,
+          pts: [
+            [81.2 * sx, 22.8 * sy],
+            ...sampleArc(89.9 * sx, 22.0 * sy, 8.7 * sx, 8.2 * sy, Math.PI, Math.PI * 2, 22),
+            [98.6 * sx, 35.8 * sy],
+            ...sampleArc(101.1 * sx, 35.8 * sy, 2.5 * sx, 2.5 * sy, Math.PI, -Math.PI * 0.08, 12).slice(1),
+          ],
+        });
+
+        // Letter 3: u
+        spines.push({
+          letter: 3,
+          pts: [
+            ...sampleArc(113.5 * sx, 16.8 * sy, 2.4 * sx, 2.4 * sy, Math.PI * 1.1, Math.PI * 2, 10),
+            [115.9 * sx, 28.5 * sy],
+            ...sampleArc(124.5 * sx, 28.5 * sy, 8.6 * sx, 8.8 * sy, Math.PI, 0, 26).slice(1),
+            [133.1 * sx, 16.0 * sy],
+          ],
+        });
+        spines.push({
+          letter: 3.45,
+          pts: [
+            [133.1 * sx, 26.5 * sy],
+            [133.1 * sx, 35.8 * sy],
+            ...sampleArc(135.6 * sx, 35.8 * sy, 2.5 * sx, 2.5 * sy, Math.PI, -Math.PI * 0.08, 10).slice(1),
+          ],
+        });
+
+        // Letter 4: s
+        spines.push({
+          letter: 4,
+          pts: [
+            ...sampleArc(161.8 * sx, 19.0 * sy, 2.5 * sx, 2.5 * sy, 0.2, -Math.PI * 0.7, 12),
+            ...sampleCubic([160.0 * sx, 16.5 * sy], [152.0 * sx, 15.0 * sy], [149.0 * sx, 21.5 * sy], [154.5 * sx, 25.5 * sy], 18).slice(1),
+            ...sampleCubic([154.5 * sx, 25.5 * sy], [160.5 * sx, 28.5 * sy], [164.5 * sx, 31.5 * sy], [162.0 * sx, 36.5 * sy], 18).slice(1),
+            ...sampleCubic([162.0 * sx, 36.5 * sy], [158.0 * sx, 39.8 * sy], [150.5 * sx, 38.8 * sy], [149.5 * sx, 35.2 * sy], 14).slice(1),
+            ...sampleArc(151.8 * sx, 34.8 * sy, 2.3 * sx, 2.3 * sy, Math.PI, Math.PI * 1.7, 10).slice(1),
+          ],
+        });
+
+        return { R, spines };
+      }
+
+      // Precompute subpixel raster buffers per (variant, widthMode) for 60fps animation
+      const rasterCache = new Map();
+
+      function getWordmarkSpec(widthMode) {
+        if (widthMode === 'narrow') return { mode: 'halfblock', cols: 48, rows: 3 };
+        if (widthMode === 'medium') return { mode: 'braille', cols: 64, rows: 9 };
+        return { mode: 'braille', cols: 84, rows: 11 };
+      }
+
+      function computeRasterData(variant, widthMode) {
+        const key = `${variant}:${widthMode}`;
+        if (rasterCache.has(key)) return rasterCache.get(key);
+
+        const spec = getWordmarkSpec(widthMode);
+        const subW = spec.mode === 'braille' ? spec.cols * 2 : spec.cols;
+        const subH = spec.mode === 'braille' ? spec.rows * 4 : spec.rows * 2;
+        const totalSub = subW * subH;
+
+        // Per-subpixel arrays
+        // active: 0=off, 1=monoton lane / moirai outline, 2=moirai bayer dither fill
+        const kind = new Uint8Array(totalSub);
+        const laneArr = new Uint8Array(totalSub);
+        const progressArr = new Float32Array(totalSub);
+
+        if (variant === 'A') {
+          const strokes = buildMonotonStrokes(subW, subH);
+          const tol = spec.mode === 'halfblock' ? 0.56 : (subW >= 150 ? 0.52 : 0.50);
+          for (let y = 0; y < subH; y++) {
+            const py = y + 0.5;
+            for (let x = 0; x < subW; x++) {
+              const px = x + 0.5;
+              let bestD = Infinity;
+              let bestLane = 0;
+              for (let s = 0; s < strokes.length; s++) {
+                const res = distToPolyline(px, py, strokes[s].pts);
+                if (res.d <= tol && res.d < bestD) {
+                  bestD = res.d;
+                  bestLane = strokes[s].lane;
+                }
+              }
+              if (bestD <= tol) {
+                const idx = y * subW + x;
+                kind[idx] = 1;
+                laneArr[idx] = bestLane;
+                progressArr[idx] = px / subW;
+              }
+            }
+          }
+        } else {
+          const { R, spines } = buildMoiraiSpines(subW, subH);
+          const outlineHalf = spec.mode === 'halfblock' ? 0.12 : (subW >= 150 ? 0.70 : 0.65);
+          for (let y = 0; y < subH; y++) {
+            const py = y + 0.5;
+            for (let x = 0; x < subW; x++) {
+              const px = x + 0.5;
+              let minD = Infinity;
+              let bestOrder = 0;
+              for (let s = 0; s < spines.length; s++) {
+                const res = distToPolyline(px, py, spines[s].pts);
+                if (res.d < minD) {
+                  minD = res.d;
+                  bestOrder = clamp((spines[s].letter + res.t * 0.9) / 5.0, 0, 1);
+                }
+              }
+              const idx = y * subW + x;
+              if (spec.mode === 'halfblock') {
+                if (minD <= R + outlineHalf) {
+                  kind[idx] = 1;
+                  progressArr[idx] = bestOrder;
+                }
+              } else if (Math.abs(minD - R) <= outlineHalf) {
+                kind[idx] = 1; // crisp monoline outline
+                progressArr[idx] = bestOrder;
+              } else if (minD < R - outlineHalf) {
+                const threshold = (BAYER4[y & 3][x & 3] + 0.5) / 16;
+                const density = subW >= 150 ? 0.50 : 0.45;
+                if (density > threshold) {
+                  kind[idx] = 2; // Bayer dither fill
+                  progressArr[idx] = px / subW;
+                }
+              }
+            }
+          }
+        }
+
+        const data = { spec, subW, subH, kind, laneArr, progressArr };
+        rasterCache.set(key, data);
+        return data;
+      }
+
+      // ── 2. Real Minimal QR Code Encoder (Byte Mode, Version 3, 29x29, ECC-L) ─
+      // Generates a scannable UTF-8 half-block QR code for lomus://pair?...
+      const QR_GF_EXP = new Uint8Array(512);
+      const QR_GF_LOG = new Uint8Array(256);
+      (() => {
+        let x = 1;
+        for (let i = 0; i < 255; i++) {
+          QR_GF_EXP[i] = x;
+          QR_GF_LOG[x] = i;
+          x <<= 1;
+          if (x & 0x100) x ^= 0x11d;
+        }
+        for (let i = 255; i < 512; i++) QR_GF_EXP[i] = QR_GF_EXP[i - 255];
+      })();
+
+      function qrGfMul(a, b) {
+        if (a === 0 || b === 0) return 0;
+        return QR_GF_EXP[QR_GF_LOG[a] + QR_GF_LOG[b]];
+      }
+
+      function qrRsPoly(nsym) {
+        let g = [1];
+        for (let i = 0; i < nsym; i++) {
+          const next = new Array(g.length + 1).fill(0);
+          const root = QR_GF_EXP[i];
+          for (let j = 0; j < g.length; j++) {
+            next[j] ^= g[j];
+            next[j + 1] ^= qrGfMul(g[j], root);
+          }
+          g = next;
+        }
+        return g;
+      }
+
+      function qrRsEncode(data, nsym) {
+        const gen = qrRsPoly(nsym);
+        const res = new Uint8Array(data.length + nsym);
+        res.set(data);
+        for (let i = 0; i < data.length; i++) {
+          const coef = res[i];
+          if (coef !== 0) {
+            for (let j = 0; j < gen.length; j++) {
+              res[i + j] ^= qrGfMul(gen[j], coef);
+            }
+          }
+        }
+        return res.slice(data.length);
+      }
+
+      function encodeQrMatrix(text) {
+        // Version 4-L (33x33, capacity 78 bytes, 80 data codewords + 20 ECC codewords)
+        // Fits lomus://pair?url=...&code=... comfortably
+        const ver = 4;
+        const size = 17 + ver * 4; // 33
+        const dataCap = 80;
+        const eccLen = 20;
+
+        const bytes = [];
+        for (let i = 0; i < text.length; i++) {
+          const code = text.charCodeAt(i);
+          bytes.push(code & 0xff);
+        }
+        const payload = bytes.slice(0, 76);
+
+        // Bit buffer: Mode 0100 (4 bits) + len (8 bits) + bytes + terminator + pad
+        const bits = [];
+        const pushBits = (val, n) => {
+          for (let i = n - 1; i >= 0; i--) bits.push((val >> i) & 1);
+        };
+        pushBits(0b0100, 4);
+        pushBits(payload.length, 8);
+        for (const b of payload) pushBits(b, 8);
+        for (let i = 0; i < 4 && bits.length < dataCap * 8; i++) bits.push(0);
+        while (bits.length % 8 !== 0) bits.push(0);
+
+        const codewords = [];
+        for (let i = 0; i < bits.length; i += 8) {
+          let v = 0;
+          for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j];
+          codewords.push(v);
+        }
+        const pads = [0xec, 0x11];
+        let pIdx = 0;
+        while (codewords.length < dataCap) {
+          codewords.push(pads[pIdx & 1]);
+          pIdx++;
+        }
+
+        const ecc = qrRsEncode(new Uint8Array(codewords), eccLen);
+        const fullBits = [];
+        for (const b of codewords) {
+          for (let i = 7; i >= 0; i--) fullBits.push((b >> i) & 1);
+        }
+        for (const b of ecc) {
+          for (let i = 7; i >= 0; i--) fullBits.push((b >> i) & 1);
+        }
+        // Version 4 remainder bits = 7
+        for (let i = 0; i < 7; i++) fullBits.push(0);
+
+        // Build matrix: -1 unset, 0 light, 1 dark
+        const m = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
+        const fn = Array.from({ length: size }, () => new Uint8Array(size));
+
+        function placeFinder(r0, c0) {
+          for (let dr = -1; dr <= 7; dr++) {
+            for (let dc = -1; dc <= 7; dc++) {
+              const r = r0 + dr, c = c0 + dc;
+              if (r < 0 || r >= size || c < 0 || c >= size) continue;
+              const inBox = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+              const dark = inBox && (
+                dr === 0 || dr === 6 || dc === 0 || dc === 6 ||
+                (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4)
+              );
+              m[r][c] = dark ? 1 : 0;
+              fn[r][c] = 1;
+            }
+          }
+        }
+        placeFinder(0, 0);
+        placeFinder(0, size - 7);
+        placeFinder(size - 7, 0);
+
+        // Alignment pattern at (26, 26) for Version 4
+        const ar = 26, ac = 26;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+            m[ar + dr][ac + dc] = dark ? 1 : 0;
+            fn[ar + dr][ac + dc] = 1;
+          }
+        }
+
+        // Timing patterns
+        for (let i = 8; i < size - 8; i++) {
+          const dark = (i & 1) === 0 ? 1 : 0;
+          if (!fn[6][i]) { m[6][i] = dark; fn[6][i] = 1; }
+          if (!fn[i][6]) { m[i][6] = dark; fn[i][6] = 1; }
+        }
+
+        // Dark module
+        m[size - 8][8] = 1;
+        fn[size - 8][8] = 1;
+
+        // Reserve format info cells
+        for (let i = 0; i < 9; i++) {
+          if (!fn[8][i]) fn[8][i] = 1;
+          if (!fn[i][8]) fn[i][8] = 1;
+        }
+        for (let i = size - 8; i < size; i++) {
+          if (!fn[8][i]) fn[8][i] = 1;
+          if (!fn[i][8]) fn[i][8] = 1;
+        }
+
+        // Place data bits zig-zag
+        let bitIdx = 0;
+        let up = true;
+        for (let col = size - 1; col > 0; col -= 2) {
+          if (col === 6) col--;
+          for (let step = 0; step < size; step++) {
+            const r = up ? (size - 1 - step) : step;
+            for (let dc = 0; dc < 2; dc++) {
+              const c = col - dc;
+              if (!fn[r][c]) {
+                let bit = bitIdx < fullBits.length ? fullBits[bitIdx++] : 0;
+                // Mask pattern 0: (r + c) % 2 === 0
+                if ((r + c) % 2 === 0) bit ^= 1;
+                m[r][c] = bit;
+              }
+            }
+          }
+          up = !up;
+        }
+
+        // Format info for ECC-L (01) + Mask 0 (000) -> 15-bit BCH + XOR 101010000010010 = 0x77c4
+        const fmtBits = 0x77c4;
+        const fmtA = [
+          [8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],
+          [7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]
+        ];
+        const fmtB = [
+          [size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],
+          [8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]
+        ];
+        for (let i = 0; i < 15; i++) {
+          const bit = (fmtBits >> (14 - i)) & 1;
+          m[fmtA[i][0]][fmtA[i][1]] = bit;
+          m[fmtB[i][0]][fmtB[i][1]] = bit;
+        }
+
+        return m;
+      }
+
+      function renderQrHalfBlock(matrix) {
+        // Add 1-module quiet margin around QR, render with UTF-8 half-blocks
+        const n = matrix.length;
+        const pad = 1;
+        const total = n + pad * 2;
+        const at = (r, c) => {
+          const mr = r - pad, mc = c - pad;
+          if (mr < 0 || mr >= n || mc < 0 || mc >= n) return 0; // quiet zone = light
+          return matrix[mr][mc] ? 1 : 0;
+        };
+        const lines = [];
+        for (let r = 0; r < total; r += 2) {
+          let line = '';
+          for (let c = 0; c < total; c++) {
+            const top = at(r, c);
+            const bot = r + 1 < total ? at(r + 1, c) : 0;
+            // Light terminal background vs dark: render dark QR modules as inked blocks
+            if (top && bot) line += '█';
+            else if (top) line += '▀';
+            else if (bot) line += '▄';
+            else line += ' ';
+          }
+          lines.push(line);
+        }
+        return lines.join('\n');
+      }
+
+      // ── 3. Palettes, Widths, Canvases & Application State ─────────────────
+      const PALETTES = {
+        nocturne: {
+          dark: {
+            c0: '#3E7BFF', c1: '#5EA8FF', c2: '#6E7BF2', c3: '#DCE8FF',
+            tip: '#64D2FF', uiAccent: '#5EA8FF',
+          },
+          light: {
+            c0: '#1D4ED8', c1: '#2563EB', c2: '#4338CA', c3: '#0F172A',
+            tip: '#0284C7', uiAccent: '#1D4ED8',
+          },
+        },
+        cyanotype: {
+          dark: {
+            c0: '#2B6CB0', c1: '#4299E1', c2: '#63B3ED', c3: '#EBF8FF',
+            tip: '#90CDF4', uiAccent: '#63B3ED',
+          },
+          light: {
+            c0: '#1E40AF', c1: '#1D4ED8', c2: '#0369A1', c3: '#0C4A6E',
+            tip: '#0284C7', uiAccent: '#1E40AF',
+          },
+        },
+        vfd: {
+          dark: {
+            c0: '#00B4D8', c1: '#48CAE4', c2: '#72EFDD', c3: '#E0FBFC',
+            tip: '#90E0EF', uiAccent: '#48CAE4',
+          },
+          light: {
+            c0: '#0E7490', c1: '#0891B2', c2: '#0F766E', c3: '#134E4A',
+            tip: '#0284C7', uiAccent: '#0E7490',
+          },
+        },
+      };
+
+      const CANVASES = {
+        dark:  { bg: '#0b0e14', bar: '#0f131b', ink: '#dce8ff', muted: '#6e7787', hairline: '#262e3d', synced: '#4e9a65', warn: '#e0a526', error: '#c94f4f' },
+        slate: { bg: '#111827', bar: '#161f30', ink: '#e2e8f0', muted: '#7b879c', hairline: '#2b3648', synced: '#4e9a65', warn: '#e0a526', error: '#c94f4f' },
+        light: { bg: '#f4f6f9', bar: '#eaeef4', ink: '#161b26', muted: '#5e6878', hairline: '#cfd7e3', synced: '#2c7a47', warn: '#a16207', error: '#b91c1c' },
+      };
+
+      const WIDTHS = {
+        wide:   { cols: 128, dims: '128×36', fontSize: '13.5px' },
+        medium: { cols: 92,  dims: '92×30',  fontSize: '13px' },
+        narrow: { cols: 60,  dims: '60×28',  fontSize: '12.5px' },
+      };
+
+      const VARIANTS = [
+        { id: 'A', label: 'Variant A (Monoton · Stroke Draw)' },
+        { id: 'B', label: 'Variant B (Moirai One · Bayer Dither)' },
+      ];
+
+      const LIBRARY_PRESETS = [
+        { path: '~/Music', note: '✓ 3 Playlists · 142 audio files detected' },
+        { path: '/mnt/flac/Library', note: '✓ 14 Playlists · 1,842 audio files detected' },
+        { path: '~/Audio/Catalog', note: '✓ 6 Playlists · 418 audio files detected' },
+      ];
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const initialVariant = urlParams.get('variant') === 'B' ? 'B' : 'A';
+
+      const state = {
+        variant: initialVariant,
+        palette: 'nocturne',
+        width: 'wide',
+        canvas: 'dark',
+        noColor: false,
+
+        // Onboarding flow: 'welcome' | 'pair-form' | 'init-form' | 'add-device' | 'ready'
+        stage: 'welcome',
+        welcomeChoice: 0, // 0=Pair, 1=Initialize
+        focusedField: 0,
+        connecting: false,
+
+        // Form fields
+        form: {
+          serverUrl: 'https://music.home.arpa:8443',
+          pairingCode: 'LM-7492-XK',
+          showSecret: false,
+          bootstrapSecret: 'lomus-init-9c4f-2a8e',
+          deviceName: 'arch-workstation',
+          platform: 'linux',
+          libraryPresetIdx: 0,
+          libraryRoot: '~/Music',
+          libraryNote: '✓ 3 Playlists · 142 audio files detected',
+        },
+
+        // Stage 3
+        gateChoice: 0, // 0=Pair another Device now, 1=Continue to Library & Sync
+        qrExpanded: false,
+        qrCode: 'LM-7492-XK',
+        qrSeconds: 598,
+        copiedUri: false,
+
+        // Stage 4
+        readyChoice: 0, // 0=Run First Sync / Seed Reconciliation, 1=Open Library (View 1)
+        syncPhase: 'idle', // 'idle' | 'running' | 'done' | 'library'
+        syncProgress: 0,
+        quitNotice: false,
+      };
+
+      let animFrameId = null;
+      let wordmarkCells = null; // DOM cell cache for 60fps animation
+      let qrTimerId = null;
+      let syncTimerId = null;
+
+      // ── 4. Theme / Lab Sync ───────────────────────────────────────────────
+      function applyThemeTokens() {
+        const root = document.documentElement;
+        const c = CANVASES[state.canvas];
+        const toneKey = state.canvas === 'light' ? 'light' : 'dark';
+        const p = PALETTES[state.palette][toneKey];
+        const w = WIDTHS[state.width];
+
+        root.style.setProperty('--term-bg', c.bg);
+        root.style.setProperty('--term-bar', c.bar);
+        root.style.setProperty('--ink-primary', c.ink);
+        root.style.setProperty('--ink-muted', c.muted);
+        root.style.setProperty('--hairline', c.hairline);
+        root.style.setProperty('--status-synced', c.synced);
+        root.style.setProperty('--status-warn', c.warn);
+        root.style.setProperty('--status-error', c.error);
+
+        root.style.setProperty('--wm-c0', p.c0);
+        root.style.setProperty('--wm-c1', p.c1);
+        root.style.setProperty('--wm-c2', p.c2);
+        root.style.setProperty('--wm-c3', p.c3);
+        root.style.setProperty('--wm-tip', p.tip);
+        root.style.setProperty('--ui-accent', p.uiAccent);
+
+        root.style.setProperty('--term-cols', String(w.cols));
+        root.style.setProperty('--term-font-size', w.fontSize);
+
+        const frame = document.getElementById('term-frame');
+        frame.dataset.width = state.width;
+        frame.dataset.canvas = state.canvas;
+        frame.dataset.nocolor = state.noColor ? 'true' : 'false';
+        document.getElementById('term-dims').textContent = w.dims;
+
+        // Sync switcher UI
+        const vObj = VARIANTS.find(v => v.id === state.variant) || VARIANTS[0];
+        document.getElementById('sw-label').textContent = vObj.label;
+
+        // Sync lab bar stage selector
+        document.getElementById('ctrl-stage').value = state.stage;
+      }
+
+      // ── 5. Wordmark Braille Cell Renderer & Animation ─────────────────────
+      function stopAnimation() {
+        if (animFrameId !== null) {
+          cancelAnimationFrame(animFrameId);
+          animFrameId = null;
+        }
+      }
+
+      function mountWordmark(container, animate = true) {
+        stopAnimation();
+        const raster = computeRasterData(state.variant, state.width);
+        const { spec } = raster;
+
+        const pre = document.createElement('div');
+        pre.className = 'wm-braille';
+        pre.setAttribute('aria-label', 'Lomus');
+
+        const grid = [];
+        for (let r = 0; r < spec.rows; r++) {
+          const rowEl = document.createElement('span');
+          rowEl.className = 'wm-row';
+          const rowCells = [];
+          for (let c = 0; c < spec.cols; c++) {
+            const span = document.createElement('span');
+            span.className = 'bc';
+            span.textContent = ' ';
+            span._prevCh = ' ';
+            span._prevColor = '';
+            span._prevDim = false;
+            rowEl.appendChild(span);
+            rowCells.push(span);
+          }
+          pre.appendChild(rowEl);
+          grid.push(rowCells);
+        }
+
+        container.innerHTML = '';
+        container.appendChild(pre);
+        wordmarkCells = { raster, grid };
+
+        if (!animate) {
+          drawWordmarkFrame(1.0);
+          return;
+        }
+
+        const duration = state.variant === 'A' ? 850 : 900;
+        const start = performance.now();
+
+        function tick(now) {
+          const raw = clamp((now - start) / duration, 0, 1);
+          drawWordmarkFrame(raw);
+          if (raw < 1) {
+            animFrameId = requestAnimationFrame(tick);
+          } else {
+            animFrameId = null;
+          }
+        }
+        drawWordmarkFrame(0);
+        animFrameId = requestAnimationFrame(tick);
+      }
+
+      function drawWordmarkFrame(rawT) {
+        if (!wordmarkCells) return;
+        const { raster, grid } = wordmarkCells;
+        const { spec, subW, kind, laneArr, progressArr } = raster;
+        const toneKey = state.canvas === 'light' ? 'light' : 'dark';
+        const pal = PALETTES[state.palette][toneKey];
+        const laneColors = [pal.c0, pal.c1, pal.c2, pal.c3];
+        const isStatic = rawT >= 1;
+
+        const eased = easeOutCubic(rawT);
+
+        for (let r = 0; r < spec.rows; r++) {
+          for (let c = 0; c < spec.cols; c++) {
+            const cell = grid[r][c];
+            let ch = ' ';
+            let color = '';
+            let isDim = false;
+
+            if (spec.mode === 'braille') {
+              let bits = 0;
+              let hasTip = false;
+              let hasOutline = false;
+              let hasFill = false;
+              let topLane = -1;
+
+              for (let dy = 0; dy < 4; dy++) {
+                const sy = r * 4 + dy;
+                for (let dx = 0; dx < 2; dx++) {
+                  const sx = c * 2 + dx;
+                  const idx = sy * subW + sx;
+                  const k = kind[idx];
+                  if (k === 0) continue;
+
+                  const prog = progressArr[idx];
+                  if (state.variant === 'A') {
+                    const lane = laneArr[idx];
+                    const phase = lane * 0.055;
+                    const tLane = isStatic ? 1 : easeOutCubic(clamp((rawT - phase) / (1 - 3 * 0.055), 0, 1));
+                    if (prog <= tLane) {
+                      bits |= BRAILLE_BITS[dy][dx];
+                      if (!isStatic && prog >= tLane - 0.07) hasTip = true;
+                      if (lane > topLane) topLane = lane;
+                    }
+                  } else {
+                    // Variant B: Moirai One
+                    if (k === 1) {
+                      const tOutline = isStatic ? 1 : easeOutCubic(clamp(rawT / 0.66, 0, 1));
+                      if (prog <= tOutline) {
+                        bits |= BRAILLE_BITS[dy][dx];
+                        hasOutline = true;
+                        if (!isStatic && prog >= tOutline - 0.055) hasTip = true;
+                      }
+                    } else {
+                      const tFill = isStatic ? 1 : easeOutCubic(clamp((rawT - 0.44) / 0.56, 0, 1));
+                      if (prog <= tFill) {
+                        bits |= BRAILLE_BITS[dy][dx];
+                        hasFill = true;
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (bits !== 0) {
+                ch = String.fromCharCode(0x2800 + bits);
+                if (!state.noColor) {
+                  if (hasTip) {
+                    color = pal.tip;
+                  } else if (state.variant === 'A') {
+                    color = laneColors[clamp(topLane, 0, 3)];
+                  } else if (hasOutline) {
+                    color = pal.c3;
+                  } else if (hasFill) {
+                    color = (c + r) & 1 ? pal.c0 : pal.c2;
+                  }
+                } else if (state.variant === 'B' && !hasOutline && hasFill) {
+                  isDim = true;
+                }
+              }
+            } else {
+              // Narrow 3-row Half-Block fallback
+              const sy0 = r * 2;
+              const sy1 = sy0 + 1;
+              const idx0 = sy0 * subW + c;
+              const idx1 = sy1 * subW + c;
+              const checkSub = (idx) => {
+                if (kind[idx] === 0) return false;
+                if (isStatic) return true;
+                return progressArr[idx] <= eased;
+              };
+              const top = checkSub(idx0);
+              const bot = checkSub(idx1);
+              if (top && bot) ch = '█';
+              else if (top) ch = '▀';
+              else if (bot) ch = '▄';
+              if (ch !== ' ' && !state.noColor) {
+                const maxProg = Math.max(top ? progressArr[idx0] : 0, bot ? progressArr[idx1] : 0);
+                color = (!isStatic && maxProg >= eased - 0.08) ? pal.tip : (state.variant === 'A' ? pal.c1 : pal.c3);
+              }
+            }
+
+            if (cell._prevCh !== ch) {
+              cell.textContent = ch;
+              cell._prevCh = ch;
+            }
+            if (cell._prevColor !== color) {
+              cell.style.color = color;
+              cell._prevColor = color;
+            }
+            if (cell._prevDim !== isDim) {
+              cell.classList.toggle('bc-dim', isDim);
+              cell._prevDim = isDim;
+            }
+          }
+        }
+      }
+
+      // ── 6. Stage Rendering ────────────────────────────────────────────────
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderCompactHeader(subtitle) {
+        return `
+          <div class="wm-compact">
+            <div class="wm-compact-mark">L O M U S</div>
+            <div class="wm-compact-rule">───────────────────────</div>
+            <div class="wm-compact-sub">${escapeHtml(subtitle)}</div>
+          </div>
+        `;
+      }
+
+      function getFormFields() {
+        const isPair = state.stage === 'pair-form';
+        return [
+          { id: 'serverUrl', label: 'Server URL', type: 'text' },
+          isPair
+            ? { id: 'pairingCode', label: 'Pairing Code', type: 'secret' }
+            : { id: 'bootstrapSecret', label: 'Bootstrap Secret', type: 'secret' },
+          { id: 'deviceName', label: 'Device Name', type: 'text' },
+          { id: 'platform', label: 'Platform', type: 'platform' },
+          { id: 'libraryRoot', label: 'Library Root', type: 'library' },
+        ];
+      }
+
+      function renderStage(animateWordmark = false) {
+        applyThemeTokens();
+        const vp = document.getElementById('term-viewport');
+
+        if (state.quitNotice) {
+          vp.innerHTML = `
+            <div class="stage-main is-welcome">
+              <div style="text-align:center;">
+                <div class="text-muted">lomus tui exited cleanly (press <span class="key-cap">r</span> to relaunch)</div>
+              </div>
+            </div>
+            <div class="term-footer"><span class="key-cap">r</span>  relaunch    <span class="key-cap">←/→</span>  switch variant</div>
+          `;
+          return;
+        }
+
+        if (state.stage === 'welcome') {
+          const title = state.width === 'narrow'
+            ? '1–2 select  Enter go  r replay'
+            : '<span class="key-cap">1–2</span> / <span class="key-cap">↑↓</span>  select    <span class="key-cap">Enter</span>  continue    <span class="key-cap">r</span>  replay    <span class="key-cap">q</span>  quit';
+
+          vp.innerHTML = `
+            <div class="stage-main is-welcome">
+              <div id="wm-host" class="wm-wrap"></div>
+              <div class="welcome-tagline">Your music, bit-exact across every device.</div>
+              <div class="welcome-choices" role="listbox" aria-label="Onboarding mode">
+                <div class="choice-row ${state.welcomeChoice === 0 ? 'is-selected' : ''}" data-choice="0" tabindex="0">
+                  <div class="choice-head">
+                    <span class="choice-cursor">${state.welcomeChoice === 0 ? '▸ ' : '  '}</span><span class="choice-title">Pair with an existing Device</span>
+                  </div>
+                  <div class="choice-desc">Scan or enter a one-time pairing code</div>
+                </div>
+                <div class="choice-row ${state.welcomeChoice === 1 ? 'is-selected' : ''}" data-choice="1" tabindex="0">
+                  <div class="choice-head">
+                    <span class="choice-cursor">${state.welcomeChoice === 1 ? '▸ ' : '  '}</span><span class="choice-title">Initialize first Device</span>
+                  </div>
+                  <div class="choice-desc">Set up a new Catalog on your server</div>
+                </div>
+              </div>
+            </div>
+            <div class="term-footer">${title}</div>
+          `;
+
+          mountWordmark(document.getElementById('wm-host'), animateWordmark);
+          vp.querySelectorAll('.choice-row').forEach(el => {
+            el.addEventListener('click', () => {
+              state.welcomeChoice = Number(el.dataset.choice);
+              advanceFromWelcome();
+            });
+          });
+          return;
+        }
+
+        stopAnimation();
+
+        if (state.stage === 'pair-form' || state.stage === 'init-form') {
+          const isPair = state.stage === 'pair-form';
+          const fields = getFormFields();
+          const rowsHtml = fields.map((f, idx) => {
+            const focused = state.focusedField === idx ? 'is-focused' : '';
+            if (f.type === 'platform') {
+              const isLin = state.form.platform === 'linux';
+              return `
+                <div class="form-row ${focused}" data-idx="${idx}">
+                  <label class="field-label">${f.label}</label>
+                  <div class="pill-group" tabindex="0" data-field-idx="${idx}">
+                    <span class="pill-opt ${isLin ? 'is-active' : ''}" data-plat="linux"><span class="pill-dot">${isLin ? '●' : '○'}</span> linux</span>
+                    <span class="pill-opt ${!isLin ? 'is-active' : ''}" data-plat="windows"><span class="pill-dot">${!isLin ? '●' : '○'}</span> windows</span>
+                  </div>
+                </div>
+              `;
+            }
+            if (f.type === 'library') {
+              return `
+                <div class="form-row ${focused}" data-idx="${idx}">
+                  <label class="field-label">${f.label}</label>
+                  <div class="field-control">
+                    <input class="term-input" type="text" data-key="libraryRoot" data-field-idx="${idx}" value="${escapeHtml(state.form.libraryRoot)}" />
+                    <button type="button" id="btn-browse" class="inline-action">[Browse…]</button>
+                  </div>
+                </div>
+                <div class="form-row" style="margin-top:-6px;">
+                  <div></div>
+                  <div class="field-note">${escapeHtml(state.form.libraryNote)}</div>
+                </div>
+              `;
+            }
+            if (f.type === 'secret') {
+              const val = isPair ? state.form.pairingCode : state.form.bootstrapSecret;
+              const inputType = state.form.showSecret ? 'text' : 'password';
+              return `
+                <div class="form-row ${focused}" data-idx="${idx}">
+                  <label class="field-label">${f.label}</label>
+                  <div class="field-control">
+                    <input class="term-input" type="${inputType}" data-key="${f.id}" data-field-idx="${idx}" value="${escapeHtml(val)}" />
+                    <button type="button" id="btn-reveal" class="inline-action">${state.form.showSecret ? '[hide]' : '[show]'}</button>
+                  </div>
+                </div>
+              `;
+            }
+            return `
+              <div class="form-row ${focused}" data-idx="${idx}">
+                <label class="field-label">${f.label}</label>
+                <div class="field-control">
+                  <input class="term-input" type="text" data-key="${f.id}" data-field-idx="${idx}" value="${escapeHtml(state.form[f.id])}" />
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          const submitLabel = isPair ? 'Connect & Pair Device' : 'Connect & Initialize Device';
+          const statusLine = state.connecting
+            ? `<div class="status-line">◐ Connecting · verifying server TLS fingerprint…</div>`
+            : '';
+
+          vp.innerHTML = `
+            <div class="stage-main is-compact">
+              ${renderCompactHeader(isPair ? 'Pair with an existing Device' : 'Initialize first Device')}
+              <div class="form-wrap">
+                ${rowsHtml}
+                <div class="form-submit-row">
+                  <button type="button" id="btn-submit-form" class="submit-btn">▸ [Enter] ${submitLabel}</button>
+                  <button type="button" id="btn-back-welcome" class="inline-action text-muted">[Esc] Back</button>
+                </div>
+                ${statusLine}
+              </div>
+            </div>
+            <div class="term-footer"><span class="key-cap">Tab</span>  next field    <span class="key-cap">Enter</span>  connect    <span class="key-cap">Esc</span>  back</div>
+          `;
+
+          // Wire form inputs
+          vp.querySelectorAll('.term-input').forEach(inp => {
+            inp.addEventListener('focus', () => {
+              state.focusedField = Number(inp.dataset.fieldIdx);
+              vp.querySelectorAll('.form-row').forEach(r => r.classList.remove('is-focused'));
+              inp.closest('.form-row')?.classList.add('is-focused');
+            });
+            inp.addEventListener('input', () => {
+              const key = inp.dataset.key;
+              state.form[key] = inp.value;
+              if (key === 'libraryRoot') {
+                state.form.libraryNote = inp.value.trim()
+                  ? '✓ Directory accessible · ready for Seed Reconciliation'
+                  : '▲ Enter a valid Library Root path';
+                const noteEl = vp.querySelector('.field-note');
+                if (noteEl) noteEl.textContent = state.form.libraryNote;
+              }
+            });
+            inp.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                submitOnboardingForm();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                inp.blur();
+                goStage('welcome');
+              }
+            });
+          });
+
+          vp.querySelectorAll('.pill-opt').forEach(opt => {
+            opt.addEventListener('click', () => {
+              state.form.platform = opt.dataset.plat;
+              state.focusedField = 3;
+              renderStage(false);
+            });
+          });
+
+          const pillGroup = vp.querySelector('.pill-group');
+          if (pillGroup) {
+            pillGroup.addEventListener('keydown', (e) => {
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                state.form.platform = state.form.platform === 'linux' ? 'windows' : 'linux';
+                renderStage(false);
+                vp.querySelector('.pill-group')?.focus();
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                submitOnboardingForm();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                goStage('welcome');
+              }
+            });
+          }
+
+          document.getElementById('btn-reveal')?.addEventListener('click', () => {
+            state.form.showSecret = !state.form.showSecret;
+            renderStage(false);
+          });
+
+          document.getElementById('btn-browse')?.addEventListener('click', () => {
+            state.form.libraryPresetIdx = (state.form.libraryPresetIdx + 1) % LIBRARY_PRESETS.length;
+            const preset = LIBRARY_PRESETS[state.form.libraryPresetIdx];
+            state.form.libraryRoot = preset.path;
+            state.form.libraryNote = preset.note;
+            renderStage(false);
+          });
+
+          document.getElementById('btn-submit-form')?.addEventListener('click', submitOnboardingForm);
+          document.getElementById('btn-back-welcome')?.addEventListener('click', () => goStage('welcome'));
+          return;
+        }
+
+        if (state.stage === 'add-device') {
+          const pairUri = `lomus://pair?url=${state.form.serverUrl.trim()}&code=${state.qrCode}`;
+          const qrMatrix = encodeQrMatrix(pairUri);
+          const qrText = renderQrHalfBlock(qrMatrix);
+          const mm = String(Math.floor(state.qrSeconds / 60)).padStart(2, '0');
+          const ss = String(state.qrSeconds % 60).padStart(2, '0');
+
+          const qrPanelHtml = state.qrExpanded ? `
+            <div class="qr-panel">
+              <pre class="qr-ascii" aria-label="Device pairing QR code">${escapeHtml(qrText)}</pre>
+              <div class="qr-meta">
+                <div class="kv-line"><span class="kv-k">Pairing Code</span><span class="kv-v" style="font-weight:700;">${escapeHtml(state.qrCode)}</span></div>
+                <div class="kv-line"><span class="kv-k">Pair URI</span><span class="kv-v text-muted">${escapeHtml(pairUri)}</span></div>
+                <div class="kv-line"><span class="kv-k">Expiry</span><span class="kv-v"><span class="glyph-active">◐</span> <span id="qr-countdown">${mm}:${ss}</span> remaining</span></div>
+                <div style="display:flex; gap:3ch; margin-top:4px; flex-wrap:wrap;">
+                  <button type="button" id="btn-copy-uri" class="inline-action">${state.copiedUri ? '✓ Copied URI' : '[c] Copy URI'}</button>
+                  <button type="button" id="btn-continue-ready" class="inline-action">[Enter] Continue to Library &amp; Sync</button>
+                </div>
+              </div>
+            </div>
+          ` : '';
+
+          vp.innerHTML = `
+            <div class="stage-main is-compact">
+              ${renderCompactHeader('Catalog initialized · Add another Device')}
+              <div class="gate-wrap">
+                <div class="confirm-banner">
+                  <span class="glyph-synced">●</span> First Device initialized · TLS identity saved to OS Keyring
+                </div>
+                <div class="welcome-choices" style="width:100%; gap:8px;">
+                  <div class="choice-row ${state.gateChoice === 0 ? 'is-selected' : ''}" data-gate="0">
+                    <div class="choice-head">
+                      <span class="choice-cursor">${state.gateChoice === 0 ? '▸ ' : '  '}</span><span class="choice-title">Pair another Device now</span>
+                    </div>
+                    <div class="choice-desc">Generate a one-time QR code for your Android phone or second laptop</div>
+                  </div>
+                  <div class="choice-row ${state.gateChoice === 1 ? 'is-selected' : ''}" data-gate="1">
+                    <div class="choice-head">
+                      <span class="choice-cursor">${state.gateChoice === 1 ? '▸ ' : '  '}</span><span class="choice-title">Continue to Library &amp; Sync</span>
+                    </div>
+                  </div>
+                </div>
+                ${qrPanelHtml}
+              </div>
+            </div>
+            <div class="term-footer"><span class="key-cap">↑↓</span>  select    <span class="key-cap">Enter</span>  confirm    <span class="key-cap">c</span>  copy URI    <span class="key-cap">Esc</span>  back</div>
+          `;
+
+          vp.querySelectorAll('[data-gate]').forEach(el => {
+            el.addEventListener('click', () => {
+              state.gateChoice = Number(el.dataset.gate);
+              if (state.gateChoice === 0) {
+                state.qrExpanded = !state.qrExpanded;
+                renderStage(false);
+              } else {
+                goStage('ready');
+              }
+            });
+          });
+
+          document.getElementById('btn-copy-uri')?.addEventListener('click', () => {
+            if (navigator.clipboard?.writeText) {
+              navigator.clipboard.writeText(pairUri).catch(() => {});
+            }
+            state.copiedUri = true;
+            renderStage(false);
+          });
+
+          document.getElementById('btn-continue-ready')?.addEventListener('click', () => goStage('ready'));
+          return;
+        }
+
+        if (state.stage === 'ready') {
+          let statusLine = '';
+          if (state.syncPhase === 'running') {
+            const filled = Math.round((state.syncProgress / 100) * 16);
+            const bar = '█'.repeat(filled) + '░'.repeat(16 - filled);
+            statusLine = `<div class="gauge-row"><span class="glyph-active">◐</span> Seed Reconciliation  [${bar}] ${state.syncProgress}% · verifying Tracks</div>`;
+          } else if (state.syncPhase === 'done') {
+            statusLine = `<div class="gauge-row"><span class="glyph-synced">●</span> Seed Reconciliation complete · 142 Tracks indexed · 0 Sync Conflicts · seq 1</div>`;
+          } else if (state.syncPhase === 'library') {
+            statusLine = `<div class="gauge-row"><span class="glyph-synced">●</span> Opening View 1: Library (lomus tui) · press <span class="key-cap">r</span> to replay onboarding</div>`;
+          }
+
+          vp.innerHTML = `
+            <div class="stage-main is-compact">
+              ${renderCompactHeader('Device ready')}
+              <div class="ready-wrap">
+                <div><span class="glyph-synced">●</span> Device ready · <span style="font-weight:700;">${escapeHtml(state.form.libraryRoot)}</span> checked</div>
+                <div class="summary-rows">
+                  <div class="summary-row">
+                    <span class="text-muted">Device</span>
+                    <span>${escapeHtml(state.form.deviceName)} (${escapeHtml(state.form.platform)})</span>
+                  </div>
+                  <div class="summary-row">
+                    <span class="text-muted">Library Root</span>
+                    <span>${escapeHtml(state.form.libraryRoot)} · ${escapeHtml(state.form.libraryNote.replace(/^✓\s*/, ''))}</span>
+                  </div>
+                  <div class="summary-row">
+                    <span class="text-muted">Catalog</span>
+                    <span>${state.syncPhase === 'done' ? 'seq 1 · in sync' : 'seq 0 · Seed Reconciliation pending'}</span>
+                  </div>
+                </div>
+                <div class="welcome-choices" style="width:100%; gap:8px;">
+                  <div class="choice-row ${state.readyChoice === 0 ? 'is-selected' : ''}" data-ready="0">
+                    <div class="choice-head">
+                      <span class="choice-cursor">${state.readyChoice === 0 ? '▸ ' : '  '}</span><span class="choice-title">[Enter] Run First Sync / Seed Reconciliation</span>
+                    </div>
+                  </div>
+                  <div class="choice-row ${state.readyChoice === 1 ? 'is-selected' : ''}" data-ready="1">
+                    <div class="choice-head">
+                      <span class="choice-cursor">${state.readyChoice === 1 ? '▸ ' : '  '}</span><span class="choice-title">[l] Open Library (View 1)</span>
+                    </div>
+                  </div>
+                </div>
+                ${statusLine}
+              </div>
+            </div>
+            <div class="term-footer"><span class="key-cap">Enter</span>  seed reconciliation    <span class="key-cap">l</span>  open library    <span class="key-cap">r</span>  replay</div>
+          `;
+
+          vp.querySelectorAll('[data-ready]').forEach(el => {
+            el.addEventListener('click', () => {
+              state.readyChoice = Number(el.dataset.ready);
+              if (state.readyChoice === 0) triggerSeedReconciliation();
+              else openLibraryView();
+            });
+          });
+        }
+      }
+
+      // ── 7. Navigation & Transitions ───────────────────────────────────────
+      function goStage(nextStage, opts = {}) {
+        clearInterval(qrTimerId);
+        clearInterval(syncTimerId);
+        state.connecting = false;
+        state.quitNotice = false;
+        state.stage = nextStage;
+
+        if (nextStage === 'add-device') {
+          state.qrExpanded = Boolean(opts.expandQr);
+          state.copiedUri = false;
+          state.qrSeconds = 598;
+          qrTimerId = setInterval(() => {
+            if (state.stage !== 'add-device') return;
+            if (state.qrSeconds > 0) state.qrSeconds--;
+            const el = document.getElementById('qr-countdown');
+            if (el) {
+              const mm = String(Math.floor(state.qrSeconds / 60)).padStart(2, '0');
+              const ss = String(state.qrSeconds % 60).padStart(2, '0');
+              el.textContent = `${mm}:${ss}`;
+            }
+          }, 1000);
+        }
+
+        if (nextStage === 'ready') {
+          state.syncPhase = 'idle';
+          state.syncProgress = 0;
+        }
+
+        renderStage(Boolean(opts.animate));
+      }
+
+      function advanceFromWelcome() {
+        goStage(state.welcomeChoice === 0 ? 'pair-form' : 'init-form');
+      }
+
+      function submitOnboardingForm() {
+        if (state.connecting) return;
+        state.connecting = true;
+        const target = state.stage === 'init-form' ? 'add-device' : 'ready';
+        renderStage(false);
+        setTimeout(() => {
+          if (state.stage === 'pair-form' || state.stage === 'init-form') {
+            goStage(target, { expandQr: false });
+          }
+        }, 420);
+      }
+
+      function triggerSeedReconciliation() {
+        if (state.syncPhase === 'running') return;
+        clearInterval(syncTimerId);
+        state.syncPhase = 'running';
+        state.syncProgress = 12;
+        renderStage(false);
+        syncTimerId = setInterval(() => {
+          state.syncProgress = Math.min(100, state.syncProgress + 22);
+          if (state.syncProgress >= 100) {
+            clearInterval(syncTimerId);
+            state.syncPhase = 'done';
+          }
+          renderStage(false);
+        }, 160);
+      }
+
+      function openLibraryView() {
+        clearInterval(syncTimerId);
+        state.syncPhase = 'library';
+        renderStage(false);
+      }
+
+      function setVariant(nextId) {
+        state.variant = nextId;
+        const url = new URL(window.location.href);
+        url.searchParams.set('variant', nextId);
+        window.history.replaceState({}, '', url.toString());
+        renderStage(state.stage === 'welcome');
+      }
+
+      function cycleVariant(dir) {
+        const idx = VARIANTS.findIndex(v => v.id === state.variant);
+        const nextIdx = (idx + dir + VARIANTS.length) % VARIANTS.length;
+        setVariant(VARIANTS[nextIdx].id);
+      }
+
+      // ── 8. Global Controls & Keyboard Grammar ─────────────────────────────
+      document.getElementById('ctrl-palette').addEventListener('change', (e) => {
+        state.palette = e.target.value;
+        renderStage(false);
+      });
+      document.getElementById('ctrl-width').addEventListener('change', (e) => {
+        state.width = e.target.value;
+        renderStage(state.stage === 'welcome');
+      });
+      document.getElementById('ctrl-canvas').addEventListener('change', (e) => {
+        state.canvas = e.target.value;
+        renderStage(false);
+      });
+      document.getElementById('ctrl-nocolor').addEventListener('click', (e) => {
+        state.noColor = !state.noColor;
+        e.currentTarget.classList.toggle('active', state.noColor);
+        e.currentTarget.setAttribute('aria-pressed', state.noColor ? 'true' : 'false');
+        renderStage(false);
+      });
+      document.getElementById('ctrl-stage').addEventListener('change', (e) => {
+        const v = e.target.value;
+        goStage(v, { animate: v === 'welcome', expandQr: v === 'add-device' });
+      });
+      document.getElementById('ctrl-replay').addEventListener('click', () => {
+        goStage('welcome', { animate: true });
+      });
+
+      document.getElementById('sw-prev').addEventListener('click', () => cycleVariant(-1));
+      document.getElementById('sw-next').addEventListener('click', () => cycleVariant(1));
+
+      window.addEventListener('keydown', (e) => {
+        const active = document.activeElement;
+        const isTextInput = active && (
+          active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable ||
+          active.classList.contains('pill-group')
+        );
+
+        // Guarded ArrowLeft / ArrowRight variant switcher (prototype/UI.md)
+        if (!isTextInput && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          cycleVariant(e.key === 'ArrowRight' ? 1 : -1);
+          return;
+        }
+
+        if (isTextInput) return;
+
+        if (e.key === 'r') {
+          e.preventDefault();
+          goStage('welcome', { animate: true });
+          return;
+        }
+
+        if (state.stage === 'welcome') {
+          if (e.key === '1') { state.welcomeChoice = 0; renderStage(false); }
+          else if (e.key === '2') { state.welcomeChoice = 1; renderStage(false); }
+          else if (e.key === 'ArrowUp' || e.key === 'k') {
+            e.preventDefault();
+            state.welcomeChoice = (state.welcomeChoice + 1) % 2;
+            renderStage(false);
+          } else if (e.key === 'ArrowDown' || e.key === 'j') {
+            e.preventDefault();
+            state.welcomeChoice = (state.welcomeChoice + 1) % 2;
+            renderStage(false);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            advanceFromWelcome();
+          } else if (e.key === 'q') {
+            e.preventDefault();
+            state.quitNotice = true;
+            renderStage(false);
+          }
+          return;
+        }
+
+        if (state.stage === 'pair-form' || state.stage === 'init-form') {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            goStage('welcome');
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            submitOnboardingForm();
+          }
+          return;
+        }
+
+        if (state.stage === 'add-device') {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'j' || e.key === 'k') {
+            e.preventDefault();
+            state.gateChoice = (state.gateChoice + 1) % 2;
+            renderStage(false);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (state.gateChoice === 0) {
+              state.qrExpanded = !state.qrExpanded;
+              renderStage(false);
+            } else {
+              goStage('ready');
+            }
+          } else if (e.key === 'c' && state.qrExpanded) {
+            const pairUri = `lomus://pair?url=${state.form.serverUrl.trim()}&code=${state.qrCode}`;
+            if (navigator.clipboard?.writeText) navigator.clipboard.writeText(pairUri).catch(() => {});
+            state.copiedUri = true;
+            renderStage(false);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            goStage('init-form');
+          }
+          return;
+        }
+
+        if (state.stage === 'ready') {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'j' || e.key === 'k') {
+            e.preventDefault();
+            state.readyChoice = (state.readyChoice + 1) % 2;
+            renderStage(false);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (state.readyChoice === 0) triggerSeedReconciliation();
+            else openLibraryView();
+          } else if (e.key === 'l') {
+            e.preventDefault();
+            openLibraryView();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            goStage('welcome');
+          }
+        }
+      });
+
+      // Boot
+      renderStage(true);
+    })();
+  </script>
+</body>
+</html>
