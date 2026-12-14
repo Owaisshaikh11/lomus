@@ -1,0 +1,209 @@
+use super::state::{ActiveView, InputMode, LibraryPane};
+use super::theme::{Theme, glyphs};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, Padding, Paragraph, Wrap};
+
+/// Builds the context-first Help lines prioritizing the current view and focus.
+pub fn help_lines(
+    view: ActiveView,
+    pane: LibraryPane,
+    batch_active: bool,
+    mode: &InputMode,
+    theme: Theme,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let section = |title: &'static str| -> Line<'static> {
+        Line::from(vec![
+            Span::styled(format!("{} ", glyphs::ALL_TRACKS), theme.accent),
+            Span::styled(title, theme.accent_soft),
+        ])
+    };
+    let row = |key: &'static str, desc: &'static str| -> Line<'static> {
+        Line::from(vec![
+            Span::styled(format!("  {key:<16}"), theme.keycap),
+            Span::styled(desc, theme.ink_primary),
+        ])
+    };
+
+    // 1. Current context first.
+    match view {
+        ActiveView::Library => {
+            if batch_active {
+                lines.push(section("BATCH EDITOR (CURRENT CONTEXT)"));
+                lines.push(row(
+                    "Space / Enter",
+                    "Toggle Playlist membership or edit shared tag",
+                ));
+                lines.push(row("a", "Apply pending batch changes to selected Tracks"));
+                lines.push(row(
+                    "Delete / d",
+                    "Move selected Tracks to .lomus/trash/ (confirms)",
+                ));
+                lines.push(row("c", "Clear selection and discard batch edits"));
+                lines.push(Line::default());
+            } else {
+                match pane {
+                    LibraryPane::Playlists => {
+                        lines.push(section("LIBRARY — PLAYLISTS PANE (FOCUSED)"));
+                        lines.push(row(
+                            "j/k / Up/Down",
+                            "Move Playlist cursor (All Tracks + alphabetical)",
+                        ));
+                        lines.push(row("Enter / l / Tab", "Focus matching Tracks"));
+                        lines.push(row("n", "Create new Playlist (live 64B preview)"));
+                        lines.push(row("r", "Rename focused custom Playlist"));
+                        lines.push(row(
+                            "d",
+                            "Move Playlist to Trash (orphan check, Cancel default)",
+                        ));
+                        lines.push(Line::default());
+                    }
+                    LibraryPane::Tracks => {
+                        lines.push(section("LIBRARY — TRACKS PANE (FOCUSED)"));
+                        lines.push(row("j/k / Up/Down", "Move Track cursor"));
+                        lines.push(row("PgUp / PgDn", "Scroll Tracks by page"));
+                        lines.push(row("g / Home / G / End", "Jump to top / bottom Track"));
+                        lines.push(row("Space", "Toggle Track in Batch selection"));
+                        lines.push(row("b", "Open Morphing Batch Editor"));
+                        lines.push(row("/", "Filter Tracks (Enter keep, Esc clear)"));
+                        lines.push(row(
+                            "Enter / i",
+                            "Inspect Track details or open Inspector overlay",
+                        ));
+                        lines.push(Line::default());
+                    }
+                    LibraryPane::Inspector => {
+                        lines.push(section("LIBRARY — TRACK INSPECTOR (FOCUSED)"));
+                        lines.push(row(
+                            "j/k / Up/Down",
+                            "Navigate Playlist Membership checkboxes",
+                        ));
+                        lines.push(row("Space / Enter", "Toggle [✓]/[ ] Playlist Membership"));
+                        lines.push(row("h / BackTab", "Return focus to Tracks pane"));
+                        lines.push(Line::default());
+                    }
+                }
+            }
+
+            if !batch_active {
+                lines.push(section("LIBRARY — PLAYLISTS & FILTER SHORTCUTS"));
+                lines.push(row("n / r / d", "New / Rename / Move Playlist to Trash"));
+                lines.push(row("p", "Open Playlist Switcher drawer (Narrow layout)"));
+                lines.push(row("/", "Live filter across Filename, Tags, and Playlists"));
+                lines.push(Line::default());
+            }
+        }
+        ActiveView::SyncAndServe => {
+            lines.push(section("SYNC & LAN SERVE VIEW (2)"));
+            lines.push(row("s", "Start non-blocking Catalog + Blob sync"));
+            lines.push(row("1..4", "Switch top-level view"));
+            lines.push(Line::default());
+        }
+        ActiveView::Hygiene => {
+            lines.push(section("HYGIENE VIEW (3)"));
+            lines.push(row("s", "Refresh local sync status"));
+            lines.push(row("1..4", "Switch top-level view"));
+            lines.push(Line::default());
+        }
+        ActiveView::DevicesAndTrash => {
+            lines.push(section("DEVICES & TRASH VIEW (4)"));
+            lines.push(row("s", "Refresh fleet & Catalog sync state"));
+            lines.push(row("1..4", "Switch top-level view"));
+            lines.push(Line::default());
+        }
+    }
+
+    // 2. Navigation & Mode Grammar.
+    lines.push(section("INPUT MODE GRAMMAR"));
+    let mode_label = match mode {
+        InputMode::Browse => "Active mode: Browse (navigation & shortcuts live)",
+        InputMode::Filter => "Active mode: Filter (typing filters live; Enter keep, Esc clear)",
+        InputMode::EditField(_) => "Active mode: EditField (Enter stage change, Esc cancel)",
+        InputMode::ModalOverlay(_) => "Active mode: ModalOverlay (Esc closes dialog)",
+    };
+    lines.push(Line::from(Span::styled(
+        format!("  {mode_label}"),
+        theme.ink_secondary,
+    )));
+    lines.push(row("Tab / BackTab", "Cycle visible panes in Browse mode"));
+    lines.push(row("h / l", "Move focus left / right between panes"));
+    lines.push(Line::default());
+
+    // 3. Global Shell.
+    lines.push(section("GLOBAL SHELL & SYNC"));
+    lines.push(row(
+        "1 / 2 / 3 / 4",
+        "Switch between Library, Sync, Hygiene, Devices",
+    ));
+    lines.push(row("s", "Trigger background SyncSession sync"));
+    lines.push(row("? / Esc", "Toggle / close this Help overlay"));
+    lines.push(row("q / Ctrl+C", "Quit cleanly and restore terminal"));
+
+    lines
+}
+
+/// Context passed to [`render_help_overlay`].
+pub struct HelpRenderCtx<'a> {
+    pub scroll: u16,
+    pub view: ActiveView,
+    pub pane: LibraryPane,
+    pub batch_active: bool,
+    pub mode: &'a InputMode,
+    pub theme: Theme,
+}
+
+/// Renders the centered, scrollable `?` Help overlay.
+pub fn render_help_overlay(frame: &mut Frame<'_>, area: Rect, ctx: &HelpRenderCtx<'_>) {
+    let popup_w = area.width.saturating_sub(4).clamp(36, 78);
+    let popup_h = area.height.saturating_sub(4).clamp(10, 26);
+    let popup = centered_rect(area, popup_w, popup_h);
+
+    frame.render_widget(Clear, popup);
+
+    let (border_type, border_style) = ctx.theme.pane_border(true);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(border_type)
+        .border_style(border_style)
+        .padding(Padding::horizontal(1))
+        .title(Line::from(vec![
+            Span::styled(" Keybindings & Help ", ctx.theme.accent),
+            Span::styled("(↑/↓ scroll · ? or Esc close) ", ctx.theme.ink_muted),
+        ]));
+
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+
+    let lines = help_lines(ctx.view, ctx.pane, ctx.batch_active, ctx.mode, ctx.theme);
+    let max_scroll = lines.len().saturating_sub(inner.height as usize) as u16;
+    let clamped_scroll = ctx.scroll.min(max_scroll);
+
+    let para = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .scroll((clamped_scroll, 0));
+    frame.render_widget(para, inner);
+}
+
+pub fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
+    let w = width.min(area.width);
+    let h = height.min(area.height);
+    let horiz = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(area.width.saturating_sub(w) / 2),
+            Constraint::Length(w),
+            Constraint::Min(0),
+        ])
+        .split(area);
+    let vert = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(area.height.saturating_sub(h) / 2),
+            Constraint::Length(h),
+            Constraint::Min(0),
+        ])
+        .split(horiz[1]);
+    vert[1]
+}

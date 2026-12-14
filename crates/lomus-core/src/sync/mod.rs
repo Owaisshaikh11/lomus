@@ -2,6 +2,7 @@ mod conflicts;
 mod devices;
 mod fs_align;
 mod hygiene;
+mod library;
 mod pull;
 mod push;
 mod reconcile;
@@ -17,6 +18,7 @@ pub(crate) use fs_align::materialize_track_tags_on_disk;
 pub use hygiene::{
     consolidate_duplicates, ignore_duplicate_pair, remove_duplicate_ignore, restore_trashed_track,
 };
+pub use library::{batch_update_tracks, create_playlist, rename_playlist, tombstone_playlist};
 pub use push::{update_canonical_filename, update_track_tags};
 pub use seed_reconcile::{
     SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary, apply_seed_reconciliation,

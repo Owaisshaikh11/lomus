@@ -541,3 +541,29 @@ pub enum DivergenceWinner {
     Existing,
     Incoming,
 }
+
+/// Outbox-overlaid active view of the local music **Catalog**.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LibrarySnapshot {
+    pub playlists: Vec<Playlist>,
+    pub tracks: Vec<Track>,
+    pub memberships: Vec<PlaylistMembership>,
+    pub track_tags: Vec<TrackTag>,
+    pub cover_art_blobs: Vec<CoverArtBlob>,
+}
+
+/// Uniform mutation request applied across one or more selected **Tracks**.
+#[derive(Debug, Clone, Default)]
+pub struct BatchTrackUpdate<'a> {
+    pub add_playlist_ids: &'a [Uuid],
+    pub remove_playlist_ids: &'a [Uuid],
+    pub tag_updates: &'a [(&'a str, Option<&'a str>)],
+    pub tombstone: bool,
+}
+
+/// Result summary returned by `batch_update_tracks`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BatchTrackUpdateResult {
+    pub tracks_updated: usize,
+    pub warnings: Vec<String>,
+}

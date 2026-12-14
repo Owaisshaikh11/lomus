@@ -109,11 +109,11 @@ async fn cli_init_and_sync_round_trip_two_devices(pool: PgPool) {
     .unwrap();
     assert!(matches!(
         parsed_serve.command,
-        Command::Serve {
+        Some(Command::Serve {
             bind,
             disable_mdns: true,
             ..
-        } if bind == SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 41820)
+        }) if bind == SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 41820)
     ));
 
     // Initialize Device B via CLI args.

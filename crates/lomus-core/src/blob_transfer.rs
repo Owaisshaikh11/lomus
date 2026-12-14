@@ -1317,6 +1317,11 @@ pub(crate) fn record_file_stat(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as i64)
         .unwrap_or(0);
+    let track_id_fk = if store.track_in_catalog(track.track_id)? {
+        Some(track.track_id)
+    } else {
+        None
+    };
     store.record_local_file_entry(&LocalFileRecord {
         relative_path: rel_path.to_string(),
         playlist_name: playlist_name.to_string(),
@@ -1325,7 +1330,7 @@ pub(crate) fn record_file_stat(
         mtime_ns,
         codec: track.codec.clone(),
         stream_hash: track.stream_hash.clone(),
-        track_id: Some(track.track_id),
+        track_id: track_id_fk,
         last_tags_digest: tags_digest.to_string(),
         last_seen_scan_id: 0,
     })

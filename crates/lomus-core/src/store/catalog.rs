@@ -515,7 +515,7 @@ fn free_ci_slot_for_incoming(
     Ok(())
 }
 
-fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreError> {
+pub(crate) fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreError> {
     if p.deleted_at.is_none() {
         free_ci_slot_for_incoming(
             conn,
@@ -550,7 +550,7 @@ fn upsert_local_playlist(conn: &Connection, p: &Playlist) -> Result<(), CoreErro
     Ok(())
 }
 
-fn upsert_local_track(conn: &Connection, t: &Track) -> Result<(), CoreError> {
+pub(crate) fn upsert_local_track(conn: &Connection, t: &Track) -> Result<(), CoreError> {
     if t.deleted_at.is_none() {
         free_ci_slot_for_incoming(
             conn,
@@ -612,7 +612,10 @@ fn upsert_local_track(conn: &Connection, t: &Track) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn upsert_local_membership(conn: &Connection, m: &PlaylistMembership) -> Result<(), CoreError> {
+pub(crate) fn upsert_local_membership(
+    conn: &Connection,
+    m: &PlaylistMembership,
+) -> Result<(), CoreError> {
     conn.execute(
         "INSERT INTO playlist_memberships (
             playlist_id, track_id, added_at, added_by, version, deleted_at, deleted_by
