@@ -33,6 +33,20 @@ pub struct LibraryRenderCtx<'a> {
     pub theme: Theme,
 }
 
+impl LibraryRenderCtx<'_> {
+    pub fn is_batch_mode(&self) -> bool {
+        self.batch_panel_active && !self.selected_track_ids.is_empty()
+    }
+
+    pub fn selected_tracks(&self) -> Vec<&TrackRow> {
+        self.data
+            .tracks
+            .iter()
+            .filter(|tr| self.selected_track_ids.contains(&tr.track.track_id))
+            .collect()
+    }
+}
+
 /// Renders View 1 (Library Browser) across `Wide`, `Medium`, and `Narrow` breakpoints.
 pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
     match ctx.breakpoint {
@@ -58,7 +72,16 @@ pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRende
             render_tracks_pane(frame, panes[1], ctx, false);
         }
         Breakpoint::Narrow => {
-            render_tracks_pane(frame, area, ctx, true);
+            let rows = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Length(1), Constraint::Min(3)])
+                .split(area);
+            render_narrow_breadcrumb(frame, rows[0], ctx);
+            match ctx.focus {
+                LibraryPane::Playlists => render_playlists_pane(frame, rows[1], ctx),
+                LibraryPane::Tracks => render_tracks_pane(frame, rows[1], ctx, true),
+                LibraryPane::Inspector => render_right_morphing_pane(frame, rows[1], ctx),
+            }
         }
         Breakpoint::TooSmall => {}
     }
@@ -128,6 +151,33 @@ pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRende
         }
         _ => {}
     }
+}
+
+fn render_narrow_breadcrumb(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
+    let inspector_label = if ctx.is_batch_mode() {
+        "Batch"
+    } else {
+        "Inspector"
+    };
+    let panes = [
+        (LibraryPane::Playlists, "Playlists"),
+        (LibraryPane::Tracks, "Tracks"),
+        (LibraryPane::Inspector, inspector_label),
+    ];
+    let mut spans = vec![Span::raw(" ")];
+    for (idx, (pane, label)) in panes.iter().enumerate() {
+        if idx > 0 {
+            spans.push(Span::styled(" › ", ctx.theme.ink_muted));
+        }
+        let style = if ctx.focus == *pane {
+            ctx.theme.tab_active
+        } else {
+            ctx.theme.ink_muted
+        };
+        spans.push(Span::styled(format!(" {label} "), style));
+    }
+    spans.push(Span::styled("  (Tab)", ctx.theme.ink_muted));
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
@@ -297,8 +347,17 @@ fn render_tracks_pane(
         return;
     }
 
-    let show_artist = list_area.width >= 58;
-    let show_playlists_badge = list_area.width >= 76;
+    let show_artist = list_area.width >= 60;
+    let show_playlists_badge = list_area.width >= 32;
+    let badge_col = if !show_playlists_badge {
+        0
+    } else if list_area.width >= 66 {
+        14
+    } else if list_area.width >= 48 {
+        10
+    } else {
+        5
+    };
     let check_col = if ctx.selected_track_ids.is_empty() {
         0
     } else {
@@ -306,11 +365,14 @@ fn render_tracks_pane(
     };
     let focus_col = 2usize;
     let dur_col = 6usize;
-    let badge_col = if show_playlists_badge { 6 } else { 0 };
-    let artist_col = if show_artist { 18 } else { 0 };
+    let artist_col = if show_artist { 16 } else { 0 };
     let filename_budget = (list_area.width as usize)
         .saturating_sub(focus_col + check_col + dur_col + artist_col + badge_col + 2)
         .max(10);
+    let in_all_tracks = matches!(
+        ctx.data.playlists.get(ctx.playlist_cursor),
+        Some(PlaylistFilterItem::AllTracks { .. })
+    );
 
     let mut items = Vec::with_capacity(ctx.filtered_track_indices.len());
     for (vis_idx, &track_idx) in ctx.filtered_track_indices.iter().enumerate() {
@@ -351,12 +413,9 @@ fn render_tracks_pane(
         spans.push(Span::styled(format!("{dur:>5}"), ctx.theme.ink_muted));
 
         if show_playlists_badge {
-            let pl_count = tr.playlist_ids.len();
-            let badge = if pl_count > 1 {
-                format!(" [{pl_count}]")
-            } else {
-                String::new()
-            };
+            let badge = format_membership_badge(tr, in_all_tracks, badge_col);
+            let badge_pad = badge_col.saturating_sub(display_width(&badge));
+            spans.push(Span::raw(" ".repeat(badge_pad)));
             spans.push(Span::styled(badge, ctx.theme.info));
         }
 
@@ -469,14 +528,17 @@ fn render_empty_tracks_state(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRen
 fn render_right_morphing_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
     let is_focused = ctx.focus == LibraryPane::Inspector
         && matches!(*ctx.mode, InputMode::Browse | InputMode::EditField(_));
+    render_right_pane_content(frame, area, ctx, is_focused);
+}
 
-    if ctx.batch_panel_active && !ctx.selected_track_ids.is_empty() {
-        let selected: Vec<&TrackRow> = ctx
-            .data
-            .tracks
-            .iter()
-            .filter(|tr| ctx.selected_track_ids.contains(&tr.track.track_id))
-            .collect();
+fn render_right_pane_content(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    ctx: &LibraryRenderCtx<'_>,
+    is_focused: bool,
+) {
+    if ctx.is_batch_mode() {
+        let selected = ctx.selected_tracks();
         render_batch_editor(
             frame,
             area,
@@ -769,6 +831,60 @@ fn render_playlist_name_modal(
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
+struct ConfirmModalSpec<'a> {
+    title: &'a str,
+    body: Vec<Line<'a>>,
+    confirm_focused: bool,
+    width: u16,
+    height: u16,
+    theme: Theme,
+}
+
+fn render_confirm_modal(frame: &mut Frame<'_>, area: Rect, spec: ConfirmModalSpec<'_>) {
+    let popup = centered_rect(area, spec.width, spec.height);
+    frame.render_widget(Clear, popup);
+
+    let (border_type, border_style) = spec.theme.pane_border(true);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(border_type)
+        .border_style(border_style)
+        .padding(Padding::horizontal(1))
+        .title(Line::from(Span::styled(
+            spec.title,
+            spec.theme.status_error,
+        )));
+
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+
+    let cancel_style = if !spec.confirm_focused {
+        spec.theme.focused_row
+    } else {
+        spec.theme.ink_secondary
+    };
+    let confirm_style = if spec.confirm_focused {
+        spec.theme.focused_row
+    } else {
+        spec.theme.status_error
+    };
+
+    let mut lines = spec.body;
+    lines.push(Line::default());
+    lines.push(Line::from(vec![
+        Span::raw("  "),
+        Span::styled(" [ Cancel ] ", cancel_style),
+        Span::raw("   "),
+        Span::styled(" [ Move to Trash ] ", confirm_style),
+    ]));
+    lines.push(Line::from(Span::styled(
+        "Tab/Left/Right choose · Enter confirm · Esc cancel",
+        spec.theme.ink_muted,
+    )));
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
 fn render_confirm_tombstone_playlist_modal(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -778,36 +894,9 @@ fn render_confirm_tombstone_playlist_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup = centered_rect(area, area.width.saturating_sub(6).clamp(36, 64), 11);
-    frame.render_widget(Clear, popup);
-
-    let (border_type, border_style) = theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::horizontal(1))
-        .title(Line::from(Span::styled(
-            " Move Playlist to Trash ",
-            theme.status_error,
-        )));
-
-    let inner = block.inner(popup);
-    frame.render_widget(block, popup);
-
-    let clean_name = truncate_end_graphemes(playlist_name, inner.width.saturating_sub(14) as usize);
-    let cancel_style = if !confirm_focused {
-        theme.focused_row
-    } else {
-        theme.ink_secondary
-    };
-    let confirm_style = if confirm_focused {
-        theme.focused_row
-    } else {
-        theme.status_error
-    };
-
-    let lines = vec![
+    let popup_w = area.width.saturating_sub(6).clamp(36, 64);
+    let clean_name = truncate_end_graphemes(playlist_name, popup_w.saturating_sub(18) as usize);
+    let body = vec![
         Line::from(vec![
             Span::styled("Playlist: ", theme.ink_secondary),
             Span::styled(clean_name, theme.ink_primary),
@@ -824,20 +913,19 @@ fn render_confirm_tombstone_playlist_modal(
                 theme.ink_secondary
             },
         )),
-        Line::default(),
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled(" [ Cancel ] ", cancel_style),
-            Span::raw("   "),
-            Span::styled(" [ Move to Trash ] ", confirm_style),
-        ]),
-        Line::from(Span::styled(
-            "Tab/Left/Right choose · Enter confirm · Esc cancel",
-            theme.ink_muted,
-        )),
     ];
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    render_confirm_modal(
+        frame,
+        area,
+        ConfirmModalSpec {
+            title: " Move Playlist to Trash ",
+            body,
+            confirm_focused,
+            width: popup_w,
+            height: 11,
+            theme,
+        },
+    );
 }
 
 fn render_confirm_batch_tombstone_modal(
@@ -847,55 +935,25 @@ fn render_confirm_batch_tombstone_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup = centered_rect(area, area.width.saturating_sub(6).clamp(34, 58), 9);
-    frame.render_widget(Clear, popup);
-
-    let (border_type, border_style) = theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::horizontal(1))
-        .title(Line::from(Span::styled(
-            " Move Selected Tracks to Trash ",
-            theme.status_error,
-        )));
-
-    let inner = block.inner(popup);
-    frame.render_widget(block, popup);
-
-    let cancel_style = if !confirm_focused {
-        theme.focused_row
-    } else {
-        theme.ink_secondary
-    };
-    let confirm_style = if confirm_focused {
-        theme.focused_row
-    } else {
-        theme.status_error
-    };
-
-    let lines = vec![
-        Line::from(Span::styled(
-            format!(
-                "Quarantine {track_count} selected Track(s) into .lomus/trash/ and remove their Catalog memberships?"
-            ),
-            theme.ink_primary,
-        )),
-        Line::default(),
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled(" [ Cancel ] ", cancel_style),
-            Span::raw("   "),
-            Span::styled(" [ Move to Trash ] ", confirm_style),
-        ]),
-        Line::from(Span::styled(
-            "Tab/Left/Right choose · Enter confirm · Esc cancel",
-            theme.ink_muted,
-        )),
-    ];
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let popup_w = area.width.saturating_sub(6).clamp(34, 58);
+    let body = vec![Line::from(Span::styled(
+        format!(
+            "Quarantine {track_count} selected Track(s) into .lomus/trash/ and remove their Catalog memberships?"
+        ),
+        theme.ink_primary,
+    ))];
+    render_confirm_modal(
+        frame,
+        area,
+        ConfirmModalSpec {
+            title: " Move Selected Tracks to Trash ",
+            body,
+            confirm_focused,
+            width: popup_w,
+            height: 9,
+            theme,
+        },
+    );
 }
 
 fn render_narrow_playlist_drawer(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
@@ -927,31 +985,34 @@ fn render_detail_drawer(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCt
         focus: LibraryPane::Inspector,
         ..*ctx
     };
-    if drawer_ctx.batch_panel_active && !drawer_ctx.selected_track_ids.is_empty() {
-        let selected: Vec<&TrackRow> = drawer_ctx
-            .data
-            .tracks
-            .iter()
-            .filter(|tr| drawer_ctx.selected_track_ids.contains(&tr.track.track_id))
-            .collect();
-        render_batch_editor(
-            frame,
-            popup,
-            &BatchRenderCtx {
-                data: drawer_ctx.data,
-                selected_tracks: &selected,
-                editor: drawer_ctx.batch_editor,
-                mode: drawer_ctx.mode,
-                is_focused: true,
-                theme: drawer_ctx.theme,
-            },
-        );
+    render_right_pane_content(frame, popup, &drawer_ctx, true);
+}
+
+fn format_membership_badge(tr: &TrackRow, in_all_tracks: bool, badge_budget: usize) -> String {
+    let count = tr.playlist_names.len();
+    if count == 0 {
+        return String::new();
+    }
+    if !in_all_tracks && count == 1 {
+        return String::new();
+    }
+    if in_all_tracks && badge_budget >= 9 {
+        let first = &tr.playlist_names[0];
+        if count == 1 {
+            let label = truncate_end_graphemes(first, badge_budget.saturating_sub(3));
+            return format!(" [{label}]");
+        }
+        let suffix = format!(",+{}", count - 1);
+        let name_cap = badge_budget.saturating_sub(3 + suffix.len());
+        if name_cap >= 3 {
+            let label = truncate_end_graphemes(first, name_cap);
+            return format!(" [{label}{suffix}]");
+        }
+    }
+    if in_all_tracks {
+        format!(" [{count}]")
     } else {
-        let focused_track = drawer_ctx
-            .filtered_track_indices
-            .get(drawer_ctx.track_cursor)
-            .and_then(|&idx| drawer_ctx.data.tracks.get(idx));
-        render_single_track_inspector(frame, popup, &drawer_ctx, focused_track, true);
+        format!(" [+{}]", count - 1)
     }
 }
 

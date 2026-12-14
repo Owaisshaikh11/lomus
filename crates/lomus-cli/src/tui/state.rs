@@ -1,3 +1,4 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lomus_core::{
     HygieneSummary, LibrarySnapshot, Playlist, SyncMode, Track, sanitize_playlist_name,
 };
@@ -25,12 +26,21 @@ impl ActiveView {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Library => "1:Library",
-            Self::SyncAndServe => "2:Sync",
-            Self::Hygiene => "3:Hygiene",
-            Self::DevicesAndTrash => "4:Devices",
+    pub fn label(self, bp: Breakpoint, hygiene_count: usize) -> String {
+        if bp == Breakpoint::Narrow {
+            match self {
+                Self::Library => "[1] Lib".to_string(),
+                Self::SyncAndServe => "[2] Sync".to_string(),
+                Self::Hygiene => format!("[3] Hyg({hygiene_count})"),
+                Self::DevicesAndTrash => "[4] Dev".to_string(),
+            }
+        } else {
+            match self {
+                Self::Library => "[1] Library".to_string(),
+                Self::SyncAndServe => "[2] Sync".to_string(),
+                Self::Hygiene => format!("[3] Hygiene({hygiene_count})"),
+                Self::DevicesAndTrash => "[4] Devices".to_string(),
+            }
         }
     }
 }
@@ -155,6 +165,87 @@ impl TextInput {
         self.value.clear();
         self.cursor = 0;
     }
+
+    /// Processes standard single-line editing keys (`Backspace`/`Delete`/`Left`/`Right`/`Home`/`End`/text).
+    pub fn handle_key(&mut self, key: KeyEvent) -> TextInputKeyOutcome {
+        match key.code {
+            KeyCode::Backspace => {
+                self.backspace();
+                TextInputKeyOutcome::Edited
+            }
+            KeyCode::Delete => {
+                self.delete();
+                TextInputKeyOutcome::Edited
+            }
+            KeyCode::Left => {
+                self.move_left();
+                TextInputKeyOutcome::MovedCursor
+            }
+            KeyCode::Right => {
+                self.move_right();
+                TextInputKeyOutcome::MovedCursor
+            }
+            KeyCode::Home => {
+                self.home();
+                TextInputKeyOutcome::MovedCursor
+            }
+            KeyCode::End => {
+                self.end();
+                TextInputKeyOutcome::MovedCursor
+            }
+            KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.insert_char(ch);
+                TextInputKeyOutcome::Edited
+            }
+            _ => TextInputKeyOutcome::Ignored,
+        }
+    }
+}
+
+/// Outcome of handling a key event in [`TextInput::handle_key`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextInputKeyOutcome {
+    Ignored,
+    MovedCursor,
+    Edited,
+}
+
+/// Notice banner severity for the global shell notice strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeSeverity {
+    Info,
+    Warning,
+    Error,
+}
+
+/// Global shell notice banner message and severity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    pub severity: NoticeSeverity,
+}
+
+impl Notice {
+    pub fn info(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            severity: NoticeSeverity::Info,
+        }
+    }
+
+    pub fn warning(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            severity: NoticeSeverity::Warning,
+        }
+    }
+
+    pub fn error(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            severity: NoticeSeverity::Error,
+        }
+    }
 }
 
 /// Active batch tag field edited inline inside the Morphing Batch Editor.
@@ -248,6 +339,7 @@ pub struct BatchFieldEditState {
     pub field: BatchTagField,
     pub input: TextInput,
     pub error: Option<String>,
+    pub from_drawer: bool,
 }
 
 /// Active modal dialog isolated from background navigation/shortcuts.
@@ -288,6 +380,17 @@ pub enum InputMode {
     Filter,
     EditField(BatchFieldEditState),
     ModalOverlay(ModalKind),
+}
+
+impl InputMode {
+    pub fn footer_pill(&self) -> &'static str {
+        match self {
+            Self::Browse => "[NORMAL]",
+            Self::Filter => "[FILTER]",
+            Self::EditField(_) => "[EDIT]",
+            Self::ModalOverlay(_) => "[MODAL]",
+        }
+    }
 }
 
 /// Aggregated read-only state loaded from `LocalStore`.
@@ -430,6 +533,13 @@ impl LibraryData {
             playlists: playlist_items,
             tracks,
         }
+    }
+
+    /// Total unresolved hygiene items shown in the top status bar (`Hygiene(N)`).
+    pub fn hygiene_issue_count(&self) -> usize {
+        self.hygiene_summary.unresolved_conflicts.len()
+            + self.hygiene_summary.duplicate_groups.len()
+            + self.hygiene_summary.missing_tags.missing_core_tags.len()
     }
 }
 

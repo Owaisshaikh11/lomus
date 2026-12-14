@@ -64,13 +64,14 @@ pub fn help_lines(
                         lines.push(section("LIBRARY — TRACKS PANE (FOCUSED)"));
                         lines.push(row("j/k / Up/Down", "Move Track cursor"));
                         lines.push(row("PgUp / PgDn", "Scroll Tracks by page"));
+                        lines.push(row("Ctrl+D / Ctrl+U", "Scroll half-page down / up"));
                         lines.push(row("g / Home / G / End", "Jump to top / bottom Track"));
                         lines.push(row("Space", "Toggle Track in Batch selection"));
                         lines.push(row("b", "Open Morphing Batch Editor"));
                         lines.push(row("/", "Filter Tracks (Enter keep, Esc clear)"));
                         lines.push(row(
-                            "Enter / i",
-                            "Inspect Track details or open Inspector overlay",
+                            "Enter / e / i",
+                            "Inspect Track details or open Inspector",
                         ));
                         lines.push(Line::default());
                     }
@@ -138,7 +139,7 @@ pub fn help_lines(
         "Switch between Library, Sync, Hygiene, Devices",
     ));
     lines.push(row("s", "Trigger background SyncSession sync"));
-    lines.push(row("? / Esc", "Toggle / close this Help overlay"));
+    lines.push(row("? / Esc / q", "Toggle / close this Help overlay"));
     lines.push(row("q / Ctrl+C", "Quit cleanly and restore terminal"));
 
     lines
@@ -170,7 +171,10 @@ pub fn render_help_overlay(frame: &mut Frame<'_>, area: Rect, ctx: &HelpRenderCt
         .padding(Padding::horizontal(1))
         .title(Line::from(vec![
             Span::styled(" Keybindings & Help ", ctx.theme.accent),
-            Span::styled("(↑/↓ scroll · ? or Esc close) ", ctx.theme.ink_muted),
+            Span::styled(
+                "(↑/↓/Ctrl+D/U scroll · ?/Esc/q close) ",
+                ctx.theme.ink_muted,
+            ),
         ]));
 
     let inner = block.inner(popup);

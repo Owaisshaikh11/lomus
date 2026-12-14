@@ -160,7 +160,7 @@ async fn playlist_create_rename_and_tombstone_lifecycle_with_sync_roundtrip() {
         .session
         .rename_playlist(created.playlist_id, "Late Night Jazz")
         .unwrap();
-    assert_eq!(renamed.name, "Late Night Jazz");
+    assert_eq!(renamed.playlist.name, "Late Night Jazz");
     assert!(!h.lib_root.join("Jazz _ Late_").exists());
     assert!(h.lib_root.join("Late Night Jazz").is_dir());
     let playlist_outbox_count = h
@@ -224,7 +224,7 @@ async fn playlist_create_rename_and_tombstone_lifecycle_with_sync_roundtrip() {
         .session
         .rename_playlist(created.playlist_id, "Nocturne")
         .unwrap();
-    assert_eq!(synced_renamed.name, "Nocturne");
+    assert_eq!(synced_renamed.playlist.name, "Nocturne");
     assert!(h.lib_root.join("Nocturne").is_dir());
     assert!(!h.lib_root.join("Late Night Jazz").exists());
 
@@ -394,7 +394,15 @@ fn playlist_rename_and_membership_removal_defer_to_pending_fs_ops_on_lock() {
         .unwrap();
 
     fs_ops.lock_dir_renames.store(true, Ordering::SeqCst);
-    h.session.rename_playlist(p2.playlist_id, "Gamma").unwrap();
+    let rename_res = h.session.rename_playlist(p2.playlist_id, "Gamma").unwrap();
+    assert!(
+        rename_res
+            .warnings
+            .iter()
+            .any(|w| w.contains("Deferred folder rename")),
+        "expected deferred folder rename warning, got {:?}",
+        rename_res.warnings
+    );
 
     let pending = h.store.list_pending_fs_ops().unwrap();
     assert!(

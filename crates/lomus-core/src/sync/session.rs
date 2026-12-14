@@ -367,7 +367,7 @@ impl SyncSession {
         &self,
         playlist_id: Uuid,
         raw_new_name: &str,
-    ) -> Result<crate::Playlist, CoreError> {
+    ) -> Result<crate::RenamePlaylistResult, CoreError> {
         let mut ctx = self.disk_context();
         super::library::rename_playlist_with(
             &mut ctx,

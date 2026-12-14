@@ -567,3 +567,10 @@ pub struct BatchTrackUpdateResult {
     pub tracks_updated: usize,
     pub warnings: Vec<String>,
 }
+
+/// Result returned by `rename_playlist`, including any non-blocking `pending_fs_ops` warnings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenamePlaylistResult {
+    pub playlist: Playlist,
+    pub warnings: Vec<String>,
+}

@@ -26,8 +26,9 @@ pub use domain::{
     CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictKind, ConflictResolution, CoverArtBlob,
     DEFAULT_MAX_CLOCK_SKEW_SECS, DuplicateIgnore, LibrarySnapshot, LocalFileRecord,
     LocalTrashEntry, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload,
-    Playlist, PlaylistMembership, ScanSummary, SyncConflict, SyncMode, SyncOutboxItem,
-    TRASH_RETENTION_DAYS, Track, TrackTag, truncate_utc_micros, validate_track_tag_field,
+    Playlist, PlaylistMembership, RenamePlaylistResult, ScanSummary, SyncConflict, SyncMode,
+    SyncOutboxItem, TRASH_RETENTION_DAYS, Track, TrackTag, truncate_utc_micros,
+    validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};

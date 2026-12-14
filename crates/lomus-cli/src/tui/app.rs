@@ -5,7 +5,8 @@ use super::library::LibraryRenderCtx;
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
     ActiveView, BatchEditorState, BatchFieldEditState, BatchTagField, Breakpoint, InputMode,
-    LibraryData, LibraryPane, ModalKind, PlaylistFilterItem, SharedTagState, TextInput, TrackRow,
+    LibraryData, LibraryPane, ModalKind, Notice, PlaylistFilterItem, SharedTagState, TextInput,
+    TextInputKeyOutcome, TrackRow,
 };
 use super::theme::Theme;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -114,7 +115,6 @@ pub enum AppMessage {
 /// Side-effect commands dispatched asynchronously by the pure TEA update step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEffect {
-    ReloadSnapshot { request_id: u64 },
     RunSync { request_id: u64 },
 }
 
@@ -139,7 +139,7 @@ pub struct TuiApp {
     pub latest_snapshot_req_id: u64,
     pub next_request_id: u64,
     pub sync_in_flight_req_id: Option<u64>,
-    pub notice: Option<(String, bool)>,
+    pub notice: Option<Notice>,
     pub should_quit: bool,
     saved_mode_before_help: Option<Box<InputMode>>,
     saved_focus_before_help: Option<LibraryPane>,
@@ -186,10 +186,7 @@ impl TuiApp {
     /// Updates layout breakpoint on terminal resize without discarding state.
     pub fn handle_resize(&mut self, width: u16, height: u16) {
         self.breakpoint = Breakpoint::from_size(width, height);
-        if self.breakpoint == Breakpoint::Narrow && self.focus == LibraryPane::Playlists {
-            self.focus = LibraryPane::Tracks;
-        }
-        if self.breakpoint != Breakpoint::Wide && self.focus == LibraryPane::Inspector {
+        if self.breakpoint == Breakpoint::Medium && self.focus == LibraryPane::Inspector {
             self.focus = LibraryPane::Tracks;
         }
     }
@@ -198,10 +195,6 @@ impl TuiApp {
     pub fn render(&self, frame: &mut Frame<'_>) {
         let area = frame.area();
         let bp = Breakpoint::from_size(area.width, area.height);
-        let notice = self
-            .notice
-            .as_ref()
-            .map(|(msg, is_err)| (msg.as_str(), *is_err));
         let shell_state = ShellRenderState {
             active_view: self.active_view,
             library: LibraryRenderCtx {
@@ -220,9 +213,41 @@ impl TuiApp {
                 theme: self.theme,
             },
             sync_in_flight: self.sync_in_flight_req_id.is_some(),
-            notice,
+            notice: self.notice.as_ref(),
         };
         render_app_frame(frame, &shell_state);
+    }
+
+    fn set_info_notice(&mut self, msg: impl Into<String>) {
+        self.notice = Some(Notice::info(msg));
+    }
+
+    fn set_warning_notice(&mut self, msg: impl Into<String>) {
+        self.notice = Some(Notice::warning(msg));
+    }
+
+    fn set_error_notice(&mut self, msg: impl Into<String>) {
+        self.notice = Some(Notice::error(msg));
+    }
+
+    fn surface_operation_warnings(&mut self, warnings: &[String], ok_msg: String) {
+        if warnings.is_empty() {
+            self.set_info_notice(ok_msg);
+        } else {
+            self.set_warning_notice(warnings.join(" · "));
+        }
+    }
+
+    pub fn is_batch_mode(&self) -> bool {
+        self.batch_panel_active && !self.selected_track_ids.is_empty()
+    }
+
+    fn selected_tracks(&self) -> Vec<&TrackRow> {
+        self.data
+            .tracks
+            .iter()
+            .filter(|tr| self.selected_track_ids.contains(&tr.track.track_id))
+            .collect()
     }
 
     /// Applies an asynchronous [`AppMessage`], discarding stale `request_id` responses.
@@ -235,7 +260,7 @@ impl TuiApp {
                 self.latest_snapshot_req_id = request_id;
                 match result {
                     Ok(new_data) => self.apply_library_data(new_data),
-                    Err(err) => self.notice = Some((err, true)),
+                    Err(err) => self.set_error_notice(err),
                 }
             }
             AppMessage::SyncFinished {
@@ -250,13 +275,13 @@ impl TuiApp {
                 match refreshed {
                     Ok(new_data) => self.apply_library_data(new_data),
                     Err(err) => {
-                        self.notice = Some((err, true));
+                        self.set_error_notice(err);
                         return;
                     }
                 }
                 match result {
-                    Ok(summary) => self.notice = Some((summary, false)),
-                    Err(err) => self.notice = Some((format!("Sync error: {err}"), true)),
+                    Ok(summary) => self.set_info_notice(summary),
+                    Err(err) => self.set_error_notice(format!("Sync error: {err}")),
                 }
             }
         }
@@ -268,7 +293,7 @@ impl TuiApp {
         self.latest_snapshot_req_id = req;
         match self.backend.load_library_data() {
             Ok(data) => self.apply_library_data(data),
-            Err(err) => self.notice = Some((err.to_string(), true)),
+            Err(err) => self.set_error_notice(err.to_string()),
         }
     }
 
@@ -414,6 +439,14 @@ impl TuiApp {
                 self.move_cursor(-1);
                 return None;
             }
+            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.move_cursor(8);
+                return None;
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.move_cursor(-8);
+                return None;
+            }
             KeyCode::PageDown => {
                 self.move_cursor(10);
                 return None;
@@ -479,18 +512,19 @@ impl TuiApp {
                     self.selected_track_ids.clear();
                     self.batch_panel_active = false;
                     self.batch_editor.reset();
-                    if self.focus == LibraryPane::Inspector && self.breakpoint != Breakpoint::Wide {
+                    if self.focus == LibraryPane::Inspector && self.breakpoint == Breakpoint::Medium
+                    {
                         self.focus = LibraryPane::Tracks;
                     }
-                    self.notice = Some(("Selection cleared".to_string(), false));
+                    self.set_info_notice("Selection cleared");
                 }
             }
             KeyCode::Char('a') => {
-                if self.batch_panel_active && !self.selected_track_ids.is_empty() {
+                if self.is_batch_mode() {
                     self.apply_pending_batch_changes();
                 }
             }
-            KeyCode::Char('i') => {
+            KeyCode::Char('i') | KeyCode::Char('e') => {
                 self.open_inspector_or_focus();
             }
             KeyCode::Enter => self.handle_enter_in_browse(),
@@ -509,84 +543,88 @@ impl TuiApp {
             KeyCode::Enter => {
                 self.mode = InputMode::Browse;
             }
-            KeyCode::Backspace => {
-                self.filter_input.backspace();
-                self.recompute_filtered_tracks(None);
+            _ => {
+                if self.filter_input.handle_key(key) == TextInputKeyOutcome::Edited {
+                    self.recompute_filtered_tracks(None);
+                }
             }
-            KeyCode::Delete => {
-                self.filter_input.delete();
-                self.recompute_filtered_tracks(None);
-            }
-            KeyCode::Left => self.filter_input.move_left(),
-            KeyCode::Right => self.filter_input.move_right(),
-            KeyCode::Home => self.filter_input.home(),
-            KeyCode::End => self.filter_input.end(),
-            KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.filter_input.insert_char(ch);
-                self.recompute_filtered_tracks(None);
-            }
-            _ => {}
         }
+    }
+
+    fn commit_batch_field_edit(
+        &mut self,
+        mut edit: BatchFieldEditState,
+    ) -> Result<(), BatchFieldEditState> {
+        let trimmed = edit.input.value.trim();
+        let candidate = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        };
+        if let Err(err) = validate_track_tag_field(edit.field.key(), candidate) {
+            edit.error = Some(err);
+            return Err(edit);
+        }
+        self.batch_editor
+            .tag_overrides
+            .insert(edit.field, candidate.map(str::to_string));
+        Ok(())
+    }
+
+    fn return_after_field_edit(&mut self, from_drawer: bool) {
+        self.mode = if from_drawer {
+            InputMode::ModalOverlay(ModalKind::DetailDrawer)
+        } else {
+            InputMode::Browse
+        };
     }
 
     fn handle_edit_field_key(&mut self, key: KeyEvent, mut edit: BatchFieldEditState) {
         match key.code {
             KeyCode::Esc => {
-                self.mode = InputMode::Browse;
+                self.return_after_field_edit(edit.from_drawer);
             }
             KeyCode::Enter => {
-                let trimmed = edit.input.value.trim();
-                let candidate = if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(trimmed)
-                };
-                if let Err(err) = validate_track_tag_field(edit.field.key(), candidate) {
-                    edit.error = Some(err);
-                    self.mode = InputMode::EditField(edit);
-                    return;
+                let from_drawer = edit.from_drawer;
+                match self.commit_batch_field_edit(edit) {
+                    Ok(()) => self.return_after_field_edit(from_drawer),
+                    Err(failed) => self.mode = InputMode::EditField(failed),
                 }
-                self.batch_editor
-                    .tag_overrides
-                    .insert(edit.field, candidate.map(str::to_string));
-                self.mode = if self.breakpoint != Breakpoint::Wide {
-                    InputMode::ModalOverlay(ModalKind::DetailDrawer)
-                } else {
-                    InputMode::Browse
-                };
             }
-            KeyCode::Backspace => {
-                edit.input.backspace();
-                edit.error = None;
-                self.mode = InputMode::EditField(edit);
+            KeyCode::Tab | KeyCode::BackTab => {
+                let forward = key.code == KeyCode::Tab;
+                let from_drawer = edit.from_drawer;
+                let current_field = edit.field;
+                match self.commit_batch_field_edit(edit) {
+                    Ok(()) => {
+                        let fields = BatchTagField::ALL;
+                        let pos = fields.iter().position(|&f| f == current_field).unwrap_or(0);
+                        let next_pos = if forward {
+                            (pos + 1) % fields.len()
+                        } else {
+                            (pos + fields.len() - 1) % fields.len()
+                        };
+                        let next_field = fields[next_pos];
+                        if let Some(row_pos) = batch_action_rows(&self.data)
+                            .iter()
+                            .position(|r| *r == BatchActionRow::TagField(next_field))
+                        {
+                            self.batch_editor.cursor = row_pos;
+                        }
+                        self.open_batch_field_edit(next_field, from_drawer);
+                    }
+                    Err(failed) => self.mode = InputMode::EditField(failed),
+                }
             }
-            KeyCode::Delete => {
-                edit.input.delete();
-                edit.error = None;
-                self.mode = InputMode::EditField(edit);
-            }
-            KeyCode::Left => {
-                edit.input.move_left();
-                self.mode = InputMode::EditField(edit);
-            }
-            KeyCode::Right => {
-                edit.input.move_right();
-                self.mode = InputMode::EditField(edit);
-            }
-            KeyCode::Home => {
-                edit.input.home();
-                self.mode = InputMode::EditField(edit);
-            }
-            KeyCode::End => {
-                edit.input.end();
-                self.mode = InputMode::EditField(edit);
-            }
-            KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                edit.input.insert_char(ch);
-                edit.error = None;
-                self.mode = InputMode::EditField(edit);
-            }
-            _ => {}
+            _ => match edit.input.handle_key(key) {
+                TextInputKeyOutcome::Edited => {
+                    edit.error = None;
+                    self.mode = InputMode::EditField(edit);
+                }
+                TextInputKeyOutcome::MovedCursor | TextInputKeyOutcome::Ignored => {
+                    self.mode = InputMode::EditField(edit);
+                }
+            },
         }
     }
 
@@ -594,8 +632,18 @@ impl TuiApp {
         let is_repeat = key.kind == KeyEventKind::Repeat;
         match modal {
             ModalKind::Help { scroll } => match key.code {
-                KeyCode::Esc | KeyCode::Char('?') if !is_repeat => {
+                KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') if !is_repeat => {
                     self.close_help_overlay();
+                }
+                KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    self.mode = InputMode::ModalOverlay(ModalKind::Help {
+                        scroll: scroll.saturating_add(8),
+                    });
+                }
+                KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    self.mode = InputMode::ModalOverlay(ModalKind::Help {
+                        scroll: scroll.saturating_sub(8),
+                    });
                 }
                 KeyCode::Char('j') | KeyCode::Down => {
                     self.mode = InputMode::ModalOverlay(ModalKind::Help {
@@ -638,8 +686,7 @@ impl TuiApp {
                             self.selected_playlist_id = Some(created.playlist_id);
                             self.mode = InputMode::Browse;
                             self.reload_now();
-                            self.notice =
-                                Some((format!("Created Playlist '{}'", created.name), false));
+                            self.set_info_notice(format!("Created Playlist '{}'", created.name));
                         }
                         Err(err) => {
                             error = Some(err.to_string());
@@ -648,30 +695,16 @@ impl TuiApp {
                         }
                     }
                 }
-                KeyCode::Backspace => {
-                    input.backspace();
-                    self.mode =
-                        InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error: None });
+                _ => {
+                    let next_err = match input.handle_key(key) {
+                        TextInputKeyOutcome::Edited => None,
+                        TextInputKeyOutcome::MovedCursor | TextInputKeyOutcome::Ignored => error,
+                    };
+                    self.mode = InputMode::ModalOverlay(ModalKind::CreatePlaylist {
+                        input,
+                        error: next_err,
+                    });
                 }
-                KeyCode::Delete => {
-                    input.delete();
-                    self.mode =
-                        InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error: None });
-                }
-                KeyCode::Left => {
-                    input.move_left();
-                    self.mode = InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error });
-                }
-                KeyCode::Right => {
-                    input.move_right();
-                    self.mode = InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error });
-                }
-                KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    input.insert_char(ch);
-                    self.mode =
-                        InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error: None });
-                }
-                _ => {}
             },
             ModalKind::RenamePlaylist {
                 playlist_id,
@@ -699,11 +732,13 @@ impl TuiApp {
                         &input.value,
                         self.backend.fs_ops.as_ref(),
                     ) {
-                        Ok(updated) => {
+                        Ok(res) => {
                             self.mode = InputMode::Browse;
                             self.reload_now();
-                            self.notice =
-                                Some((format!("Renamed Playlist -> '{}'", updated.name), false));
+                            self.surface_operation_warnings(
+                                &res.warnings,
+                                format!("Renamed Playlist -> '{}'", res.playlist.name),
+                            );
                         }
                         Err(err) => {
                             error = Some(err.to_string());
@@ -716,52 +751,18 @@ impl TuiApp {
                         }
                     }
                 }
-                KeyCode::Backspace => {
-                    input.backspace();
+                _ => {
+                    let next_err = match input.handle_key(key) {
+                        TextInputKeyOutcome::Edited => None,
+                        TextInputKeyOutcome::MovedCursor | TextInputKeyOutcome::Ignored => error,
+                    };
                     self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
                         playlist_id,
                         original_name,
                         input,
-                        error: None,
+                        error: next_err,
                     });
                 }
-                KeyCode::Delete => {
-                    input.delete();
-                    self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-                        playlist_id,
-                        original_name,
-                        input,
-                        error: None,
-                    });
-                }
-                KeyCode::Left => {
-                    input.move_left();
-                    self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-                        playlist_id,
-                        original_name,
-                        input,
-                        error,
-                    });
-                }
-                KeyCode::Right => {
-                    input.move_right();
-                    self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-                        playlist_id,
-                        original_name,
-                        input,
-                        error,
-                    });
-                }
-                KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    input.insert_char(ch);
-                    self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-                        playlist_id,
-                        original_name,
-                        input,
-                        error: None,
-                    });
-                }
-                _ => {}
             },
             ModalKind::ConfirmTombstonePlaylist {
                 playlist_id,
@@ -794,17 +795,19 @@ impl TuiApp {
                         playlist_id,
                         self.backend.fs_ops.as_ref(),
                     ) {
-                        Ok(_) => {
+                        Ok(warnings) => {
                             self.selected_playlist_id = None;
                             self.playlist_cursor = 0;
                             self.mode = InputMode::Browse;
                             self.reload_now();
-                            self.notice =
-                                Some((format!("Moved Playlist '{playlist_name}' to Trash"), false));
+                            self.surface_operation_warnings(
+                                &warnings,
+                                format!("Moved Playlist '{playlist_name}' to Trash"),
+                            );
                         }
                         Err(err) => {
                             self.mode = InputMode::Browse;
-                            self.notice = Some((err.to_string(), true));
+                            self.set_error_notice(err.to_string());
                         }
                     }
                 }
@@ -845,14 +848,14 @@ impl TuiApp {
                             self.batch_editor.reset();
                             self.mode = InputMode::Browse;
                             self.reload_now();
-                            self.notice = Some((
+                            self.surface_operation_warnings(
+                                &res.warnings,
                                 format!("Moved {} Track(s) to .lomus/trash/", res.tracks_updated),
-                                false,
-                            ));
+                            );
                         }
                         Err(err) => {
                             self.mode = InputMode::Browse;
-                            self.notice = Some((err.to_string(), true));
+                            self.set_error_notice(err.to_string());
                         }
                     }
                 }
@@ -869,7 +872,7 @@ impl TuiApp {
                 _ => {}
             },
             ModalKind::DetailDrawer => match key.code {
-                KeyCode::Esc | KeyCode::Char('i') if !is_repeat => {
+                KeyCode::Esc | KeyCode::Char('i') | KeyCode::Char('e') if !is_repeat => {
                     self.mode = InputMode::Browse;
                 }
                 KeyCode::Char('?') if !is_repeat => self.open_help_overlay(),
@@ -879,12 +882,12 @@ impl TuiApp {
                     self.activate_inspector_row();
                 }
                 KeyCode::Char('a') if !is_repeat => {
-                    if self.batch_panel_active && !self.selected_track_ids.is_empty() {
+                    if self.is_batch_mode() {
                         self.apply_pending_batch_changes();
                     }
                 }
                 KeyCode::Char('d') | KeyCode::Delete if !is_repeat => {
-                    if self.batch_panel_active && !self.selected_track_ids.is_empty() {
+                    if self.is_batch_mode() {
                         self.open_confirm_batch_tombstone_modal();
                     }
                 }
@@ -928,7 +931,7 @@ impl TuiApp {
         let Some(PlaylistFilterItem::Playlist { playlist, .. }) =
             self.data.playlists.get(self.playlist_cursor)
         else {
-            self.notice = Some(("All Tracks cannot be renamed".to_string(), false));
+            self.set_info_notice("All Tracks cannot be renamed");
             return;
         };
         self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
@@ -945,7 +948,7 @@ impl TuiApp {
             track_count,
         }) = self.data.playlists.get(self.playlist_cursor)
         else {
-            self.notice = Some(("All Tracks cannot be moved to Trash".to_string(), false));
+            self.set_info_notice("All Tracks cannot be moved to Trash");
             return;
         };
         let pid = playlist.playlist_id;
@@ -983,10 +986,10 @@ impl TuiApp {
     }
 
     fn open_inspector_or_focus(&mut self) {
-        if self.breakpoint == Breakpoint::Wide {
-            self.focus = LibraryPane::Inspector;
-        } else {
+        if self.breakpoint == Breakpoint::Medium {
             self.mode = InputMode::ModalOverlay(ModalKind::DetailDrawer);
+        } else {
+            self.focus = LibraryPane::Inspector;
         }
     }
 
@@ -1000,22 +1003,22 @@ impl TuiApp {
             }
         }
         self.batch_panel_active = true;
-        if self.breakpoint == Breakpoint::Wide {
-            self.focus = LibraryPane::Inspector;
-        } else {
+        if self.breakpoint == Breakpoint::Medium {
             self.mode = InputMode::ModalOverlay(ModalKind::DetailDrawer);
+        } else {
+            self.focus = LibraryPane::Inspector;
         }
     }
 
     fn cycle_focus(&mut self, forward: bool) {
         let order: &[LibraryPane] = match self.breakpoint {
-            Breakpoint::Wide => &[
+            Breakpoint::Wide | Breakpoint::Narrow => &[
                 LibraryPane::Playlists,
                 LibraryPane::Tracks,
                 LibraryPane::Inspector,
             ],
             Breakpoint::Medium => &[LibraryPane::Playlists, LibraryPane::Tracks],
-            Breakpoint::Narrow | Breakpoint::TooSmall => &[LibraryPane::Tracks],
+            Breakpoint::TooSmall => &[LibraryPane::Tracks],
         };
         let pos = order.iter().position(|&p| p == self.focus).unwrap_or(0);
         let next = if forward {
@@ -1104,7 +1107,7 @@ impl TuiApp {
     }
 
     fn inspector_row_count(&self) -> usize {
-        if self.batch_panel_active && !self.selected_track_ids.is_empty() {
+        if self.is_batch_mode() {
             batch_action_rows(&self.data).len()
         } else {
             self.custom_playlist_count()
@@ -1112,7 +1115,7 @@ impl TuiApp {
     }
 
     fn inspector_cursor(&self) -> usize {
-        if self.batch_panel_active && !self.selected_track_ids.is_empty() {
+        if self.is_batch_mode() {
             self.batch_editor.cursor
         } else {
             self.inspector_playlist_cursor
@@ -1120,7 +1123,7 @@ impl TuiApp {
     }
 
     fn set_inspector_cursor(&mut self, idx: usize) {
-        if self.batch_panel_active && !self.selected_track_ids.is_empty() {
+        if self.is_batch_mode() {
             self.batch_editor.cursor = idx;
         } else {
             self.inspector_playlist_cursor = idx;
@@ -1169,7 +1172,7 @@ impl TuiApp {
     }
 
     fn activate_inspector_row(&mut self) {
-        if self.batch_panel_active && !self.selected_track_ids.is_empty() {
+        if self.is_batch_mode() {
             self.activate_batch_row();
             return;
         }
@@ -1210,18 +1213,16 @@ impl TuiApp {
             &update,
             self.backend.fs_ops.as_ref(),
         ) {
-            Ok(_) => {
+            Ok(res) => {
                 self.reload_now();
-                self.notice = Some((
-                    if currently_member {
-                        "Removed Playlist Membership".to_string()
-                    } else {
-                        "Added Playlist Membership".to_string()
-                    },
-                    false,
-                ));
+                let ok_msg = if currently_member {
+                    "Removed Playlist Membership".to_string()
+                } else {
+                    "Added Playlist Membership".to_string()
+                };
+                self.surface_operation_warnings(&res.warnings, ok_msg);
             }
-            Err(err) => self.notice = Some((err.to_string(), true)),
+            Err(err) => self.set_error_notice(err.to_string()),
         }
     }
 
@@ -1230,30 +1231,17 @@ impl TuiApp {
         let Some(&row) = rows.get(self.batch_editor.cursor) else {
             return;
         };
-        let selected: Vec<&TrackRow> = self
-            .data
-            .tracks
-            .iter()
-            .filter(|tr| self.selected_track_ids.contains(&tr.track.track_id))
-            .collect();
+        let from_drawer = matches!(self.mode, InputMode::ModalOverlay(ModalKind::DetailDrawer));
 
         match row {
             BatchActionRow::Playlist(pid) => {
+                let selected = self.selected_tracks();
                 let current = effective_batch_membership_state(&selected, pid, &self.batch_editor);
                 let next_on = current.next_toggle() == super::state::TriState::On;
                 self.batch_editor.membership_overrides.insert(pid, next_on);
             }
             BatchActionRow::TagField(field) => {
-                let initial = match effective_shared_tag_state(&selected, field, &self.batch_editor)
-                {
-                    SharedTagState::Uniform(v) => v,
-                    SharedTagState::Empty | SharedTagState::Mixed => String::new(),
-                };
-                self.mode = InputMode::EditField(BatchFieldEditState {
-                    field,
-                    input: TextInput::new(initial),
-                    error: None,
-                });
+                self.open_batch_field_edit(field, from_drawer);
             }
             BatchActionRow::Apply => self.apply_pending_batch_changes(),
             BatchActionRow::ClearSelection => {
@@ -1266,12 +1254,23 @@ impl TuiApp {
         }
     }
 
+    fn open_batch_field_edit(&mut self, field: BatchTagField, from_drawer: bool) {
+        let selected = self.selected_tracks();
+        let initial = match effective_shared_tag_state(&selected, field, &self.batch_editor) {
+            SharedTagState::Uniform(v) => v,
+            SharedTagState::Empty | SharedTagState::Mixed => String::new(),
+        };
+        self.mode = InputMode::EditField(BatchFieldEditState {
+            field,
+            input: TextInput::new(initial),
+            error: None,
+            from_drawer,
+        });
+    }
+
     fn apply_pending_batch_changes(&mut self) {
         if !self.data.initialized {
-            self.notice = Some((
-                "Device not initialized — run lomus init or lomus pair".to_string(),
-                true,
-            ));
+            self.set_error_notice("Device not initialized — run lomus init or lomus pair");
             return;
         }
         let track_ids: Vec<Uuid> = self
@@ -1324,30 +1323,27 @@ impl TuiApp {
                     self.mode = InputMode::Browse;
                 }
                 self.reload_now();
-                self.notice = Some((
+                self.surface_operation_warnings(
+                    &res.warnings,
                     format!("Applied batch edits to {} Track(s)", res.tracks_updated),
-                    false,
-                ));
+                );
             }
-            Err(err) => self.notice = Some((err.to_string(), true)),
+            Err(err) => self.set_error_notice(err.to_string()),
         }
     }
 
     fn trigger_sync(&mut self) -> Option<AppEffect> {
         if !self.data.initialized {
-            self.notice = Some((
-                "Device not initialized — run lomus init or lomus pair".to_string(),
-                true,
-            ));
+            self.set_error_notice("Device not initialized — run lomus init or lomus pair");
             return None;
         }
         if self.sync_in_flight_req_id.is_some() {
-            self.notice = Some(("Sync already running…".to_string(), false));
+            self.set_info_notice("Sync already running…");
             return None;
         }
         let req = self.alloc_request_id();
         self.sync_in_flight_req_id = Some(req);
-        self.notice = Some(("Syncing Catalog in background…".to_string(), false));
+        self.set_info_notice("Syncing Catalog in background…");
         Some(AppEffect::RunSync { request_id: req })
     }
 
@@ -1476,18 +1472,6 @@ pub fn spawn_effect(
     let tx = tx.clone();
     tokio::spawn(async move {
         match effect {
-            AppEffect::ReloadSnapshot { request_id } => {
-                let b = backend.clone();
-                let res = tokio::task::spawn_blocking(move || {
-                    b.load_library_data().map_err(|e| e.to_string())
-                })
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()));
-                let _ = tx.send(AppMessage::SnapshotLoaded {
-                    request_id,
-                    result: res,
-                });
-            }
             AppEffect::RunSync { request_id } => {
                 let result = backend.run_sync().await.map_err(|e| e.to_string());
                 let b = backend.clone();

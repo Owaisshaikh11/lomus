@@ -4,7 +4,7 @@ use super::push::update_track_tags_with;
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
 use crate::domain::{
     BatchTrackUpdate, BatchTrackUpdateResult, CatalogEntityType, MutationOp, PendingFsOpPayload,
-    Playlist, PlaylistMembership, Track, truncate_utc_micros,
+    Playlist, PlaylistMembership, RenamePlaylistResult, Track, truncate_utc_micros,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps, is_case_only_rename, retry_on_sharing_violation};
@@ -82,7 +82,7 @@ pub fn rename_playlist(
     playlist_id: Uuid,
     raw_new_name: &str,
     fs_ops: &dyn FsOps,
-) -> Result<Playlist, CoreError> {
+) -> Result<RenamePlaylistResult, CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
     let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
     let mut ctx = SyncDiskContext {
@@ -100,7 +100,7 @@ pub(super) fn rename_playlist_with(
     device_id: Uuid,
     playlist_id: Uuid,
     raw_new_name: &str,
-) -> Result<Playlist, CoreError> {
+) -> Result<RenamePlaylistResult, CoreError> {
     let clean_name = validate_playlist_input(raw_new_name)?;
     let snapshot = ctx.store.effective_library_snapshot()?;
     let existing = snapshot
@@ -120,7 +120,10 @@ pub(super) fn rename_playlist_with(
     }
 
     if existing.name == clean_name {
-        return Ok(existing);
+        return Ok(RenamePlaylistResult {
+            playlist: existing,
+            warnings: Vec::new(),
+        });
     }
 
     let old_name = existing.name.clone();
@@ -197,7 +200,10 @@ pub(super) fn rename_playlist_with(
         Ok(())
     })?;
 
-    Ok(updated)
+    Ok(RenamePlaylistResult {
+        playlist: updated,
+        warnings: std::mem::take(&mut ctx.warnings),
+    })
 }
 
 /// Tombstones an active **Playlist** and cascades **Playlist Membership** removals,

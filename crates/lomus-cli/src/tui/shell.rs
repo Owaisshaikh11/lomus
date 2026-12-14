@@ -1,6 +1,8 @@
 use super::help::{HelpRenderCtx, render_help_overlay};
 use super::library::{LibraryRenderCtx, render_library_view};
-use super::state::{ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind};
+use super::state::{
+    ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, Notice, NoticeSeverity,
+};
 use super::text::truncate_end_graphemes;
 use super::theme::{Theme, glyphs};
 use ratatui::Frame;
@@ -13,7 +15,7 @@ pub struct ShellRenderState<'a> {
     pub active_view: ActiveView,
     pub library: LibraryRenderCtx<'a>,
     pub sync_in_flight: bool,
-    pub notice: Option<(&'a str, bool)>,
+    pub notice: Option<&'a Notice>,
 }
 
 /// Renders the entire Desktop TUI frame (App Shell + Active View + Help/Modals).
@@ -54,8 +56,8 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
     );
     idx += 1;
 
-    if let Some((text, is_error)) = banner {
-        render_notice_strip(frame, chunks[idx], text, is_error, state.library.theme);
+    if let Some((text, severity)) = banner {
+        render_notice_strip(frame, chunks[idx], text, severity, state.library.theme);
         idx += 1;
     }
 
@@ -137,24 +139,26 @@ fn render_too_small_guard(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
 
 fn active_notice_banner<'a>(
     data: &'a LibraryData,
-    notice: Option<(&'a str, bool)>,
-) -> Option<(&'a str, bool)> {
-    if let Some(msg) = notice {
-        return Some(msg);
+    notice: Option<&'a Notice>,
+) -> Option<(&'a str, NoticeSeverity)> {
+    if let Some(n) = notice
+        && matches!(n.severity, NoticeSeverity::Error | NoticeSeverity::Warning)
+    {
+        return Some((n.text.as_str(), n.severity));
     }
     if !data.initialized {
         return Some((
             "Device not initialized — run lomus init or lomus pair",
-            false,
+            NoticeSeverity::Warning,
         ));
     }
     if data.pending_fs_ops_count > 0 {
         return Some((
-            "Deferred file operation pending (file locked externally) — close player and press s to sync",
-            false,
+            "Deferred file operation pending (locked externally) — close player and press s to sync",
+            NoticeSeverity::Warning,
         ));
     }
-    None
+    notice.map(|n| (n.text.as_str(), n.severity))
 }
 
 fn render_top_bar(
@@ -171,6 +175,7 @@ fn render_top_bar(
         theme.accent,
     )];
 
+    let hygiene_count = data.hygiene_issue_count();
     for view in [
         ActiveView::Library,
         ActiveView::SyncAndServe,
@@ -182,8 +187,8 @@ fn render_top_bar(
         } else {
             theme.ink_secondary
         };
-        left_spans.push(Span::styled(view.label(), style));
-        left_spans.push(Span::raw("  "));
+        left_spans.push(Span::styled(view.label(bp, hygiene_count), style));
+        left_spans.push(Span::raw(if bp == Breakpoint::Narrow { " " } else { "  " }));
     }
 
     let (status_glyph, status_style, status_text) = if !data.initialized {
@@ -246,13 +251,13 @@ fn render_notice_strip(
     frame: &mut Frame<'_>,
     area: Rect,
     text: &str,
-    is_error: bool,
+    severity: NoticeSeverity,
     theme: Theme,
 ) {
-    let (glyph, style) = if is_error {
-        (glyphs::ERR, theme.status_error)
-    } else {
-        (glyphs::WARN, theme.status_warning)
+    let (glyph, style) = match severity {
+        NoticeSeverity::Error => (glyphs::ERR, theme.status_error),
+        NoticeSeverity::Warning => (glyphs::WARN, theme.status_warning),
+        NoticeSeverity::Info => (glyphs::SYNCED, theme.info),
     };
     let clean = truncate_end_graphemes(text, area.width.saturating_sub(4) as usize);
     let line = Line::from(vec![
@@ -271,47 +276,60 @@ fn render_footer(
     batch_active: bool,
     theme: Theme,
 ) {
-    let context_hints = match mode {
-        InputMode::Filter => "Type to filter · Enter Keep · Esc Clear",
-        InputMode::EditField(_) => "Type tag value · Enter Stage · Esc Cancel",
-        InputMode::ModalOverlay(ModalKind::Help { .. }) => "j/k Scroll · ? or Esc Close",
+    let (context_hints, right_hint) = match mode {
+        InputMode::Filter => ("Type to filter · Enter Keep", "Esc Clear"),
+        InputMode::EditField(_) => ("Type tag value · Enter Stage · Tab Next", "Esc Cancel"),
+        InputMode::ModalOverlay(ModalKind::Help { .. }) => {
+            ("j/k Scroll · Ctrl+D/U Page", "?/Esc/q Close")
+        }
         InputMode::ModalOverlay(ModalKind::CreatePlaylist { .. })
-        | InputMode::ModalOverlay(ModalKind::RenamePlaylist { .. }) => "Enter Save · Esc Cancel",
+        | InputMode::ModalOverlay(ModalKind::RenamePlaylist { .. }) => ("Enter Save", "Esc Cancel"),
         InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone { .. }) => {
-            "Tab Switch Button · Enter Confirm · Esc Cancel"
+            ("Tab Switch Button · Enter Confirm", "Esc Cancel")
         }
-        InputMode::ModalOverlay(_) => "Enter Select · Esc Close",
+        InputMode::ModalOverlay(_) => ("Enter Select", "Esc Close"),
         InputMode::Browse => match view {
             ActiveView::Library => {
-                if batch_active && pane == LibraryPane::Inspector {
-                    "Space/Enter Toggle · a Apply · d Trash · c Clear · ? Help · q Quit"
+                let hints = if batch_active && pane == LibraryPane::Inspector {
+                    "Space/Enter Toggle · a Apply · d Trash · c Clear · q Quit"
                 } else {
                     match pane {
                         LibraryPane::Playlists => {
-                            "j/k Nav · n/r/d Playlist · Tab Tracks · / Filter · s Sync · ? Help · q Quit"
+                            "j/k Nav · n/r/d Playlist · Tab Next · / Filter · s Sync · q Quit"
                         }
                         LibraryPane::Tracks => {
-                            "j/k Nav · Space Select · / Filter · b Batch · Enter Inspect · s Sync · ? Help · q Quit"
+                            "j/k Nav · Space Select · / Filter · b Batch · e Inspect · s Sync · q Quit"
                         }
                         LibraryPane::Inspector => {
-                            "j/k Playlist · Enter Toggle · Tab Pane · s Sync · ? Help · q Quit"
+                            "j/k Playlist · Enter Toggle · Tab Pane · s Sync · q Quit"
                         }
                     }
-                }
+                };
+                (hints, "? Help")
             }
             ActiveView::SyncAndServe | ActiveView::Hygiene | ActiveView::DevicesAndTrash => {
-                "1-4 Views · s Sync · ? Help · q Quit"
+                ("1-4 Views · s Sync · q Quit", "? Help")
             }
         },
     };
 
-    let clean = truncate_end_graphemes(context_hints, area.width.saturating_sub(2) as usize);
+    let pill = format!(" {} ", mode.footer_pill());
+    let right = format!(" {right_hint} ");
+    let reserved = super::text::display_width(&pill) + super::text::display_width(&right) + 2;
+    let center_budget = (area.width as usize).saturating_sub(reserved);
+    let clean = truncate_end_graphemes(context_hints, center_budget);
+    let center_pad = center_budget.saturating_sub(super::text::display_width(&clean));
+
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            format!(" {clean}"),
-            theme.ink_muted,
-        ))),
+        Paragraph::new(Line::from(vec![
+            Span::raw(" "),
+            Span::styled(pill, theme.batch_badge),
+            Span::raw(" "),
+            Span::styled(clean, theme.ink_muted),
+            Span::raw(" ".repeat(center_pad)),
+            Span::styled(right, theme.ink_secondary),
+        ])),
         area,
     );
 }
