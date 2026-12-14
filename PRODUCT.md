@@ -57,7 +57,7 @@ Lomus combines four mechanisms that generic cloud drives, streaming lockers, and
 - **Unified Sync & Status Dashboard**: Fleet health banner (*all in sync* vs. issues/lag), per-**Device** cards (`last_sync_at`, **Catalog** `seq` lag, pending `blob_deliveries`, live LAN reachability), persisted per-**Device** **Sync Mode** selector (**Auto**, **Local-Only**, **Cloud-Only**), **Sync Now** trigger, explicit **"Serve on LAN"** toggle, and direct jump links to **Sync Conflicts**, **Duplicates**, **Missing Tags**, and deferred `pending_fs_ops` file locks. (Default landing surface on Android; persistent status summary + quick-jump `2` on Desktop TUI.)
 - **Top-Level Navigation**:
   - **Android**: Four primary destinations (**Sync & Status**, **Library**, **Hygiene** with combined issue count, **Settings / Devices**), adapting from compact bottom navigation to expanded navigation rail with list-detail panes on larger screens.
-  - **Desktop TUI**: Persistent status/key-hint chrome across four numbered views (`1` Library, `2` Sync & LAN Serve, `3` Hygiene, `4` Devices & Trash) plus a `?` keybinding help overlay.
+  - **Desktop TUI**: Persistent status/key-hint chrome across four numbered views (`1` Library, `2` Sync & LAN Serve, `3` Hygiene, `4` Devices & Trash) plus a `?` keybinding help overlay. Bare `lomus` (no subcommand) and `lomus tui` launch the TUI by default while `lomus <subcommand>` runs CLI commands directly (`cliamp`-style); uninitialized **Devices** enter a minimal animated `Monoton` Braille **Welcome & Device Onboarding** flow (`Pair` / `Initialize`, post-init QR pairing option, and First Sync / Seed Reconciliation handoff), while returning launches open straight into View `1` (`--welcome` replays the intro).
 - **Library Browser, Batch Editing & Track Editor**:
   - Physical **Playlist** folders plus a virtual **"All Tracks"** view (deduplicated by **Track** identity with **Playlist Membership** indicators), live search/filter, and multi-select batch operations (`Space` in TUI, long-press on Android) for **Playlist Memberships** and shared tags.
   - Grouped **Track** detail/editor covering multi-select **Playlist Memberships**, **Catalog**-only personal fields (`Rating` 1–5 stars, `Notes`, read-only `Date Added`), and embedded tags (`Title`, `Artist`, `Album`, `Genre`, `Year`, **Canonical Filename**, `Cover Art`), plus **"Open in External Player"** and **"Show in Folder"** handoff.
@@ -67,7 +67,7 @@ Lomus combines four mechanisms that generic cloud drives, streaming lockers, and
   - **Duplicates** (cross-format and same-format near-duplicates matched on normalized `(Title, Artist)` within ±3s duration or **Canonical Filename** stem) with side-by-side codec, bitrate/sample rate, size, and **Playlist** count, plus **"Consolidate & Keep Selected"** and synced **"Not a Duplicate"** (`duplicate_ignores`).
   - **Missing Tags** tiered into **Missing Core Tags** (`Title` or `Artist` blank) and **Incomplete Metadata** (`Album`, `Genre`, `Year`, or `Cover Art` missing), jumping directly to the **Track** editor.
   - **Trash** recovery for 30-day `.lomus/trash/` **Tombstones** with **Restore to Playlist(s)** and **Purge Now**.
-- **Device Onboarding & Credential Hygiene**: `lomus init` bootstrap, single-use QR/code pairing (`lomus pair` and Android equivalent), **Device** list/revocation cleaning up `device_sync_state` and `blob_deliveries`, OS-secure credential storage (Linux Secret Service with `0600` fallback, Windows Credential Manager/DPAPI, Android Keystore + `EncryptedSharedPreferences`), and R2 keys restricted exclusively to `lomus-server`.
+- **Device Onboarding & Credential Hygiene**: `lomus init` / in-TUI **Initialize First Device** bootstrap, single-use QR/code pairing (`lomus pair`, in-TUI **Pair Existing Device**, post-init QR gate, and Android equivalent), **Device** list/revocation cleaning up `device_sync_state` and `blob_deliveries`, OS-secure credential storage (Linux Secret Service with `0600` fallback, Windows Credential Manager/DPAPI, Android Keystore + `EncryptedSharedPreferences`), and R2 keys restricted exclusively to `lomus-server`.
 
 ### Technical & Domain Constraints
 
@@ -91,7 +91,7 @@ Lomus combines four mechanisms that generic cloud drives, streaming lockers, and
 
 - **Product Name**: **Lomus**
 - **Copy Voice**: Crisp, direct, technical-utility **Operate**-mode language using `GLOSSARY.md` terms accurately and consistently across CLI, Desktop TUI, and Android.
-- **Visual Assets**: No existing logo, icon, or wordmark assets are committed yet; future surface work must keep claims grounded in verified project state without fabricating assets or metrics.
+- **Visual Assets**: Desktop TUI establishes its **"Braun Nocturne"** palette (`#3E7BFF` cobalt, `#5EA8FF` cerulean, `#64D2FF` ice cyan, `#6E7BF2` indigo-slate on transparent `Color::Reset`), baked `Monoton` `2×4` Unicode Braille wordmark, and tagline (`"Your music, bit-exact across every device."`) in `DESIGN.md`; rendered `ratatui` TUI widgets and Android launcher/brand assets remain to be built cleanly without fabricating metrics.
 
 ## Evidence on Hand
 

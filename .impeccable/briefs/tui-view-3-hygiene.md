@@ -34,7 +34,7 @@ Sub-tabs in the top `1row` inner strip switch via `[` / `]` (keeping `1`–`4` g
 ## Direction contract
 
 - **THESIS:** Unify **Sync Conflicts**, **Duplicates**, **Missing Tags**, and **Trash** behind `[` / `]` sub-tabs with side-by-side diffs and direct View `1` editor jumps instead of scattering cleanup across separate tools.
-- **OWN-WORLD:** Archival Liner Notes (`DESIGN.md` tokens, `status-error`/`status-warning`/`status-synced` glyphs, tabular codec/bitrate/size comparisons, heavy focus border).
+- **OWN-WORLD:** Braun Nocturne (`DESIGN.md` tokens, `status-error`/`status-warning`/`status-synced` glyphs, tabular codec/bitrate/size comparisons, heavy focus border).
 - **STORY:** The owner reviews a **Sync Conflict** and accepts or reverts it, consolidates a duplicate `.mp3` into its `.flac` master safely, hits `Enter` on a Missing Core Tags **Track** to tag it immediately in View `1`, or recovers a **Tombstone** from Trash.
 - **FIRST VIEWPORT:** Inner `1row` sub-tab strip (`[Conflicts (N)]  [Duplicates (N)]  [Missing Tags (N)]  [Trash (N)]`); below on `Wide`: `40%` issue queue left, `60%` side-by-side diff / duplicate comparison / action detail right.
 - **FORM:** Sub-Tab Master-Detail Split with Direct Editor Jump (Position 1 for Hygiene triage). `seed: none (unavailable)`.

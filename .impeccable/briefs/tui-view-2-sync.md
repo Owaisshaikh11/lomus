@@ -29,7 +29,7 @@ Surface fleet health across **Linux PC**, **Windows laptop**, and **Android phon
 ## Direction contract
 
 - **THESIS:** Put an honest fleet-health verdict, per-**Device** `seq`/delivery cards, and explicit **Sync Mode** / **Sync Now** / **Serve on LAN** triggers on one screen so sync lag and `pending_fs_ops` locks are immediately actionable without background daemons.
-- **OWN-WORLD:** Archival Liner Notes telemetry (`DESIGN.md` tokens, right-aligned tabular `seq` and MB readouts, `●`/`◐`/`▲`/`✗` badges, heavy active focus border).
+- **OWN-WORLD:** Braun Nocturne telemetry (`DESIGN.md` tokens, right-aligned tabular `seq` and MB readouts, `●`/`◐`/`▲`/`✗` badges, heavy active focus border).
 - **STORY:** The owner jumps to View `2`, verifies all three **Devices** match `Catalog seq`, sets **Sync Mode**, triggers **Sync Now** or **Serve on LAN** with live byte progress, and jumps straight to any flagged **Sync Conflict** or player-locked file.
 - **FIRST VIEWPORT:** Top: Fleet health banner; Upper-middle: 3 **Device** cards (`last_sync_at`, `seq` lag, `blob_deliveries`, LAN state); Lower-middle: **Sync Mode** selector + `[Sync Now (s)]` + `[Serve on LAN (L)]` + progress bar; Bottom: Hygiene jump links + `pending_fs_ops` list.
 - **FORM:** Telemetry Grid + Control Strip + Action Jump Matrix (Position 1 for Sync dashboard). `seed: none (unavailable)`.

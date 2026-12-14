@@ -32,7 +32,7 @@ Manage paired **Device** lifecycles (terminal QR pairing, revocation), USB/SSD *
 ## Direction contract
 
 - **THESIS:** Gate every destructive **Device** revocation, USB **Seed Reconciliation** disk rewrite, and Trash purge behind explicit counts and target confirmations while keeping QR pairing copy-pasteable over SSH.
-- **OWN-WORLD:** Archival Liner Notes (`DESIGN.md` tokens, half-block monochrome QR matrix, `status-error` confirmation sheets defaulting to `[Cancel]`, heavy active focus border).
+- **OWN-WORLD:** Braun Nocturne (`DESIGN.md` tokens, half-block monochrome QR matrix, `status-error` confirmation sheets defaulting to `[Cancel]`, heavy active focus border).
 - **STORY:** The owner hits `p` to scan a QR code on Android, revokes an old laptop safely with `x`, verifies exact matched and tombstoned counts before applying USB seed reconciliation, and restores or purges `.lomus/trash/` entries cleanly.
 - **FIRST VIEWPORT:** Left/Top: Paired **Devices** roster + `[Pair New Device (p)]` + `[Revoke (x)]` + `[Seed Reconcile (R)]`; Right/Bottom: `.lomus/trash/` recovery table (`Canonical Filename`, `Playlist`, `Expires`, `Size`) with `[Restore (r)]` and `[Purge (D)]`.
 - **FORM:** Split Administration & Recovery Workbench with Gated Confirmation Sheets (Position 1 for Device & Trash management). `seed: none (unavailable)`.
