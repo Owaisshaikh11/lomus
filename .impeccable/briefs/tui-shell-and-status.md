@@ -30,7 +30,7 @@ Anchor Views `1`–`4` inside a fixed 1-row top register and 1-row mode-aware fo
 ## Direction contract
 
 - **THESIS:** Keep global fleet telemetry, `pending_fs_ops` deferrals, and text-capture mode permanently anchored in 1-row top/bottom chrome while keeping view-local batch bars inside their own pane so lock warnings never disappear behind selections.
-- **OWN-WORLD:** Archival Liner Notes on transparent terminal canvas (`DESIGN.md` semantic tokens), heavy active focus vs. rounded quiet panes, `REVERSED` mode pill, and monochrome-safe status glyphs.
+- **OWN-WORLD:** Braun Nocturne on transparent terminal canvas (`DESIGN.md` semantic tokens), heavy active focus vs. rounded quiet panes, `REVERSED` mode pill, and monochrome-safe status glyphs.
 - **STORY:** The owner reads fleet health and `seq` freshness in one glance, fires `s` sync without losing their place, edits tags or `/` filters with zero accidental `q`/`j`/`s` triggers, and sees recoverable `pending_fs_ops` or offline notices non-blockingly.
 - **FIRST VIEWPORT:** Row 0: `Lomus  [1] Library  [2] Sync  [3] Hygiene(N)  [4] Devices` + `● In Sync · seq 142`; `Fill(1)`: active view; optional 1-row global notice strip; bottom row: `[NORMAL]` pill, contextual hints, `? Help`.
 - **FORM:** Persistent Top-Bottom Workbench Frame (Position 1 for Operate shell). `seed: none (unavailable)`.

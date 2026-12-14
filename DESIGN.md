@@ -1,17 +1,20 @@
 ---
 name: Lomus Desktop TUI
-description: Operate-mode ratatui TUI visual system ("Archival Liner Notes") for offline multi-device music library curation and synchronization.
+description: Operate-mode ratatui TUI visual system ("Braun Nocturne") for offline multi-device music library curation and synchronization.
 colors:
   bg-canvas: "transparent"
   ink-primary: "currentColor"
-  ink-muted: "#6e737d"
-  accent-amber: "#d99b26"
-  info-cyan: "#4ea8b8"
+  ink-muted: "#6e7787"
+  accent-cobalt: "#3e7bff"
+  accent-cerulean: "#5ea8ff"
+  accent-indigo: "#6e7bf2"
+  info-cyan: "#64d2ff"
+  ink-phosphor: "#dce8ff"
   status-synced: "#4e9a65"
   status-warning: "#e0a526"
   status-error: "#c94f4f"
-  border-quiet: "#6e737d"
-  border-active: "#d99b26"
+  border-quiet: "#262e3d"
+  border-active: "#3e7bff"
 spacing:
   xs: "1ch"
   sm: "2ch"
@@ -24,16 +27,17 @@ spacing:
 
 ## Overview
 
-**Creative North Star: "Archival Liner Notes"**
+**Creative North Star: "Braun Nocturne"**
 
-Lomus's Desktop TUI (`lomus tui`) is an **Operate**-mode terminal workbench for curating a 1,000–5,000 **Track** offline music library and synchronizing it bit-exactly across a Linux PC, Windows laptop, and Android phone. Precision, fast keyboard scanning, and honest state reporting outrank decorative chrome: the tool disappears into repeatable curation, **Sync Mode** control, and **Hygiene** resolution while leaving playback to Audacious and OS players.
+Lomus's Desktop TUI (default entrypoint when running bare `lomus`, or explicitly `lomus tui`, while `lomus <subcommand>` executes CLI commands directly) is an **Operate**-mode terminal workbench for curating a 1,000–5,000 **Track** offline music library and synchronizing it bit-exactly across a Linux PC, Windows laptop, and Android phone. Precision, fast keyboard scanning, and honest state reporting outrank decorative chrome: the tool disappears into repeatable curation, **Sync Mode** control, and **Hygiene** resolution while leaving playback to Audacious and OS players.
 
-Rather than mimicking a hardware cockpit or neon dashboard, the system adopts the discipline of printed liner notes and archival catalog cards on the owner's own terminal canvas. A warm amber/ochre accent marks active focus and in-flight work, quiet panes recede behind rounded light borders, and the single focused pane steps forward with a heavy square border and bold title.
+Rather than mimicking a garish neon dashboard, the system pairs Braun-inspired retro-modern hi-fi restraint with crisp cobalt-to-ice-cyan accents on the owner's own terminal canvas. An electric cobalt/cerulean accent marks active focus and in-flight work, quiet panes recede behind rounded light borders, and the single focused pane steps forward with a heavy square border and bold title. On first run (uninitialized **Device**), an ultra-minimal centered welcome stage presents a baked `Monoton` `2×4` Unicode Braille wordmark (`Lomus`) with a left-to-right vinyl-groove stroke sweep and tagline (`"Your music, bit-exact across every device."`), morphing cleanly to a compact top-center header as the owner pairs or initializes their **Device**.
 
 Surface direction contracts live in `.impeccable/briefs/`:
 
 | Surface | Brief | Scope |
 |---|---|---|
+| Welcome & Onboarding | [tui-onboarding.md](.impeccable/briefs/tui-onboarding.md) | First-run `Monoton` Braille stroke-draw, borderless Pair/Init form, post-init QR gate, Seed handoff |
 | App Shell & Chrome | [tui-shell-and-status.md](.impeccable/briefs/tui-shell-and-status.md) | Top status bar, notice strip, footer key hints, global grammar, modal isolation |
 | View `1`: Library | [tui-view-1-library.md](.impeccable/briefs/tui-view-1-library.md) | **Playlists** + `"All Tracks"`, `Space` batch bar, grouped **Track** editor |
 | View `2`: Sync & LAN Serve | [tui-view-2-sync.md](.impeccable/briefs/tui-view-2-sync.md) | Fleet health banner, per-**Device** cards, **Sync Mode**, **Sync Now**, **Serve on LAN** |
@@ -49,24 +53,26 @@ Surface direction contracts live in `.impeccable/briefs/`:
 
 ## Colors
 
-The palette uses a **Restrained** strategy for transparent terminal backgrounds across Linux TTYs, Wayland/X11 terminals, Windows Terminal, SSH, and multiplexers (`tmux`/`zellij`). Frontmatter hex values give true-color targets; `ratatui` maps each token to semantic ANSI slots so both dark and light user themes stay readable.
+The palette uses the **Braun Nocturne** retro-modern blue strategy on transparent terminal backgrounds across Linux TTYs, Wayland/X11 terminals, Windows Terminal, SSH, and multiplexers (`tmux`/`zellij`). Frontmatter hex values give true-color targets (with high-contrast light-canvas equivalents when the user terminal has a light background); `ratatui` maps each token to semantic ANSI slots (`Color::Blue` / `Color::LightBlue` / `Color::Cyan`) so both dark and light user themes stay readable.
 
 ### Primary
-- **`accent-amber`** (`Color::Yellow`, `#d99b26`): Active view tab, single focused pane border (`┏━┓`), active cursor label, multi-select count, and active `◐` sync / transfer progress.
+- **`accent-cobalt`** (`Color::Blue` / `#3e7bff` dark, `#1d4ed8` light): Active view tab, single focused pane border (`┏━┓`), primary **Monoton** groove stroke, active cursor label, multi-select count, and active `◐` sync / transfer progress.
+- **`accent-cerulean`** (`Color::LightBlue` / `#5ea8ff` dark, `#2563eb` light): Active hairline form underlines, secondary **Monoton** stroke lane, and focused selector pills.
 
 ### Secondary
-- **`info-cyan`** (`Color::Cyan`, `#4ea8b8`): **Playlist Membership** pills (`[Playlist]`), live LAN reachability (`LAN ●`), and external handoff / `rfd` picker hints.
+- **`info-cyan`** (`Color::Cyan` / `#64d2ff` dark, `#0284c7` light): Leading **Monoton** stroke-draw tip, **Playlist Membership** pills (`[Playlist]`), live LAN reachability (`LAN ●`), and external handoff / `rfd` picker hints.
+- **`accent-indigo`** (`#6e7bf2` dark, `#4338ca` light) & **`ink-phosphor`** (`#dce8ff` dark, `#0f172a` light): Layered **Monoton** parallel-groove depth and high-contrast hero wordmark core (kept strictly cool cobalt-indigo, never heavy purple).
 
 ### Tertiary
 - **`status-synced`** (`Color::Green`, `#4e9a65`): All-in-sync fleet health (`● In Sync`), delivered `blob_deliveries`, and confirmed writes.
-- **`status-warning`** (`Color::LightYellow` / ANSI `Color::Yellow` fallback, `#e0a526`): Behind `seq` lag, deferred `pending_fs_ops` player locks, **Missing Core Tags** / **Incomplete Metadata** counts, and `Local-Only` deferred transfers (`▲`). On 16-color terminals where ANSI `Yellow` is shared with `accent-amber`, the `▲` glyph and text label keep warnings unambiguous.
+- **`status-warning`** (`Color::Yellow`, `#e0a526`): Behind `seq` lag, deferred `pending_fs_ops` player locks, **Missing Core Tags** / **Incomplete Metadata** counts, and `Local-Only` deferred transfers (`▲`). Paired with `▲` glyph and text label for monochrome clarity.
 - **`status-error`** (`Color::Red`, `#c94f4f`): Unresolved **Sync Conflicts**, unreachable/revoked errors, hash verification failures, and destructive confirmations (`✗`).
 
 ### Neutral
 - **`bg-canvas`** (`Color::Reset`, `"transparent"`): Always inherits the user's terminal background. Never paint full-screen opaque background fills.
 - **`ink-primary`** (`Color::Reset`, `"currentColor"`): Primary **Track** titles, **Canonical Filenames**, and editable values—inheriting contrast from the user's terminal.
-- **`ink-muted`** / **`border-quiet`** (`Color::DarkGray` + `Modifier::DIM`, `#6e737d`): Secondary labels, resting pane borders (`╭─╮`), and key-hint descriptions.
-- **Focused Row (`Modifier::REVERSED | Modifier::BOLD`)**: Uses reverse-video + bold (with optional `accent-amber` foreground when color is active) instead of hardcoded dark-gray row fills that clash on light terminals.
+- **`ink-muted`** / **`border-quiet`** (`Color::DarkGray` + `Modifier::DIM`, `#6e7787` / `#262e3d`): Secondary labels, resting pane borders (`╭─╮`), hairline dividers, and key-hint descriptions.
+- **Focused Row (`Modifier::REVERSED | Modifier::BOLD`)**: Uses reverse-video + bold (with optional `accent-cobalt`/`accent-cerulean` foreground when color is active) instead of hardcoded dark-gray row fills that clash on light terminals.
 
 ### `NO_COLOR` Contract
 `lomus tui` MUST check `NO_COLOR` **before** terminal capability detection:
@@ -146,7 +152,7 @@ Input routes through an explicit mode stack (`InputMode`: `Normal`, `Filter`, `E
 
 Surfaces are **flat by default** inside the terminal cell grid. Depth comes from border weight contrast and explicit cell clearing:
 - **Resting Layer**: Inactive panes use `BorderType::Rounded` (`╭─╮ │ ╰─╯`) in `border-quiet`.
-- **Focused Layer**: Exactly one pane carries `BorderType::Thick` (`┏━┓ ┃ ┗━┛`) in `accent-amber` (`BOLD` in `NO_COLOR`).
+- **Focused Layer**: Exactly one pane carries `BorderType::Thick` (`┏━┓ ┃ ┗━┛`) in `accent-cobalt` (`BOLD` in `NO_COLOR`).
 - **Modal Layer**: Centered overlays clear underlying cells with `ratatui::widgets::Clear` and draw `BorderType::Thick` (`┏━┓`) borders without relying on non-standard shadow widgets.
 
 ### Named Rules

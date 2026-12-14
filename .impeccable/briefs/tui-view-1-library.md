@@ -33,7 +33,7 @@ Curate 1,000–5,000 **Tracks** across physical **Playlists** and a deduplicated
 ## Direction contract
 
 - **THESIS:** Preserve a stable 3-pane liner-notes workbench where `Space` multi-select smoothly morphs the 3rd pane into a Batch Editor instead of popping extra modals or hiding **Playlist Memberships** behind drill-down screens.
-- **OWN-WORLD:** Archival Liner Notes (`DESIGN.md` tokens, heavy active border vs. rounded quiet panes, cyan `[Playlist]` pills, `[✓]`/`[ ]` checkboxes, extension-preserving middle-ellipsized **Canonical Filenames**, `───` group dividers).
+- **OWN-WORLD:** Braun Nocturne (`DESIGN.md` tokens, heavy cobalt active border vs. rounded quiet panes, cyan `[Playlist]` pills, `[✓]`/`[ ]` checkboxes, extension-preserving middle-ellipsized **Canonical Filenames**, `───` group dividers).
 - **STORY:** The owner picks `"All Tracks"` or a **Playlist**, filters instantaneously with `/`, checks Tracks with `Space` to batch-update **Playlists** or shared tags, inspects `Cover Art` specs, edits metadata safely, or hands a **Track** to Audacious with `o`.
 - **FIRST VIEWPORT:** Left: `◆ All Tracks` + **Playlists**; Center: `/` filter line + **Track** table with `[✓]`/`[ ]`, `▸`, `[Playlist]` pills, and workspace Batch Bar when selected; Right: grouped Inspector (`PLAYLIST MEMBERSHIPS`, `CATALOG FIELDS`, `EMBEDDED TAGS`, `COVER ART & HANDOFFS`).
 - **FORM:** Persistent 3-Pane Workbench with Morphing Batch Inspector (Position 1 for Library curation). `seed: none (unavailable)`.

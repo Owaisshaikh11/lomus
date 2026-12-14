@@ -27,7 +27,7 @@ Deliver an instant, view-contextual keybinding reference and explicit `Filter`/`
 ## Direction contract
 
 - **THESIS:** Surface the active view's own actions at the top of a single dismissible sheet instead of a flat alphabetical wall of global shortcuts.
-- **OWN-WORLD:** Archival Liner Notes `ModalOverlay` (`DESIGN.md` heavy active border + `Clear`, bold keycaps paired with dim action labels, `NO_COLOR`-safe).
+- **OWN-WORLD:** Braun Nocturne `ModalOverlay` (`DESIGN.md` heavy active border + `Clear`, bold keycaps paired with dim action labels, `NO_COLOR`-safe).
 - **STORY:** The owner presses `?` mid-task, immediately spots the active view's shortcut (`Space`, `e`, `d`, `[`, `r`), verifies text-mode safety, and hits `Esc` or `?` to resume without losing cursor position.
 - **FIRST VIEWPORT:** Centered modal titled `Lomus Keybindings — View 1: Library`; Top: Current View actions (`Space`, `Enter/e`, `b`, `d`, `o`, `f`, `n`, `r`); Below: Global (`1–4`, `s`, `Tab`, `[/]`, `?`, `q`), Navigation, and Input Isolation notice; Bottom line: `j/k scroll · Esc / ? / q close`.
 - **FORM:** Context-First Modal Reference Sheet (Position 1 for TUI help overlay). `seed: none (unavailable)`.
