@@ -175,7 +175,9 @@ pub(super) fn rename_playlist_with(
         if dir_renamed {
             update_local_files_for_dir_rename(conn, &old_name, &clean_name)?;
         }
-        if let Some(base_version) = playlist_catalog_version(conn, playlist_id)? {
+        if let Some(base_version) = playlist_catalog_version(conn, playlist_id)?
+            && base_version > 0
+        {
             upsert_local_playlist(conn, &updated)?;
             upsert_or_coalesce_outbox(
                 conn,
@@ -587,8 +589,9 @@ fn upsert_or_resurrect_membership_tx(
         deleted_by: None,
     };
 
-    if playlist_catalog_version(conn, playlist_id)?.is_some()
-        && track_catalog_version(conn, track_id)?.is_some()
+    if base_version > 0
+        && playlist_catalog_version(conn, playlist_id)?.is_some_and(|v| v > 0)
+        && track_catalog_version(conn, track_id)?.is_some_and(|v| v > 0)
     {
         upsert_local_membership(conn, &membership)?;
     }
@@ -613,6 +616,7 @@ fn tombstone_or_cancel_membership_tx(
     let entity_id = format!("{}:{}", membership.playlist_id, membership.track_id);
     if let Some((base_version, _)) =
         membership_catalog_row(conn, membership.playlist_id, membership.track_id)?
+        && base_version > 0
     {
         let mut tomb = membership.clone();
         tomb.deleted_at = Some(now);
@@ -629,6 +633,14 @@ fn tombstone_or_cancel_membership_tx(
             now,
         )?;
     } else {
+        conn.execute(
+            "DELETE FROM playlist_memberships
+             WHERE playlist_id = ?1 AND track_id = ?2 AND version = 0",
+            params![
+                membership.playlist_id.to_string(),
+                membership.track_id.to_string()
+            ],
+        )?;
         delete_outbox_entity(conn, CatalogEntityType::PlaylistMembership, &entity_id)?;
     }
     Ok(())
@@ -641,7 +653,9 @@ fn tombstone_or_cancel_track_tx(
     now: DateTime<Utc>,
 ) -> Result<(), CoreError> {
     let entity_id = track.track_id.to_string();
-    if let Some(base_version) = track_catalog_version(conn, track.track_id)? {
+    if let Some(base_version) = track_catalog_version(conn, track.track_id)?
+        && base_version > 0
+    {
         conn.execute(
             "UPDATE tracks
              SET deleted_at = ?2, deleted_by = ?3
@@ -682,7 +696,9 @@ fn tombstone_or_cancel_playlist_tx(
     now: DateTime<Utc>,
 ) -> Result<(), CoreError> {
     let entity_id = playlist.playlist_id.to_string();
-    if let Some(base_version) = playlist_catalog_version(conn, playlist.playlist_id)? {
+    if let Some(base_version) = playlist_catalog_version(conn, playlist.playlist_id)?
+        && base_version > 0
+    {
         conn.execute(
             "UPDATE playlists
              SET deleted_at = ?2, deleted_by = ?3

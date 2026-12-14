@@ -416,3 +416,63 @@ fn playlist_rename_and_membership_removal_defer_to_pending_fs_ops_on_lock() {
             .any(|op| matches!(op.payload, PendingFsOpPayload::RenameDir { .. }))
     );
 }
+
+#[tokio::test]
+async fn trashing_track_with_unpushed_membership_cancels_outbox_instead_of_404_tombstone() {
+    let h = Harness::new();
+    let p_a = h.session.create_playlist("Jazz").unwrap();
+    let p_b = h.session.create_playlist("Ambient").unwrap();
+    write_minimal_flac(
+        &h.lib_root.join("Jazz").join("track_alpha.flac"),
+        [0x66; 16],
+    );
+    h.session.scan_library().unwrap();
+    h.session.sync().await.unwrap();
+
+    let track_id = h
+        .store
+        .effective_library_snapshot()
+        .unwrap()
+        .tracks
+        .into_iter()
+        .find(|t| t.canonical_filename == "track_alpha.flac")
+        .unwrap()
+        .track_id;
+
+    // Add an unpushed membership to Ambient (Playlist and Track are both already synced),
+    // then immediately trash the Track before syncing.
+    h.session
+        .batch_update_tracks(
+            &[track_id],
+            &BatchTrackUpdate {
+                add_playlist_ids: &[p_b.playlist_id],
+                ..BatchTrackUpdate::default()
+            },
+        )
+        .unwrap();
+
+    // Verify unpushed membership did not pollute local synced playlist_memberships table with version=0.
+    let synced_memberships = h.store.list_playlist_memberships().unwrap();
+    assert_eq!(synced_memberships.len(), 1);
+    assert_eq!(synced_memberships[0].playlist_id, p_a.playlist_id);
+
+    h.session
+        .batch_update_tracks(
+            &[track_id],
+            &BatchTrackUpdate {
+                tombstone: true,
+                ..BatchTrackUpdate::default()
+            },
+        )
+        .unwrap();
+
+    // Sync must succeed cleanly without 404 membership_not_found!
+    h.session.sync().await.unwrap();
+    let snap = h.server.snapshot();
+    assert!(snap.tracks.iter().all(|t| t.deleted_at.is_some()));
+    assert!(
+        snap.playlist_memberships
+            .iter()
+            .all(|m| m.deleted_at.is_some())
+    );
+}
