@@ -1,3 +1,4 @@
+use super::onboarding::OnboardingStage;
 use super::state::{ActiveView, InputMode, LibraryPane};
 use super::theme::{Theme, glyphs};
 use ratatui::Frame;
@@ -10,6 +11,18 @@ pub fn help_lines(
     view: ActiveView,
     pane: LibraryPane,
     batch_active: bool,
+    mode: &InputMode,
+    theme: Theme,
+) -> Vec<Line<'static>> {
+    help_lines_with_onboarding(view, pane, batch_active, None, mode, theme)
+}
+
+/// Builds context-first Help lines including active Onboarding stage when present.
+pub fn help_lines_with_onboarding(
+    view: ActiveView,
+    pane: LibraryPane,
+    batch_active: bool,
+    onboarding_stage: Option<OnboardingStage>,
     mode: &InputMode,
     theme: Theme,
 ) -> Vec<Line<'static>> {
@@ -28,6 +41,50 @@ pub fn help_lines(
     };
 
     // 1. Current context first.
+    if let Some(stage) = onboarding_stage {
+        match stage {
+            OnboardingStage::Welcome => {
+                lines.push(section("ONBOARDING — WELCOME (STAGE 1)"));
+                lines.push(row("1 / 2 / ↑ / ↓", "Choose Initialize or Pair Device"));
+                lines.push(row("Enter", "Open connection form (or skip animation)"));
+                lines.push(row(
+                    "Space / Esc",
+                    "Skip intro animation (or return to Library)",
+                ));
+                lines.push(row("l", "Return to Library (when launched via --welcome)"));
+            }
+            OnboardingStage::Form => {
+                lines.push(section("ONBOARDING — CONNECTION FORM (STAGE 2)"));
+                lines.push(row("Tab / BackTab / j / k", "Move between form fields"));
+                lines.push(row("Enter", "Edit focused field or submit action"));
+                lines.push(row("Esc", "Done editing field, or return to Welcome"));
+                lines.push(row("Ctrl+R / v", "Show or hide secret / pairing code"));
+                lines.push(row("Ctrl+O / b", "Browse for Library Root directory"));
+                lines.push(row("← / → / Space", "Toggle Platform (linux / windows)"));
+            }
+            OnboardingStage::PostInitGate => {
+                lines.push(section("ONBOARDING — PAIR ANOTHER DEVICE (STAGE 3)"));
+                lines.push(row("↑ / ↓ / j / k", "Choose Pair now or Continue"));
+                lines.push(row("Enter", "Mint QR code or proceed to Device Ready"));
+                lines.push(row("c", "Copy minted lomus://pair URI to clipboard"));
+                lines.push(row("Esc", "Return to Stage 1 Welcome"));
+            }
+            OnboardingStage::DeviceReady => {
+                lines.push(section("ONBOARDING — DEVICE READY (STAGE 4)"));
+                lines.push(row("Enter", "Plan Seed Reconciliation / run First Sync"));
+                lines.push(row(
+                    "b",
+                    "Send active First Sync to background & open Library",
+                ));
+                lines.push(row("l", "Open Library View (1)"));
+                lines.push(row("q", "Cancel sync cleanly (confirms) or quit"));
+            }
+        }
+        lines.push(Line::default());
+        lines.push(row("? / Esc / q", "Close Help overlay"));
+        return lines;
+    }
+
     match view {
         ActiveView::Library => {
             if batch_active {
@@ -121,7 +178,9 @@ pub fn help_lines(
     let mode_label = match mode {
         InputMode::Browse => "Active mode: Browse (navigation & shortcuts live)",
         InputMode::Filter => "Active mode: Filter (typing filters live; Enter keep, Esc clear)",
-        InputMode::EditField(_) => "Active mode: EditField (Enter stage change, Esc cancel)",
+        InputMode::EditField(_) | InputMode::OnboardingEdit(_) => {
+            "Active mode: EditField (Enter stage change, Esc cancel)"
+        }
         InputMode::ModalOverlay(_) => "Active mode: ModalOverlay (Esc closes dialog)",
     };
     lines.push(Line::from(Span::styled(
@@ -151,6 +210,7 @@ pub struct HelpRenderCtx<'a> {
     pub view: ActiveView,
     pub pane: LibraryPane,
     pub batch_active: bool,
+    pub onboarding_stage: Option<OnboardingStage>,
     pub mode: &'a InputMode,
     pub theme: Theme,
 }
@@ -180,7 +240,14 @@ pub fn render_help_overlay(frame: &mut Frame<'_>, area: Rect, ctx: &HelpRenderCt
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
 
-    let lines = help_lines(ctx.view, ctx.pane, ctx.batch_active, ctx.mode, ctx.theme);
+    let lines = help_lines_with_onboarding(
+        ctx.view,
+        ctx.pane,
+        ctx.batch_active,
+        ctx.onboarding_stage,
+        ctx.mode,
+        ctx.theme,
+    );
     let max_scroll = lines.len().saturating_sub(inner.height as usize) as u16;
     let clamped_scroll = ctx.scroll.min(max_scroll);
 

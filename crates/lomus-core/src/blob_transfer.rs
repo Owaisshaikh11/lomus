@@ -17,7 +17,9 @@ use crate::protocol::{
 };
 use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
-use crate::sync::{SyncDiskContext, TransferRetryPolicy, materialize_track_tags_on_disk};
+use crate::sync::{
+    SyncDiskContext, SyncPhase, SyncReporter, TransferRetryPolicy, materialize_track_tags_on_disk,
+};
 use chrono::Utc;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, RANGE};
@@ -27,7 +29,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::{Duration, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use uuid::Uuid;
 
 #[derive(Debug, Default)]
@@ -75,9 +78,22 @@ pub(crate) struct BlobTransferContext<'a> {
     pub credentials: &'a dyn CredentialStore,
     pub device_id: Uuid,
     pub discovery: &'a dyn DeviceDiscovery,
+    pub discovery_arc: Option<Arc<dyn DeviceDiscovery>>,
     pub discovery_timeout: Duration,
     pub sync_mode: SyncMode,
     pub retry_policy: TransferRetryPolicy,
+    pub progress: &'a SyncReporter,
+}
+
+#[derive(Clone, Copy)]
+struct DownloadProgressCtx<'a> {
+    reporter: &'a SyncReporter,
+    phase: SyncPhase,
+    item_index: usize,
+    item_total: usize,
+    bytes_before: u64,
+    bytes_total: Option<u64>,
+    label: &'a str,
 }
 
 fn queue_ack(
@@ -338,18 +354,74 @@ pub(crate) async fn transfer_missing_blobs(
         };
 
     if r2_enabled && net.sync_mode != SyncMode::LocalOnly && !uploads_needed.is_empty() {
+        net.progress.check_cancelled()?;
         stage_needed_blobs_to_r2(ctx, net, &uploads_needed, &mut stats).await?;
     }
 
     let needs_p2p_discovery = net.sync_mode != SyncMode::CloudOnly
         && (!missing_cover_arts.is_empty() || !tracks_needing_download.is_empty());
     let discovered_devices = if needs_p2p_discovery {
-        discovery.discover(device_id, discovery_timeout)?
+        net.progress.check_cancelled()?;
+        net.progress.phase_start(
+            SyncPhase::DiscoveringDevices,
+            None,
+            None,
+            Some("Scanning LAN via mDNS…".to_string()),
+        );
+        let devices = if let Some(disc_arc) = net.discovery_arc.clone() {
+            tokio::task::spawn_blocking(move || disc_arc.discover(device_id, discovery_timeout))
+                .await
+                .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))??
+        } else {
+            discovery.discover(device_id, discovery_timeout)?
+        };
+        net.progress.phase_done(
+            SyncPhase::DiscoveringDevices,
+            devices.len(),
+            Some(devices.len()),
+            0,
+            None,
+        );
+        devices
     } else {
         Vec::new()
     };
 
+    let cover_total = missing_cover_arts.len();
+    let mut cover_done = 0usize;
+    let mut cover_bytes_done = 0u64;
+    if cover_total > 0 {
+        net.progress.phase_start(
+            SyncPhase::DownloadingCoverArt,
+            Some(cover_total),
+            None,
+            None,
+        );
+    }
+
     for (art_hash, (mime_type, referencing_tracks)) in missing_cover_arts {
+        if let Err(err) = net.progress.check_cancelled() {
+            flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
+            return Err(err);
+        }
+        let short_label = format!("Cover Art {}", &art_hash[..art_hash.len().min(12)]);
+        net.progress.phase_progress(
+            SyncPhase::DownloadingCoverArt,
+            cover_done,
+            Some(cover_total),
+            cover_bytes_done,
+            None,
+            Some(short_label.clone()),
+        );
+        let dl_prog = DownloadProgressCtx {
+            reporter: net.progress,
+            phase: SyncPhase::DownloadingCoverArt,
+            item_index: cover_done,
+            item_total: cover_total,
+            bytes_before: cover_bytes_done,
+            bytes_total: None,
+            label: &short_label,
+        };
         let (candidates, staged_in_r2) = resolve_download_sources(
             &pending_sources,
             BlobKind::CoverArt,
@@ -375,8 +447,14 @@ pub(crate) async fn transfer_missing_blobs(
 
         let expected_hash = art_hash.clone();
         let art_id = art_hash.clone();
-        let outcome =
-            download_p2p_or_r2_verified(ctx, net, &spec, &candidates, staged_in_r2, |path| {
+        let outcome = download_p2p_or_r2_verified(
+            ctx,
+            net,
+            &spec,
+            &candidates,
+            staged_in_r2,
+            Some(dl_prog),
+            |path| {
                 let actual_hash = sha256_file_hex(path)?;
                 if actual_hash != expected_hash {
                     return Err(CoreError::BlobHashMismatch {
@@ -387,8 +465,9 @@ pub(crate) async fn transfer_missing_blobs(
                     });
                 }
                 Ok(())
-            })
-            .await;
+            },
+        )
+        .await;
 
         let resumed = match outcome {
             Ok(Some((r, ()))) => r,
@@ -416,6 +495,8 @@ pub(crate) async fn transfer_missing_blobs(
         rename_res?;
 
         let byte_size = fs::metadata(&art_dest)?.len() as i64;
+        cover_bytes_done += byte_size.max(0) as u64;
+        cover_done += 1;
         ctx.store
             .record_cover_art_cached_path(&art_hash, &mime_type, byte_size, &art_dest)?;
         ctx.store
@@ -433,9 +514,55 @@ pub(crate) async fn transfer_missing_blobs(
             materialize_track_tags_on_disk(ctx, tid)?;
         }
     }
+    if cover_total > 0 {
+        net.progress.phase_done(
+            SyncPhase::DownloadingCoverArt,
+            cover_done,
+            Some(cover_total),
+            cover_bytes_done,
+            Some(cover_bytes_done),
+        );
+    }
+
+    let track_total = tracks_needing_download.len();
+    let track_bytes_total: u64 = tracks_needing_download
+        .iter()
+        .map(|(t, _)| t.byte_size.max(0) as u64)
+        .sum();
+    let mut track_done = 0usize;
+    let mut track_bytes_done = 0u64;
+    if track_total > 0 {
+        net.progress.phase_start(
+            SyncPhase::DownloadingTracks,
+            Some(track_total),
+            Some(track_bytes_total),
+            None,
+        );
+    }
 
     for (track, target_playlists) in tracks_needing_download {
+        if let Err(err) = net.progress.check_cancelled() {
+            flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
+            return Err(err);
+        }
         let track_id_str = track.track_id.to_string();
+        net.progress.phase_progress(
+            SyncPhase::DownloadingTracks,
+            track_done,
+            Some(track_total),
+            track_bytes_done,
+            Some(track_bytes_total),
+            Some(track.canonical_filename.clone()),
+        );
+        let dl_prog = DownloadProgressCtx {
+            reporter: net.progress,
+            phase: SyncPhase::DownloadingTracks,
+            item_index: track_done,
+            item_total: track_total,
+            bytes_before: track_bytes_done,
+            bytes_total: Some(track_bytes_total),
+            label: &track.canonical_filename,
+        };
         let (candidates, staged_in_r2) = resolve_download_sources(
             &pending_sources,
             BlobKind::Track,
@@ -474,6 +601,7 @@ pub(crate) async fn transfer_missing_blobs(
             &spec,
             &candidates,
             staged_in_r2,
+            Some(dl_prog),
             |path| -> Result<AudioInspection, CoreError> {
                 let inspected = inspect_audio_file_with_ext(path, Some(&ext_hint))?;
                 if inspected.codec != expected_codec
@@ -521,12 +649,23 @@ pub(crate) async fn transfer_missing_blobs(
         materialize_track_tags_on_disk(ctx, track.track_id)?;
 
         stats.downloaded_tracks += 1;
+        track_done += 1;
+        track_bytes_done += track.byte_size.max(0) as u64;
         queue_ack(
             &mut acks_to_send,
             &mut acked_keys,
             BlobKind::Track,
             track_id_str,
             BlobDeliveryState::Delivered,
+        );
+    }
+    if track_total > 0 {
+        net.progress.phase_done(
+            SyncPhase::DownloadingTracks,
+            track_done,
+            Some(track_total),
+            track_bytes_done,
+            Some(track_bytes_total),
         );
     }
 
@@ -547,8 +686,22 @@ async fn stage_needed_blobs_to_r2(
     stats: &mut BlobTransferStats,
 ) -> Result<(), CoreError> {
     let max_attempts = net.retry_policy.max_attempts.max(1);
+    let total_items = uploads_needed.len();
+    let total_bytes: u64 = uploads_needed
+        .iter()
+        .map(|u| u.byte_size.max(0) as u64)
+        .sum();
+    let mut bytes_done = 0u64;
+    let mut staged_done = 0usize;
+    net.progress.phase_start(
+        SyncPhase::StagingBlobs,
+        Some(total_items),
+        Some(total_bytes),
+        None,
+    );
 
-    for item in uploads_needed {
+    for (idx, item) in uploads_needed.iter().enumerate() {
+        net.progress.check_cancelled()?;
         let local_path = match item.blob_kind {
             BlobKind::Track => ctx
                 .store
@@ -567,6 +720,19 @@ async fn stage_needed_blobs_to_r2(
             ));
             continue;
         };
+        let item_label = local_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&item.blob_id)
+            .to_string();
+        net.progress.phase_progress(
+            SyncPhase::StagingBlobs,
+            idx,
+            Some(total_items),
+            bytes_done,
+            Some(total_bytes),
+            Some(item_label),
+        );
 
         let mut last_err: Option<CoreError> = None;
         let mut staged_ok = false;
@@ -643,8 +809,17 @@ async fn stage_needed_blobs_to_r2(
                 ))
             }));
         }
+        staged_done += 1;
+        bytes_done += item.byte_size.max(0) as u64;
     }
 
+    net.progress.phase_done(
+        SyncPhase::StagingBlobs,
+        staged_done,
+        Some(total_items),
+        bytes_done,
+        Some(total_bytes),
+    );
     Ok(())
 }
 
@@ -678,6 +853,7 @@ async fn download_p2p_or_r2_verified<T, F>(
     spec: &BlobDownloadSpec<'_>,
     candidates: &[DeviceEndpoint],
     staged_in_r2: bool,
+    dl_prog: Option<DownloadProgressCtx<'_>>,
     mut verify: F,
 ) -> Result<Option<(bool, T)>, CoreError>
 where
@@ -690,7 +866,7 @@ where
     let mut last_p2p_err: Option<CoreError> = None;
     if !candidates.is_empty() {
         for attempt in 0..2 {
-            match download_with_candidates(ctx, spec, candidates).await {
+            match download_with_candidates(ctx, spec, candidates, dl_prog).await {
                 Ok(resumed) => match verify(spec.part_path) {
                     Ok(verified) => return Ok(Some((resumed, verified))),
                     Err(err) => {
@@ -713,6 +889,7 @@ where
                         return Err(err);
                     }
                 },
+                Err(err @ CoreError::SyncCancelled) => return Err(err),
                 Err(err) => {
                     last_p2p_err = Some(err);
                     break;
@@ -728,7 +905,7 @@ where
         return Ok(None);
     }
 
-    let res = download_and_verify_from_r2(ctx, net, spec, &mut verify).await?;
+    let res = download_and_verify_from_r2(ctx, net, spec, dl_prog, &mut verify).await?;
     Ok(Some(res))
 }
 
@@ -736,6 +913,7 @@ async fn download_and_verify_from_r2<T, F>(
     ctx: &mut SyncDiskContext<'_>,
     net: &BlobTransferContext<'_>,
     spec: &BlobDownloadSpec<'_>,
+    dl_prog: Option<DownloadProgressCtx<'_>>,
     verify: &mut F,
 ) -> Result<(bool, T), CoreError>
 where
@@ -745,6 +923,7 @@ where
     let mut last_err: Option<CoreError> = None;
 
     for attempt in 0..max_attempts {
+        net.progress.check_cancelled()?;
         let presign: PresignDownloadResponse = match net
             .remote
             .presign_blob_download(&PresignBlobRequest {
@@ -771,6 +950,7 @@ where
             net.r2_http,
             &presign.download_url,
             TransferSource::R2,
+            dl_prog,
         )
         .await
         {
@@ -788,6 +968,7 @@ where
                 }
                 Err(err) => return Err(err),
             },
+            Err(err @ CoreError::SyncCancelled) => return Err(err),
             Err(err) => {
                 last_err = Some(err);
                 if attempt + 1 < max_attempts {
@@ -928,11 +1109,16 @@ async fn download_with_candidates(
     ctx: &mut SyncDiskContext<'_>,
     spec: &BlobDownloadSpec<'_>,
     candidates: &[DeviceEndpoint],
+    dl_prog: Option<DownloadProgressCtx<'_>>,
 ) -> Result<bool, CoreError> {
     let mut last_err: Option<CoreError> = None;
     for candidate in candidates {
-        match download_from_device_resumable(ctx, spec, candidate).await {
+        if let Some(p) = dl_prog {
+            p.reporter.check_cancelled()?;
+        }
+        match download_from_device_resumable(ctx, spec, candidate, dl_prog).await {
             Ok(resumed) => return Ok(resumed),
+            Err(err @ CoreError::SyncCancelled) => return Err(err),
             Err(err) => {
                 ctx.warnings.push(format!(
                     "P2P download attempt from Device {} ({:?} {}) failed: {err}",
@@ -956,6 +1142,7 @@ async fn download_from_device_resumable(
     ctx: &SyncDiskContext<'_>,
     spec: &BlobDownloadSpec<'_>,
     endpoint: &DeviceEndpoint,
+    dl_prog: Option<DownloadProgressCtx<'_>>,
 ) -> Result<bool, CoreError> {
     let client = build_pinned_https_client(&endpoint.tls_fingerprint)?;
     let url = format!(
@@ -970,6 +1157,7 @@ async fn download_from_device_resumable(
         &client,
         &url,
         TransferSource::P2pDevice(endpoint.device_id),
+        dl_prog,
     )
     .await
 }
@@ -980,6 +1168,7 @@ async fn download_url_resumable(
     client: &reqwest::Client,
     url: &str,
     source: TransferSource,
+    dl_prog: Option<DownloadProgressCtx<'_>>,
 ) -> Result<bool, CoreError> {
     let mut attempt_from_zero = false;
     loop {
@@ -1042,7 +1231,7 @@ async fn download_url_resumable(
             return Err(source.into_error(msg));
         }
 
-        return stream_response_to_part(ctx, spec, resp, existing_bytes, source).await;
+        return stream_response_to_part(ctx, spec, resp, existing_bytes, source, dl_prog).await;
     }
 }
 
@@ -1052,6 +1241,7 @@ async fn stream_response_to_part(
     mut resp: reqwest::Response,
     existing_bytes: u64,
     source: TransferSource,
+    dl_prog: Option<DownloadProgressCtx<'_>>,
 ) -> Result<bool, CoreError> {
     let status = resp.status();
     let expected_chunk_len = resp
@@ -1104,13 +1294,42 @@ async fn stream_response_to_part(
     };
 
     let mut received_this_attempt = 0u64;
+    let mut last_emit_at = Instant::now();
+    let mut last_emit_bytes = 0u64;
+    let source_tag = match source {
+        TransferSource::P2pDevice(_) => "P2P",
+        TransferSource::R2 => "R2",
+    };
     loop {
+        if let Some(p) = dl_prog
+            && let Err(err) = p.reporter.check_cancelled()
+        {
+            let _ = file.flush();
+            let _ = file.sync_all();
+            let _ = persist_pending_download(ctx, spec, total_bytes, written_total, None);
+            return Err(err);
+        }
         match resp.chunk().await {
             Ok(Some(chunk)) => {
                 file.write_all(&chunk)?;
                 written_total += chunk.len() as u64;
                 received_this_attempt += chunk.len() as u64;
                 persist_pending_download(ctx, spec, total_bytes, written_total, None)?;
+                if let Some(p) = dl_prog
+                    && (received_this_attempt.saturating_sub(last_emit_bytes) >= 65_536
+                        || last_emit_at.elapsed() >= Duration::from_millis(50))
+                {
+                    last_emit_bytes = received_this_attempt;
+                    last_emit_at = Instant::now();
+                    p.reporter.phase_progress(
+                        p.phase,
+                        p.item_index,
+                        Some(p.item_total),
+                        p.bytes_before + written_total,
+                        p.bytes_total,
+                        Some(format!("[{source_tag}] {}", p.label)),
+                    );
+                }
             }
             Ok(None) => break,
             Err(err) => {

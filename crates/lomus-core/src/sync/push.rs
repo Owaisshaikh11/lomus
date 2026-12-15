@@ -1,5 +1,6 @@
 use super::SyncDiskContext;
 use super::fs_align::{align_local_track_filenames, materialize_track_tags_on_disk};
+use super::progress::{SyncPhase, SyncReporter};
 use super::pull::{materialize_pulled_deltas, pull_deltas};
 use super::reconcile::load_track_from_conn;
 use crate::audio::{CoverArtData, EMBEDDED_TAG_FIELDS};
@@ -312,18 +313,32 @@ pub(super) fn update_canonical_filename_with(
     Ok(final_filename)
 }
 
-pub(super) async fn push_outbox_batches(
+pub(super) async fn push_outbox_batches_with_progress(
     ctx: &mut SyncDiskContext<'_>,
     remote: &dyn CatalogRemote,
+    reporter: &SyncReporter,
 ) -> Result<(usize, usize), CoreError> {
     let mut pushed_mutations = 0usize;
     let mut collision_pulled_deltas = 0usize;
     let mut collision_retries = 0usize;
+    let initial_total = ctx.store.pending_outbox()?.len();
+    if initial_total > 0 {
+        reporter.phase_start(
+            SyncPhase::PushingCatalog,
+            Some(initial_total),
+            None,
+            Some(format!("Pushing {initial_total} Catalog mutation(s)…")),
+        );
+    } else {
+        reporter.phase_start(SyncPhase::PushingCatalog, Some(0), None, None);
+    }
     loop {
+        reporter.check_cancelled()?;
         let outbox = ctx.store.pending_outbox()?;
         if outbox.is_empty() {
             break;
         }
+        let total_target = initial_total.max(pushed_mutations + outbox.len());
 
         let batch_idempotency_key = outbox[0].idempotency_key;
         let all_outbox_ids: Vec<i64> = outbox.iter().map(|item| item.outbox_id).collect();
@@ -363,6 +378,16 @@ pub(super) async fn push_outbox_batches(
                 }
                 pushed_mutations += committed_ids.len();
                 ctx.store.remove_outbox_items(&committed_ids)?;
+                reporter.phase_progress(
+                    SyncPhase::PushingCatalog,
+                    pushed_mutations.min(total_target),
+                    Some(total_target),
+                    0,
+                    None,
+                    Some(format!(
+                        "Committed {pushed_mutations}/{total_target} mutation(s)"
+                    )),
+                );
             }
             Ok(PushMutationsOutcome::CaseCollision { message, collision }) => {
                 if collision_retries < 5 {
@@ -387,6 +412,14 @@ pub(super) async fn push_outbox_batches(
         }
     }
 
+    let final_total = initial_total.max(pushed_mutations);
+    reporter.phase_done(
+        SyncPhase::PushingCatalog,
+        pushed_mutations,
+        Some(final_total),
+        0,
+        None,
+    );
     Ok((pushed_mutations, collision_pulled_deltas))
 }
 

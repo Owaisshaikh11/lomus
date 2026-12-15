@@ -2,6 +2,7 @@ use super::fs_align::{
     align_local_playlist_dir, align_local_track_filenames, materialize_track_tags_on_disk,
     move_or_defer_file_to_trash, remove_or_defer_local_file,
 };
+use super::progress::{SyncPhase, SyncReporter};
 use super::pull::{confirm_snapshot_deltas, materialize_pulled_deltas};
 use super::{SyncContext, SyncDiskContext, load_sync_remote};
 use crate::audio::{
@@ -159,15 +160,45 @@ pub(super) async fn plan_seed_reconciliation_with(
     library_root: &Path,
     remote: &dyn CatalogRemote,
 ) -> Result<SeedReconcilePlan, CoreError> {
+    plan_seed_reconciliation_with_progress(library_root, remote, &SyncReporter::default()).await
+}
+
+pub(super) async fn plan_seed_reconciliation_with_progress(
+    library_root: &Path,
+    remote: &dyn CatalogRemote,
+    reporter: &SyncReporter,
+) -> Result<SeedReconcilePlan, CoreError> {
+    reporter.check_cancelled()?;
+    reporter.phase_start(
+        SyncPhase::PlanningSeed,
+        None,
+        None,
+        Some("Fetching Catalog snapshot…".to_string()),
+    );
     let snapshot = remote.fetch_catalog_snapshot().await?;
-    build_plan_from_snapshot(library_root, snapshot)
+    reporter.check_cancelled()?;
+    let root = library_root.to_path_buf();
+    let rep = reporter.clone();
+    tokio::task::spawn_blocking(move || {
+        build_plan_from_snapshot_with_progress(&root, snapshot, Some(&rep))
+    })
+    .await
+    .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))?
 }
 
 pub(super) fn build_plan_from_snapshot(
     library_root: &Path,
     snapshot: CatalogSnapshotResponse,
 ) -> Result<SeedReconcilePlan, CoreError> {
-    let local_entries = inspect_library_audio_entries(library_root)?;
+    build_plan_from_snapshot_with_progress(library_root, snapshot, None)
+}
+
+pub(super) fn build_plan_from_snapshot_with_progress(
+    library_root: &Path,
+    snapshot: CatalogSnapshotResponse,
+    reporter: Option<&SyncReporter>,
+) -> Result<SeedReconcilePlan, CoreError> {
+    let local_entries = inspect_library_audio_entries_with_progress(library_root, reporter)?;
 
     let live_tracks_by_key: HashMap<(String, String), &Track> = snapshot
         .tracks
@@ -363,8 +394,35 @@ pub(super) async fn apply_seed_reconciliation_with_remote(
     library_root: &Path,
     fs_ops: &dyn FsOps,
     remote: &dyn CatalogRemote,
-    mut plan: SeedReconcilePlan,
+    plan: SeedReconcilePlan,
 ) -> Result<SeedReconcileOutcome, CoreError> {
+    apply_seed_reconciliation_with_progress(
+        store,
+        library_root,
+        fs_ops,
+        remote,
+        plan,
+        &SyncReporter::default(),
+    )
+    .await
+}
+
+pub(super) async fn apply_seed_reconciliation_with_progress(
+    store: &LocalStore,
+    library_root: &Path,
+    fs_ops: &dyn FsOps,
+    remote: &dyn CatalogRemote,
+    mut plan: SeedReconcilePlan,
+    reporter: &SyncReporter,
+) -> Result<SeedReconcileOutcome, CoreError> {
+    reporter.check_cancelled()?;
+    let total_items = plan.tombstoned.len() + plan.matched.len();
+    reporter.phase_start(
+        SyncPhase::ApplyingSeed,
+        Some(total_items),
+        None,
+        Some("Applying Catalog snapshot…".to_string()),
+    );
     let mut ctx = SyncDiskContext {
         store,
         library_root,
@@ -384,11 +442,18 @@ pub(super) async fn apply_seed_reconciliation_with_remote(
                 let extra = confirm_snapshot_deltas(store, remote, fresh.current_seq)
                     .await?
                     .unwrap_or_default();
-                plan = build_plan_from_snapshot(library_root, fresh)?;
+                plan = tokio::task::spawn_blocking({
+                    let lib_root = library_root.to_path_buf();
+                    move || build_plan_from_snapshot(&lib_root, fresh)
+                })
+                .await
+                .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))??;
                 (fresh_deltas.len() + extra.len(), extra)
             }
         };
 
+    let total_items = plan.tombstoned.len() + plan.matched.len();
+    let mut processed_items = 0usize;
     let mut outcome = SeedReconcileOutcome {
         summary: plan.summary.clone(),
         pulled_entries,
@@ -398,6 +463,16 @@ pub(super) async fn apply_seed_reconciliation_with_remote(
     // 2. Move tombstoned local files to <Library Root>/.lomus/trash/ without resurrecting Tombstones.
     let mut touched_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     for tomb in &plan.tombstoned {
+        reporter.check_cancelled()?;
+        reporter.phase_progress(
+            SyncPhase::ApplyingSeed,
+            processed_items,
+            Some(total_items),
+            0,
+            None,
+            Some(tomb.entry.relative_path.clone()),
+        );
+        processed_items += 1;
         let abs_path = library_root.join(&tomb.entry.relative_path);
         if !abs_path.exists() {
             continue;
@@ -427,7 +502,17 @@ pub(super) async fn apply_seed_reconciliation_with_remote(
     let mut aligned_playlists: HashSet<Uuid> = HashSet::new();
 
     for matched in &plan.matched {
+        reporter.check_cancelled()?;
         let track = &matched.track;
+        reporter.phase_progress(
+            SyncPhase::ApplyingSeed,
+            processed_items,
+            Some(total_items),
+            0,
+            None,
+            Some(track.canonical_filename.clone()),
+        );
+        processed_items += 1;
         acks.push(BlobAckItem {
             blob_kind: BlobKind::Track,
             blob_id: track.track_id.to_string(),
@@ -546,6 +631,13 @@ pub(super) async fn apply_seed_reconciliation_with_remote(
 
     outcome.deferred_fs_ops = ctx.deferred_count;
     outcome.warnings = ctx.warnings;
+    reporter.phase_done(
+        SyncPhase::ApplyingSeed,
+        processed_items,
+        Some(total_items),
+        0,
+        None,
+    );
     Ok(outcome)
 }
 
@@ -685,10 +777,31 @@ fn walk_audio_paths_rec(
     Ok(())
 }
 
-fn inspect_library_audio_entries(library_root: &Path) -> Result<Vec<LocalAudioEntry>, CoreError> {
+fn inspect_library_audio_entries_with_progress(
+    library_root: &Path,
+    reporter: Option<&SyncReporter>,
+) -> Result<Vec<LocalAudioEntry>, CoreError> {
+    if let Some(r) = reporter {
+        r.check_cancelled()?;
+    }
     let raw_paths = collect_library_audio_paths(library_root, false)?;
-    let mut entries = Vec::with_capacity(raw_paths.len());
-    for walked in raw_paths {
+    let total = raw_paths.len();
+    if let Some(r) = reporter {
+        r.phase_progress(SyncPhase::PlanningSeed, 0, Some(total), 0, None, None);
+    }
+    let mut entries = Vec::with_capacity(total);
+    for (idx, walked) in raw_paths.into_iter().enumerate() {
+        if let Some(r) = reporter {
+            r.check_cancelled()?;
+            r.phase_progress(
+                SyncPhase::PlanningSeed,
+                idx,
+                Some(total),
+                0,
+                None,
+                Some(walked.relative_path.clone()),
+            );
+        }
         let meta = fs::metadata(&walked.abs_path)?;
         let file_size = meta.len() as i64;
         let mtime_ns = meta
@@ -709,6 +822,9 @@ fn inspect_library_audio_entries(library_root: &Path) -> Result<Vec<LocalAudioEn
             tags: info.tags,
             tags_digest: info.tags_digest,
         });
+    }
+    if let Some(r) = reporter {
+        r.phase_done(SyncPhase::PlanningSeed, total, Some(total), 0, None);
     }
     Ok(entries)
 }

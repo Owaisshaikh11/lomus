@@ -1,6 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lomus_core::{
-    HygieneSummary, LibrarySnapshot, Playlist, SyncMode, Track, sanitize_playlist_name,
+    HygieneSummary, LibrarySnapshot, Playlist, SeedReconcileSummary, SyncMode, Track,
+    sanitize_playlist_name,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -342,6 +343,25 @@ pub struct BatchFieldEditState {
     pub from_drawer: bool,
 }
 
+/// Focusable controls inside Onboarding Stage 2 form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnboardingFormField {
+    ServerUrl,
+    SecretOrCode,
+    DeviceName,
+    Platform,
+    LibraryRoot,
+    Submit,
+    Back,
+}
+
+/// Active text-edit session for a Stage 2 Onboarding form field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnboardingFieldEditState {
+    pub field: OnboardingFormField,
+    pub input: TextInput,
+}
+
 /// Active modal dialog isolated from background navigation/shortcuts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModalKind {
@@ -369,6 +389,13 @@ pub enum ModalKind {
         track_ids: Vec<Uuid>,
         confirm_focused: bool,
     },
+    ConfirmSeedReconcile {
+        summary: SeedReconcileSummary,
+        confirm_focused: bool,
+    },
+    ConfirmCancelSync {
+        confirm_focused: bool,
+    },
     NarrowPlaylistDrawer,
     DetailDrawer,
 }
@@ -379,6 +406,7 @@ pub enum InputMode {
     Browse,
     Filter,
     EditField(BatchFieldEditState),
+    OnboardingEdit(OnboardingFieldEditState),
     ModalOverlay(ModalKind),
 }
 
@@ -387,7 +415,7 @@ impl InputMode {
         match self {
             Self::Browse => "[NORMAL]",
             Self::Filter => "[FILTER]",
-            Self::EditField(_) => "[EDIT]",
+            Self::EditField(_) | Self::OnboardingEdit(_) => "[EDIT]",
             Self::ModalOverlay(_) => "[MODAL]",
         }
     }

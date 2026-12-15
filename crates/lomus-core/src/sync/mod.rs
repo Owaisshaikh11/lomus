@@ -3,6 +3,7 @@ mod devices;
 mod fs_align;
 mod hygiene;
 mod library;
+mod progress;
 mod pull;
 mod push;
 mod reconcile;
@@ -19,6 +20,8 @@ pub use hygiene::{
     consolidate_duplicates, ignore_duplicate_pair, remove_duplicate_ignore, restore_trashed_track,
 };
 pub use library::{batch_update_tracks, create_playlist, rename_playlist, tombstone_playlist};
+pub(crate) use progress::SyncReporter;
+pub use progress::{SyncCancelToken, SyncObserver, SyncPhase, SyncProgressEvent};
 pub use push::{update_canonical_filename, update_track_tags};
 pub use seed_reconcile::{
     SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary, apply_seed_reconciliation,
@@ -33,7 +36,7 @@ use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
 use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery};
 use crate::remote::{CatalogRemote, HttpCatalogRemote};
-use crate::scanner::scan_library_internal;
+use crate::scanner::scan_library_internal_with_progress;
 use crate::store::LocalStore;
 use chrono::Utc;
 use fs_align::{align_local_playlist_dir, align_local_track_filenames, drain_pending_fs_ops};
@@ -41,10 +44,11 @@ use pull::{
     materialize_pulled_deltas, materialize_pulled_deltas_filtering, pending_outbox_entity_sets,
     pull_deltas, tracks_with_unscanned_disk_edits,
 };
-use push::push_outbox_batches;
+use push::push_outbox_batches_with_progress;
 use reconcile::reconcile_outbox_with_catalog;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -135,7 +139,9 @@ pub(crate) struct SyncContext<'a> {
     pub remote: &'a dyn CatalogRemote,
     pub r2_http: &'a reqwest::Client,
     pub fs_ops: &'a dyn FsOps,
+    pub fs_ops_arc: Option<Arc<dyn FsOps>>,
     pub discovery: &'a dyn DeviceDiscovery,
+    pub discovery_arc: Option<Arc<dyn DeviceDiscovery>>,
     pub discovery_timeout: Duration,
     pub retry_policy: TransferRetryPolicy,
 }
@@ -156,7 +162,9 @@ impl<'a> SyncContext<'a> {
             remote: &loaded.remote,
             r2_http: loaded.remote.http_client(),
             fs_ops,
+            fs_ops_arc: None,
             discovery: &DEFAULT_MDNS,
+            discovery_arc: None,
             discovery_timeout: Duration::from_millis(500),
             retry_policy: TransferRetryPolicy::default(),
         }
@@ -191,6 +199,8 @@ pub async fn sync_device_with_options(
     let run_opts = SyncRunOptions {
         sync_mode: opts.sync_mode,
         reconcile_confirm: opts.reconcile_confirm,
+        progress: None,
+        cancel: None,
     };
 
     if let Some(custom_remote) = opts.remote {
@@ -204,7 +214,9 @@ pub async fn sync_device_with_options(
             remote: custom_remote,
             r2_http: &fallback_http,
             fs_ops: opts.fs_ops,
+            fs_ops_arc: None,
             discovery: opts.discovery,
+            discovery_arc: None,
             discovery_timeout: opts.discovery_timeout,
             retry_policy: opts.retry_policy,
         };
@@ -220,17 +232,39 @@ pub async fn sync_device_with_options(
         remote: &loaded.remote,
         r2_http: loaded.remote.http_client(),
         fs_ops: opts.fs_ops,
+        fs_ops_arc: None,
         discovery: opts.discovery,
+        discovery_arc: None,
         discovery_timeout: opts.discovery_timeout,
         retry_policy: opts.retry_policy,
     };
     run_sync_with_context(&ctx, run_opts).await
 }
 
+async fn run_scan_step(
+    ctx: &SyncContext<'_>,
+    reporter: &SyncReporter,
+) -> Result<(ScanSummary, Vec<Uuid>, Vec<Uuid>), CoreError> {
+    if let Some(fs_ops_arc) = ctx.fs_ops_arc.clone() {
+        let store = ctx.store.clone();
+        let root = ctx.library_root.to_path_buf();
+        let rep = reporter.clone();
+        return tokio::task::spawn_blocking(move || {
+            scan_library_internal_with_progress(&store, &root, fs_ops_arc.as_ref(), Some(&rep))
+        })
+        .await
+        .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))?;
+    }
+    scan_library_internal_with_progress(ctx.store, ctx.library_root, ctx.fs_ops, Some(reporter))
+}
+
 pub(super) async fn run_sync_with_context(
     ctx: &SyncContext<'_>,
     opts: SyncRunOptions<'_>,
 ) -> Result<SyncSummary, CoreError> {
+    let reporter = SyncReporter::new(opts.progress, opts.cancel);
+    reporter.check_cancelled()?;
+
     let sync_mode = match opts.sync_mode {
         Some(mode) => mode,
         None => ctx.store.get_sync_mode()?,
@@ -246,30 +280,34 @@ pub(super) async fn run_sync_with_context(
     let mut pre_pull_tracks_needing_tags = Vec::new();
     let mut pre_scan_summary = None;
     if !tracks_with_unscanned_disk_edits(ctx.store, ctx.library_root)?.is_empty() {
-        let (pre_scan, pre_tracks, _) =
-            scan_library_internal(ctx.store, ctx.library_root, ctx.fs_ops)?;
+        let (pre_scan, pre_tracks, _) = run_scan_step(ctx, &reporter).await?;
         disk_ctx.deferred_count += pre_scan.deferred_fs_ops;
         disk_ctx.warnings.extend(pre_scan.warnings.clone());
         pre_pull_tracks_needing_tags = pre_tracks;
         pre_scan_summary = Some(pre_scan);
     }
 
+    reporter.check_cancelled()?;
     let (scan, pushed_mutations, pulled_deltas, seed_reconcile) = if let Some(outcome) =
-        maybe_auto_seed_reconcile(&mut disk_ctx, ctx.remote, opts.reconcile_confirm).await?
+        maybe_auto_seed_reconcile(&mut disk_ctx, ctx.remote, opts.reconcile_confirm, &reporter)
+            .await?
     {
         let pulled = outcome.pulled_entries;
         (ScanSummary::default(), 0, pulled, Some(outcome))
     } else {
         let (scan, pushed, pulled) = run_standard_sync_phases(
+            ctx,
             &mut disk_ctx,
             ctx.remote,
             pre_scan_summary,
             pre_pull_tracks_needing_tags,
+            &reporter,
         )
         .await?;
         (scan, pushed, pulled, None)
     };
 
+    reporter.check_cancelled()?;
     // 5. Stage pending blobs to R2 (when enabled), download missing audio and Cover Art blobs
     //    via LAN P2P or R2 presigned fallback, verify hashes, place into Playlists, and ack.
     let phase5 = transfer_missing_blobs(
@@ -280,18 +318,22 @@ pub(super) async fn run_sync_with_context(
             credentials: ctx.credentials,
             device_id: ctx.device_id,
             discovery: ctx.discovery,
+            discovery_arc: ctx.discovery_arc.clone(),
             discovery_timeout: ctx.discovery_timeout,
             sync_mode,
             retry_policy: ctx.retry_policy,
+            progress: &reporter,
         },
     )
     .await?;
 
+    reporter.phase_start(SyncPhase::CleaningUp, None, None, None);
     let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
     let _ = ctx.store.gc_local_cover_art(ctx.library_root)?;
     let _ = ctx
         .store
         .purge_local_trash(ctx.library_root, ctx.fs_ops, Utc::now())?;
+    reporter.phase_done(SyncPhase::CleaningUp, 1, Some(1), 0, None);
 
     let last_pulled_seq = ctx.store.get_last_pulled_seq()?;
     Ok(SyncSummary {
@@ -316,6 +358,7 @@ async fn maybe_auto_seed_reconcile(
     ctx: &mut SyncDiskContext<'_>,
     remote: &dyn CatalogRemote,
     reconcile_confirm: Option<&(dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
+    reporter: &SyncReporter,
 ) -> Result<Option<SeedReconcileOutcome>, CoreError> {
     let should_check = ctx.store.get_last_pulled_seq()? == 0
         && ctx.store.pending_outbox()?.is_empty()
@@ -325,12 +368,26 @@ async fn maybe_auto_seed_reconcile(
         return Ok(None);
     }
 
+    reporter.check_cancelled()?;
+    reporter.phase_start(
+        SyncPhase::PlanningSeed,
+        None,
+        None,
+        Some("Fetching Catalog snapshot…".to_string()),
+    );
     let snapshot = remote.fetch_catalog_snapshot().await?;
     if snapshot.current_seq <= 0 {
+        reporter.phase_done(SyncPhase::PlanningSeed, 0, Some(0), 0, None);
         return Ok(None);
     }
 
-    let plan = seed_reconcile::build_plan_from_snapshot(ctx.library_root, snapshot)?;
+    let root = ctx.library_root.to_path_buf();
+    let rep = reporter.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        seed_reconcile::build_plan_from_snapshot_with_progress(&root, snapshot, Some(&rep))
+    })
+    .await
+    .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))??;
     if plan.summary.matched_tracks == 0 && plan.summary.tombstoned_files == 0 {
         return Ok(None);
     }
@@ -339,12 +396,13 @@ async fn maybe_auto_seed_reconcile(
         return Err(CoreError::ReconcileAborted);
     }
 
-    let outcome = seed_reconcile::apply_seed_reconciliation_with_remote(
+    let outcome = seed_reconcile::apply_seed_reconciliation_with_progress(
         ctx.store,
         ctx.library_root,
         ctx.fs_ops,
         remote,
         plan,
+        reporter,
     )
     .await?;
     ctx.deferred_count += outcome.deferred_fs_ops;
@@ -353,13 +411,22 @@ async fn maybe_auto_seed_reconcile(
 }
 
 async fn run_standard_sync_phases(
+    sync_ctx: &SyncContext<'_>,
     ctx: &mut SyncDiskContext<'_>,
     remote: &dyn CatalogRemote,
     pre_scan_summary: Option<ScanSummary>,
     pre_pull_tracks_needing_tags: Vec<Uuid>,
+    reporter: &SyncReporter,
 ) -> Result<(ScanSummary, usize, usize), CoreError> {
     // 1. Pull Catalog deltas before scanning newly added files so they match Catalog identities,
     //    deferring disk writes for entities with pending local outbox edits until after push.
+    reporter.check_cancelled()?;
+    reporter.phase_start(
+        SyncPhase::PullingCatalog,
+        None,
+        None,
+        Some("Fetching Catalog deltas…".to_string()),
+    );
     let initial_deltas = pull_deltas(ctx.store, remote).await?;
     let mut pulled_deltas = initial_deltas.len();
     let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(ctx.store)?;
@@ -369,10 +436,17 @@ async fn run_standard_sync_phases(
         &pending_tracks,
         &pending_playlists,
     )?;
+    reporter.phase_done(
+        SyncPhase::PullingCatalog,
+        initial_deltas.len(),
+        Some(initial_deltas.len()),
+        0,
+        None,
+    );
 
     // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
-    let (mut scan, mut tracks_needing_catalog_tags, _) =
-        scan_library_internal(ctx.store, ctx.library_root, ctx.fs_ops)?;
+    reporter.check_cancelled()?;
+    let (mut scan, mut tracks_needing_catalog_tags, _) = run_scan_step(sync_ctx, reporter).await?;
     if let Some(pre) = pre_scan_summary {
         scan.hashed_files += pre.hashed_files;
         scan.enqueued_mutations += pre.enqueued_mutations;
@@ -384,6 +458,14 @@ async fn run_standard_sync_phases(
     ctx.warnings.extend(scan.warnings.clone());
 
     // 3. Reconcile offline-scanned outbox Tracks against pulled Catalog identities.
+    reporter.check_cancelled()?;
+    let pending_before_reconcile = ctx.store.pending_outbox()?.len();
+    reporter.phase_start(
+        SyncPhase::ReconcilingCatalog,
+        Some(pending_before_reconcile),
+        None,
+        None,
+    );
     let reconciled_tracks = reconcile_outbox_with_catalog(ctx)?;
 
     let (pending_tracks_after_merge, _) = pending_outbox_entity_sets(ctx.store)?;
@@ -392,10 +474,19 @@ async fn run_standard_sync_phases(
             materialize_track_tags_on_disk(ctx, *track_id)?;
         }
     }
+    reporter.phase_done(
+        SyncPhase::ReconcilingCatalog,
+        reconciled_tracks.len(),
+        Some(pending_before_reconcile),
+        0,
+        None,
+    );
 
     // 4. Push pending sync_outbox batches, retiring only mutations confirmed in `applied`,
     //    and auto-disambiguating `409 case_collision` responses with ` (2)`.
-    let (pushed_mutations, collision_pulled_deltas) = push_outbox_batches(ctx, remote).await?;
+    reporter.check_cancelled()?;
+    let (pushed_mutations, collision_pulled_deltas) =
+        push_outbox_batches_with_progress(ctx, remote, reporter).await?;
     pulled_deltas += collision_pulled_deltas;
 
     if pushed_mutations > 0 {

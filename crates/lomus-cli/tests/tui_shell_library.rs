@@ -1,10 +1,13 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use lomus_cli::tui::app::{AppEffect, AppMessage, TuiApp, TuiBackend, spawn_effect};
-use lomus_cli::tui::state::{ActiveView, InputMode, LibraryPane, ModalKind};
+use lomus_cli::tui::app::{
+    AppEffect, AppMessage, TuiApp, TuiBackend, spawn_effect, spawn_effect_with_progress,
+};
+use lomus_cli::tui::state::{ActiveView, InputMode, LibraryPane, ModalKind, Notice};
 use lomus_cli::tui::theme::Theme;
 use lomus_core::{
-    CredentialStore, FsOps, LocalStore, MemoryCatalogServer, MemoryCredentialStore,
-    MemoryDeviceDiscovery, RealFsOps, SessionAdapters, SyncMode, SyncSession,
+    CoreError, CredentialStore, FsOps, LocalStore, MemoryCatalogServer, MemoryCredentialStore,
+    MemoryDeviceDiscovery, RealFsOps, SessionAdapters, SyncMode, SyncPhase, SyncProgressEvent,
+    SyncSession,
 };
 use lomus_server::{ServerConfig, router};
 use ratatui::Terminal;
@@ -127,13 +130,9 @@ impl TuiHarness {
         .unwrap();
         session.scan_library().unwrap();
 
-        let backend = TuiBackend {
-            store: store.clone(),
-            credentials: creds,
-            fs_ops: Arc::new(RealFsOps),
-            remote_override: Some(remote),
-            discovery_override: Some(Arc::new(MemoryDeviceDiscovery::new())),
-        };
+        let mut backend = TuiBackend::from_store(store.clone(), creds);
+        backend.remote_override = Some(remote);
+        backend.discovery_override = Some(Arc::new(MemoryDeviceDiscovery::new()));
 
         Self {
             _tmp: tmp,
@@ -153,7 +152,10 @@ fn uninitialized_renders_inline_guidance_and_handles_all_breakpoints_including_0
     for (w, h_rows) in [(140, 40), (100, 30), (60, 24)] {
         app.handle_resize(w, h_rows);
         let text = render_text(&app, w, h_rows);
-        assert!(text.contains("Device not initialized"), "width={w}");
+        assert!(
+            text.contains("Your music, bit-exact across every device."),
+            "width={w}"
+        );
     }
 
     // 0x0 must never panic.
@@ -468,7 +470,10 @@ fn cli_entrypoint_dispatches_bare_and_tui_while_preserving_subcommands() {
 
     let explicit = Cli::try_parse_from(["lomus", "--data-dir", "/tmp/lomus-test", "tui"]).unwrap();
     assert!(explicit.is_tui_command());
-    assert!(matches!(explicit.command, Some(Command::Tui)));
+    assert!(matches!(
+        explicit.command,
+        Some(Command::Tui { welcome: false })
+    ));
     assert_eq!(
         explicit.data_dir.as_deref(),
         Some(Path::new("/tmp/lomus-test"))
@@ -647,4 +652,224 @@ async fn tui_syncs_with_real_lomus_server_over_http(pool: PgPool) {
     assert!(after.contains("Synced"));
     assert_eq!(app.data.pending_outbox_count, 0);
     assert!(app.data.last_pulled_seq > 0);
+}
+
+#[tokio::test]
+async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
+    let harness = TuiHarness::seeded();
+    let mut app = TuiApp::new(harness.backend.clone(), Theme::new(false), 120, 40).unwrap();
+
+    // Establish active filter, track cursor, selection, and Batch panel before starting sync.
+    app.handle_key_event(press(KeyCode::Char('/')));
+    type_str(&mut app, "blue");
+    app.handle_key_event(press(KeyCode::Enter));
+    let selected_id = app.data.tracks[app.filtered_track_indices[0]]
+        .track
+        .track_id;
+    app.handle_key_event(press(KeyCode::Char(' ')));
+    app.handle_key_event(press(KeyCode::Char('b')));
+    assert!(app.is_batch_mode());
+    assert_eq!(app.filter_input.value, "blue");
+    assert!(app.selected_track_ids.contains(&selected_id));
+
+    // Press 's' to initiate background sync while keeping RunSync in flight.
+    let eff = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
+    assert!(matches!(eff, AppEffect::RunSync { .. }));
+    let req_id = app.sync_in_flight_req_id.expect("sync_in_flight_req_id");
+
+    // Emit determinate DownloadingTracks event -> Top Bar badge + 1-line Strip in View 1,
+    // and triggers the initial non-blocking LoadSnapshot live refresh.
+    let initial_refresh = app.apply_message(AppMessage::SyncProgress {
+        request_id: req_id,
+        event: SyncProgressEvent {
+            phase: SyncPhase::DownloadingTracks,
+            items_done: 1,
+            items_total: Some(2),
+            bytes_done: 512 * 1024,
+            bytes_total: Some(1024 * 1024),
+            current_item: Some("Ambient/\x1b[31mlive\x07/rain.flac".to_string()),
+            phase_completed: false,
+        },
+    });
+    assert!(matches!(
+        initial_refresh,
+        Some(AppEffect::LoadSnapshot { .. })
+    ));
+    let view1 = render_text(&app, 120, 40);
+    assert!(view1.contains("Tracks"));
+    assert!(view1.contains("50%"));
+    assert!(view1.contains("Ambient/live/rain.flac"));
+    assert!(!view1.contains('\x1b'));
+    assert!(!view1.contains('\x07'));
+
+    // Higher-priority Warning notice overrides the 1-line Live Progress Strip cleanly.
+    app.notice = Some(Notice::warning("Disk nearly full"));
+    let warned = render_text(&app, 120, 40);
+    assert!(warned.contains("Disk nearly full"));
+    app.notice = None;
+
+    // Switching to View 2 renders full Sync Status Card alongside metadata.
+    app.handle_key_event(press(KeyCode::Char('2')));
+    let view2 = render_text(&app, 120, 40);
+    assert!(view2.contains("SYNC & LAN SERVE (View 2)"));
+    assert!(view2.contains("Downloading Tracks"));
+    assert!(view2.contains("50%"));
+    app.handle_key_event(press(KeyCode::Char('1')));
+
+    // Completing a major phase while a LoadSnapshot is still in flight queues a single coalesced
+    // follow-up refresh rather than piling concurrent SQLite reads, then dispatches on completion.
+    let coalesced = app.apply_message(AppMessage::SyncProgress {
+        request_id: req_id,
+        event: SyncProgressEvent {
+            phase: SyncPhase::ScanningLibrary,
+            items_done: 4,
+            items_total: Some(4),
+            bytes_done: 0,
+            bytes_total: None,
+            current_item: None,
+            phase_completed: true,
+        },
+    });
+    assert!(coalesced.is_none());
+
+    let initial_snap_req_id = match initial_refresh.as_ref() {
+        Some(AppEffect::LoadSnapshot { request_id }) => *request_id,
+        _ => panic!("expected LoadSnapshot"),
+    };
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    spawn_effect_with_progress(&app.backend, &tx, Some(&tx), initial_refresh.unwrap());
+    let snap_msg = rx.recv().await.unwrap();
+    let queued_refresh = app.apply_message(snap_msg);
+    assert!(matches!(
+        queued_refresh,
+        Some(AppEffect::LoadSnapshot { .. })
+    ));
+
+    spawn_effect_with_progress(&app.backend, &tx, Some(&tx), queued_refresh.unwrap());
+    let snap_msg2 = rx.recv().await.unwrap();
+    assert!(app.apply_message(snap_msg2).is_none());
+    assert!(app.is_batch_mode());
+    assert_eq!(app.filter_input.value, "blue");
+    assert!(app.selected_track_ids.contains(&selected_id));
+
+    // Esc clears active filter first; once filter is empty, Esc during in-flight sync opens ConfirmCancelSync.
+    app.handle_key_event(press(KeyCode::Esc));
+    assert!(app.filter_input.value.is_empty());
+    assert!(matches!(app.mode, InputMode::Browse));
+    app.handle_key_event(press(KeyCode::Esc));
+    assert!(matches!(
+        app.mode,
+        InputMode::ModalOverlay(ModalKind::ConfirmCancelSync {
+            confirm_focused: false
+        })
+    ));
+    app.handle_key_event(press(KeyCode::Esc));
+    assert!(matches!(app.mode, InputMode::Browse));
+
+    // q opens ConfirmCancelSync ([Keep Syncing] default); Tab + Enter sets cancel token and awaits clean SyncCancelled quit.
+    let cancel_token = app.active_sync_cancel.clone().unwrap();
+    app.handle_key_event(press(KeyCode::Char('q')));
+    assert!(matches!(
+        app.mode,
+        InputMode::ModalOverlay(ModalKind::ConfirmCancelSync {
+            confirm_focused: false
+        })
+    ));
+    app.handle_key_event(press(KeyCode::Tab));
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(cancel_token.is_cancelled());
+    assert!(!app.should_quit);
+
+    let refreshed = app.backend.load_library_data().map_err(|e| e.to_string());
+    app.apply_message(AppMessage::SyncFinished {
+        request_id: req_id,
+        result: Err(CoreError::SyncCancelled.to_string()),
+        refreshed,
+    });
+    assert!(app.should_quit);
+    // An older in-flight LoadSnapshot reply arriving after SyncFinished must be ignored.
+    assert!(initial_snap_req_id < app.latest_snapshot_req_id);
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn tui_sync_streams_live_progress_with_spawn_effect_with_progress(pool: PgPool) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app_router = router(
+        pool.clone(),
+        ServerConfig {
+            bootstrap_secret: "tui-stream-secret".to_string(),
+            r2: None,
+        },
+    );
+    tokio::spawn(async move {
+        axum::serve(listener, app_router).await.unwrap();
+    });
+    let server_url = format!("http://{addr}");
+
+    let tmp = TempDir::new().unwrap();
+    let data_dir = tmp.path().join("data");
+    let lib_root = tmp.path().join("library");
+    fs::create_dir_all(&lib_root).unwrap();
+    write_minimal_flac(
+        &lib_root.join("Ambient").join("live_stream.flac"),
+        [0x79; 16],
+    );
+
+    lomus_cli::run_from_with_options(
+        [
+            "lomus",
+            "--data-dir",
+            data_dir.to_str().unwrap(),
+            "init",
+            "--server-url",
+            &server_url,
+            "--name",
+            "tui-stream-pc",
+            "--platform",
+            "linux",
+            "--library-root",
+            lib_root.to_str().unwrap(),
+            "--bootstrap-secret",
+            "tui-stream-secret",
+        ],
+        lomus_cli::CliRunOptions {
+            use_os_keyring: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    let store = LocalStore::open(data_dir.join("lomus.db")).unwrap();
+    let creds: Arc<dyn CredentialStore> = Arc::new(lomus_cli::DesktopCredentialStore::file_only(
+        data_dir.join("credentials.json"),
+    ));
+    let backend = TuiBackend::from_store(store, creds);
+    let mut app = TuiApp::new(backend, Theme::new(false), 120, 40).unwrap();
+
+    let effect = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
+
+    let mut seen_progress = 0usize;
+    while app.sync_in_flight_req_id.is_some() {
+        let msg = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+            .await
+            .expect("timeout waiting for RunSync live progress")
+            .expect("channel closed");
+        if matches!(msg, AppMessage::SyncProgress { .. }) {
+            seen_progress += 1;
+        }
+        if let Some(follow_up) = app.apply_message(msg) {
+            spawn_effect_with_progress(&app.backend, &tx, Some(&tx), follow_up);
+        }
+    }
+
+    assert!(
+        seen_progress > 0,
+        "expected SyncProgress stream during RunSync"
+    );
+    let after = render_text(&app, 120, 40);
+    assert!(after.contains("Synced"));
+    assert!(after.contains("live_stream.flac"));
 }

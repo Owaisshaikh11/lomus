@@ -1150,3 +1150,238 @@ async fn sync_session_consolidate_restore_and_seed_reconcile_honor_adapters() {
     assert!(lib_seed.join("Favorites").join("Matched.flac").is_file());
     assert!(!seed_file.exists());
 }
+
+#[tokio::test]
+async fn sync_progress_events_and_cooperative_cancellation_work_at_session_seam() {
+    use lomus_core::{SyncCancelToken, SyncPhase, SyncProgressEvent};
+
+    let tmp = TempDir::new().unwrap();
+    let lib_root = tmp.path().join("lib");
+    write_minimal_flac(&lib_root.join("Mix").join("Alpha.flac"), [0x11; 16]);
+    write_minimal_flac(&lib_root.join("Mix").join("Beta.flac"), [0x22; 16]);
+    write_minimal_flac(&lib_root.join("Mix").join("Gamma.flac"), [0x33; 16]);
+
+    let device_id = Uuid::new_v4();
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let creds = Arc::new(MemoryCredentialStore::new());
+    store
+        .set_device_registration(device_id, "https://catalog.example.test", &lib_root)
+        .unwrap();
+    store.set_sync_mode(SyncMode::LocalOnly).unwrap();
+    creds.save_token(device_id, "tok-prog").unwrap();
+
+    let server = lomus_core::MemoryCatalogServer::default();
+    server.register_device(device_id, "test", "linux");
+    let remote = Arc::new(server.connect(device_id));
+    let session = SyncSession::open_with(
+        store.clone(),
+        creds.clone(),
+        SessionAdapters {
+            remote: Some(remote.clone()),
+            discovery: Arc::new(MemoryDeviceDiscovery::new()),
+            discovery_timeout: Duration::from_millis(10),
+            ..SessionAdapters::default()
+        },
+    )
+    .unwrap();
+
+    // 1. Mid-scan cooperative cancellation rolls back scan transaction cleanly.
+    let cancel_token = SyncCancelToken::new();
+    let cancel_trigger = cancel_token.clone();
+    let cancel_events = Arc::new(Mutex::new(Vec::<SyncProgressEvent>::new()));
+    let cancel_sink = cancel_events.clone();
+    let cancel_err = session
+        .sync_with(SyncRunOptions {
+            progress: Some(Arc::new(move |ev| {
+                if ev.phase == SyncPhase::ScanningLibrary && ev.items_done >= 1 {
+                    cancel_trigger.cancel();
+                }
+                cancel_sink.lock().unwrap().push(ev);
+            })),
+            cancel: Some(cancel_token),
+            ..SyncRunOptions::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(cancel_err, CoreError::SyncCancelled));
+    assert!(
+        store.list_local_files().unwrap().is_empty(),
+        "cancelled scan must roll back local_files transaction cleanly"
+    );
+
+    // 2. Full sync emits ordered phase events with exact item counts and filenames.
+    let events = Arc::new(Mutex::new(Vec::<SyncProgressEvent>::new()));
+    let sink = events.clone();
+    let summary = session
+        .sync_with(SyncRunOptions {
+            progress: Some(Arc::new(move |ev| {
+                sink.lock().unwrap().push(ev);
+            })),
+            ..SyncRunOptions::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(summary.scan.hashed_files, 3);
+
+    let recorded = events.lock().unwrap();
+    let scan_events: Vec<&SyncProgressEvent> = recorded
+        .iter()
+        .filter(|e| e.phase == SyncPhase::ScanningLibrary)
+        .collect();
+    assert!(
+        scan_events.iter().any(
+            |e| e.items_total == Some(3) && e.current_item.as_deref() == Some("Mix/Alpha.flac")
+        )
+    );
+    assert!(
+        scan_events
+            .iter()
+            .any(|e| e.phase_completed && e.items_done == 3 && e.items_total == Some(3))
+    );
+    assert!(
+        recorded
+            .iter()
+            .any(|e| e.phase == SyncPhase::PullingCatalog && e.phase_completed)
+    );
+    assert!(
+        recorded
+            .iter()
+            .any(|e| e.phase == SyncPhase::PushingCatalog && e.phase_completed)
+    );
+    assert!(
+        recorded
+            .iter()
+            .any(|e| e.phase == SyncPhase::CleaningUp && e.phase_completed)
+    );
+}
+
+#[tokio::test]
+async fn seed_reconcile_progress_and_cancel_work_at_session_seam() {
+    use lomus_core::{SyncCancelToken, SyncPhase, SyncProgressEvent};
+
+    let tmp = TempDir::new().unwrap();
+    let lib_root = tmp.path().join("lib");
+    let file_a = lib_root.join("Incoming").join("Matched.flac");
+    let file_b = lib_root.join("Incoming").join("Unknown.flac");
+    write_minimal_flac(&file_a, [0x44; 16]);
+    write_minimal_flac(&file_b, [0x55; 16]);
+    let hash_a = inspect_audio_file(&file_a).unwrap().stream_hash;
+
+    let now = Utc::now();
+    let device_id = Uuid::new_v4();
+    let playlist_id = Uuid::new_v4();
+    let track_id = Uuid::new_v4();
+    let state = SpyRemoteState {
+        snapshot: Some(CatalogSnapshotResponse {
+            current_seq: 5,
+            playlists: vec![Playlist {
+                playlist_id,
+                name: "CatalogMix".to_string(),
+                name_edited_at: now,
+                name_edited_by: device_id,
+                version: 1,
+                deleted_at: None,
+                deleted_by: None,
+            }],
+            tracks: vec![Track {
+                track_id,
+                codec: "flac".to_string(),
+                stream_hash: hash_a,
+                byte_size: 42,
+                duration_ms: Some(1000),
+                sample_rate_hz: Some(44100),
+                channels: Some(2),
+                bit_depth: Some(16),
+                canonical_filename: "Matched.flac".to_string(),
+                filename_edited_at: now,
+                filename_edited_by: device_id,
+                blob_state: "present".to_string(),
+                date_added: now,
+                version: 1,
+                deleted_at: None,
+                deleted_by: None,
+            }],
+            playlist_memberships: vec![PlaylistMembership {
+                playlist_id,
+                track_id,
+                added_at: now,
+                added_by: device_id,
+                version: 1,
+                deleted_at: None,
+                deleted_by: None,
+            }],
+            track_tags: Vec::new(),
+            cover_art_blobs: Vec::new(),
+            sync_conflicts: Vec::new(),
+            duplicate_ignores: Vec::new(),
+            tombstoned_tracks: Vec::new(),
+        }),
+        deltas_queue: VecDeque::from([CatalogDeltasResponse {
+            current_seq: 5,
+            deltas: Vec::new(),
+        }]),
+        ..Default::default()
+    };
+
+    let spy = Arc::new(SpyCatalogRemote::with_state(state));
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let creds = Arc::new(MemoryCredentialStore::new());
+    store
+        .set_device_registration(device_id, "https://catalog.example.test", &lib_root)
+        .unwrap();
+    creds.save_token(device_id, "tok-seed").unwrap();
+    let session = SyncSession::open_with(
+        store.clone(),
+        creds,
+        SessionAdapters {
+            remote: Some(spy),
+            discovery: Arc::new(MemoryDeviceDiscovery::new()),
+            ..SessionAdapters::default()
+        },
+    )
+    .unwrap();
+
+    // Pre-cancelled plan aborts immediately without hashing.
+    let pre_cancel = SyncCancelToken::new();
+    pre_cancel.cancel();
+    let err = session
+        .plan_seed_reconciliation_with_options(None, Some(pre_cancel))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, CoreError::SyncCancelled));
+
+    // Planning emits PlanningSeed progress for both local files, then ApplyingSeed completes cleanly.
+    let events = Arc::new(Mutex::new(Vec::<SyncProgressEvent>::new()));
+    let sink = events.clone();
+    let plan = session
+        .plan_seed_reconciliation_with_options(
+            Some(Arc::new(move |ev| {
+                sink.lock().unwrap().push(ev);
+            })),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(plan.summary.matched_tracks, 1);
+
+    let sink2 = events.clone();
+    let outcome = session
+        .apply_seed_reconciliation_with_options(
+            plan,
+            Some(Arc::new(move |ev| {
+                sink2.lock().unwrap().push(ev);
+            })),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome.summary.matched_tracks, 1);
+
+    let recorded = events.lock().unwrap();
+    assert!(recorded.iter().any(|e| {
+        e.phase == SyncPhase::PlanningSeed && e.items_total == Some(2) && e.phase_completed
+    }));
+    assert!(recorded.iter().any(|e| {
+        e.phase == SyncPhase::ApplyingSeed && e.items_total == Some(1) && e.phase_completed
+    }));
+}

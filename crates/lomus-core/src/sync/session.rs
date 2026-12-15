@@ -6,10 +6,11 @@ use super::hygiene::{
     consolidate_duplicates_with_ctx, ignore_duplicate_pair_with_ctx,
     remove_duplicate_ignore_with_ctx, restore_trashed_track_with_ctx,
 };
+use super::progress::{SyncCancelToken, SyncObserver, SyncReporter};
 use super::push::{update_canonical_filename_with, update_track_tags_with};
 use super::seed_reconcile::{
     SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
-    apply_seed_reconciliation_with_remote, plan_seed_reconciliation_with,
+    apply_seed_reconciliation_with_progress, plan_seed_reconciliation_with_progress,
     reconcile_seed_library_with,
 };
 use super::{
@@ -76,6 +77,8 @@ impl fmt::Debug for SessionAdapters {
 pub struct SyncRunOptions<'a> {
     pub sync_mode: Option<SyncMode>,
     pub reconcile_confirm: Option<&'a (dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
+    pub progress: Option<SyncObserver>,
+    pub cancel: Option<SyncCancelToken>,
 }
 
 impl fmt::Debug for SyncRunOptions<'_> {
@@ -83,6 +86,8 @@ impl fmt::Debug for SyncRunOptions<'_> {
         f.debug_struct("SyncRunOptions")
             .field("sync_mode", &self.sync_mode)
             .field("has_reconcile_confirm", &self.reconcile_confirm.is_some())
+            .field("has_progress", &self.progress.is_some())
+            .field("has_cancel", &self.cancel.is_some())
             .finish()
     }
 }
@@ -217,7 +222,9 @@ impl SyncSession {
             remote: self.inner.remote.as_ref(),
             r2_http: &self.inner.r2_http,
             fs_ops: self.inner.fs_ops.as_ref(),
+            fs_ops_arc: Some(self.inner.fs_ops.clone()),
             discovery: self.inner.discovery.as_ref(),
+            discovery_arc: Some(self.inner.discovery.clone()),
             discovery_timeout: self.inner.discovery_timeout,
             retry_policy: self.inner.retry_policy,
         }
@@ -246,7 +253,22 @@ impl SyncSession {
 
     /// Builds a non-mutating seed reconciliation plan from `GET /catalog/snapshot` and `<Library Root>`.
     pub async fn plan_seed_reconciliation(&self) -> Result<SeedReconcilePlan, CoreError> {
-        plan_seed_reconciliation_with(&self.inner.library_root, self.inner.remote.as_ref()).await
+        self.plan_seed_reconciliation_with_options(None, None).await
+    }
+
+    /// Builds a non-mutating seed reconciliation plan with live progress and cooperative cancellation.
+    pub async fn plan_seed_reconciliation_with_options(
+        &self,
+        progress: Option<SyncObserver>,
+        cancel: Option<SyncCancelToken>,
+    ) -> Result<SeedReconcilePlan, CoreError> {
+        let reporter = SyncReporter::new(progress, cancel);
+        plan_seed_reconciliation_with_progress(
+            &self.inner.library_root,
+            self.inner.remote.as_ref(),
+            &reporter,
+        )
+        .await
     }
 
     /// Applies a confirmed [`SeedReconcilePlan`] using the session's `FsOps` and `CatalogRemote`.
@@ -254,12 +276,25 @@ impl SyncSession {
         &self,
         plan: SeedReconcilePlan,
     ) -> Result<SeedReconcileOutcome, CoreError> {
-        apply_seed_reconciliation_with_remote(
+        self.apply_seed_reconciliation_with_options(plan, None, None)
+            .await
+    }
+
+    /// Applies a confirmed [`SeedReconcilePlan`] with live progress and cooperative cancellation.
+    pub async fn apply_seed_reconciliation_with_options(
+        &self,
+        plan: SeedReconcilePlan,
+        progress: Option<SyncObserver>,
+        cancel: Option<SyncCancelToken>,
+    ) -> Result<SeedReconcileOutcome, CoreError> {
+        let reporter = SyncReporter::new(progress, cancel);
+        apply_seed_reconciliation_with_progress(
             &self.inner.store,
             &self.inner.library_root,
             self.inner.fs_ops.as_ref(),
             self.inner.remote.as_ref(),
             plan,
+            &reporter,
         )
         .await
     }
