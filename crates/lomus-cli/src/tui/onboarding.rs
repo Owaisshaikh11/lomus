@@ -3,6 +3,7 @@ use super::shell::render_too_small_guard;
 use super::state::{
     Breakpoint, InputMode, ModalKind, OnboardingFieldEditState, OnboardingFormField, TextInput,
 };
+use super::sync_progress::SyncLiveState;
 use super::text::{
     display_width, sanitize_terminal_text, truncate_end_graphemes, truncate_middle_graphemes,
 };
@@ -664,6 +665,7 @@ pub fn render_onboarding(
     frame: &mut Frame<'_>,
     state: &OnboardingState,
     mode: &InputMode,
+    sync_progress: Option<&SyncLiveState>,
     theme: Theme,
 ) {
     let area = frame.area();
@@ -686,17 +688,30 @@ pub fn render_onboarding(
         OnboardingStage::Welcome => render_stage_welcome(frame, body_area, state, bp, theme),
         OnboardingStage::Form => render_stage_form(frame, body_area, state, mode, bp, theme),
         OnboardingStage::PostInitGate => render_stage_post_init(frame, body_area, state, bp, theme),
-        OnboardingStage::DeviceReady => render_stage_ready(frame, body_area, state, bp, theme),
+        OnboardingStage::DeviceReady => {
+            render_stage_ready(frame, body_area, state, sync_progress, bp, theme)
+        }
     }
 
     render_onboarding_footer(frame, footer_area, state, mode, bp, theme);
 
-    if let InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
-        summary,
-        confirm_focused,
-    }) = mode
-    {
-        render_seed_reconcile_modal(frame, area, summary, *confirm_focused, theme);
+    match mode {
+        InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
+            summary,
+            confirm_focused,
+        }) => {
+            render_seed_reconcile_modal(frame, area, summary, *confirm_focused, theme);
+        }
+        InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { confirm_focused }) => {
+            render_cancel_sync_modal(
+                frame,
+                area,
+                sync_progress.and_then(|p| p.active_phase.map(|ph| ph.label())),
+                *confirm_focused,
+                theme,
+            );
+        }
+        _ => {}
     }
 }
 
@@ -1561,6 +1576,7 @@ fn render_stage_ready(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &OnboardingState,
+    sync_progress: Option<&SyncLiveState>,
     bp: Breakpoint,
     theme: Theme,
 ) {
@@ -1578,22 +1594,32 @@ fn render_stage_ready(
     }
 
     let content_w = match bp {
-        Breakpoint::Wide | Breakpoint::Medium => area.width.saturating_sub(6).min(76),
+        Breakpoint::Wide | Breakpoint::Medium => area.width.saturating_sub(6).min(78),
         Breakpoint::Narrow => area.width.saturating_sub(2),
         Breakpoint::TooSmall => return,
     };
     let content_x = area.x + area.width.saturating_sub(content_w) / 2;
-    let max_w = content_w as usize;
+    let avail_h = (area.y + area.height).saturating_sub(body_y);
+    let body_rect = Rect {
+        x: content_x,
+        y: body_y,
+        width: content_w,
+        height: avail_h,
+    };
 
+    if !matches!(state.sync_status, ReadySyncStatus::Idle) {
+        render_stage_ready_sync_card(frame, body_rect, state, sync_progress, bp, theme);
+        return;
+    }
+
+    let max_w = content_w as usize;
     let probe_note = state
         .library_probe
         .as_ref()
         .map(LibraryRootProbe::summary_note)
         .unwrap_or_else(|| "Directory checked".to_string());
 
-    let catalog_label = if matches!(state.sync_status, ReadySyncStatus::Done(_)) {
-        format!("seq {} · synced", state.catalog_seq)
-    } else if state.catalog_seq > 0 {
+    let catalog_label = if state.catalog_seq > 0 {
         format!(
             "remote seq {} · Seed Reconciliation pending",
             state.catalog_seq
@@ -1678,57 +1704,128 @@ fn render_stage_ready(
         ]));
     }
 
+    if let Some(note) = &state.inline_error {
+        lines.push(Line::default());
+        lines.push(Line::from(vec![
+            Span::styled(format!("{} ", glyphs::WARN), theme.status_warning),
+            Span::styled(
+                truncate_end_graphemes(&sanitize_terminal_text(note), max_w.saturating_sub(3)),
+                theme.status_warning,
+            ),
+        ]));
+    }
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body_rect);
+}
+
+fn render_stage_ready_sync_card(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &OnboardingState,
+    sync_progress: Option<&SyncLiveState>,
+    bp: Breakpoint,
+    theme: Theme,
+) {
+    let title = match &state.sync_status {
+        ReadySyncStatus::Planning | ReadySyncStatus::Syncing => " FIRST-RUN SYNC ",
+        ReadySyncStatus::Done(_) => " SYNC COMPLETE ",
+        ReadySyncStatus::Error(_) => " SYNC INTERRUPTED ",
+        ReadySyncStatus::Idle => " FIRST-RUN SYNC ",
+    };
+    let (border_type, border_style) = theme.pane_border(true);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(border_type)
+        .border_style(border_style)
+        .padding(Padding::horizontal(1))
+        .title(Span::styled(title, theme.accent));
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let max_w = inner.width as usize;
+    let compact = bp == Breakpoint::Narrow || inner.height < 14;
+    let now = Instant::now();
+    let mut lines = if let Some(progress) = sync_progress {
+        progress.render_status_card_lines(max_w, compact, now, theme)
+    } else {
+        vec![Line::from(vec![
+            Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
+            Span::styled("Synchronizing Catalog & Library Root…", theme.info),
+        ])]
+    };
+
     lines.push(Line::default());
     match &state.sync_status {
-        ReadySyncStatus::Idle => {}
-        ReadySyncStatus::Planning => {
+        ReadySyncStatus::Planning | ReadySyncStatus::Syncing => {
             lines.push(Line::from(vec![
-                Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
-                Span::styled(
-                    "Inspecting Catalog snapshot & local audio files…",
-                    theme.info,
-                ),
-            ]));
-        }
-        ReadySyncStatus::Syncing => {
-            lines.push(Line::from(vec![
-                Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
-                Span::styled("Running First Sync / Seed Reconciliation…", theme.info),
+                Span::styled(format!("{} ", glyphs::FOCUS), theme.accent),
+                Span::styled("[b] Run in Background & Open Library", theme.accent_soft),
+                Span::styled("   ", theme.ink_muted),
+                Span::styled("[q] Cancel & Quit", theme.ink_secondary),
             ]));
         }
         ReadySyncStatus::Done(msg) => {
-            lines.push(Line::from(vec![
-                Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
-                Span::styled(
-                    truncate_end_graphemes(&sanitize_terminal_text(msg), max_w.saturating_sub(3)),
-                    theme.status_synced,
+            let clean_msg = truncate_end_graphemes(&sanitize_terminal_text(msg), max_w);
+            if sync_progress.is_none() {
+                lines.push(Line::from(Span::styled(clean_msg, theme.status_synced)));
+            }
+            let probe_summary = state
+                .library_probe
+                .as_ref()
+                .map(LibraryRootProbe::summary_note)
+                .unwrap_or_else(|| format!("Catalog seq {}", state.catalog_seq));
+            lines.push(Line::from(Span::styled(
+                truncate_end_graphemes(
+                    &format!("Catalog seq {} · {}", state.catalog_seq, probe_summary),
+                    max_w,
                 ),
+                theme.ink_secondary,
+            )));
+            lines.push(Line::default());
+            lines.push(Line::from(vec![
+                Span::styled(format!("{} ", glyphs::FOCUS), theme.accent),
+                Span::styled("[Enter] Open Library (View 1)", theme.accent_soft),
             ]));
         }
         ReadySyncStatus::Error(err) => {
-            lines.push(Line::from(vec![
-                Span::styled(format!("{} ", glyphs::ERR), theme.status_error),
-                Span::styled(
-                    truncate_end_graphemes(&sanitize_terminal_text(err), max_w.saturating_sub(3)),
-                    theme.status_error,
+            if sync_progress.is_none() {
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{} ", glyphs::ERR), theme.status_error),
+                    Span::styled(
+                        truncate_end_graphemes(
+                            &sanitize_terminal_text(err),
+                            max_w.saturating_sub(3),
+                        ),
+                        theme.status_error,
+                    ),
+                ]));
+            }
+            lines.push(Line::from(Span::styled(
+                truncate_end_graphemes(
+                    "Any tracks already scanned to local Catalog are preserved.",
+                    max_w,
                 ),
+                theme.ink_muted,
+            )));
+            lines.push(Line::default());
+            lines.push(Line::from(vec![
+                Span::styled(format!("{} ", glyphs::FOCUS), theme.accent),
+                Span::styled("[Enter] Retry Sync", theme.accent_soft),
+                Span::styled("   ", theme.ink_muted),
+                Span::styled("[l] Open Library anyway", theme.ink_primary),
             ]));
         }
+        ReadySyncStatus::Idle => {}
     }
 
-    let avail_h = (area.y + area.height).saturating_sub(body_y);
-    frame.render_widget(
-        Paragraph::new(lines).wrap(Wrap { trim: false }),
-        Rect {
-            x: content_x,
-            y: body_y,
-            width: content_w,
-            height: avail_h,
-        },
-    );
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
-fn render_seed_reconcile_modal(
+pub(super) fn render_seed_reconcile_modal(
     frame: &mut Frame<'_>,
     area: Rect,
     summary: &SeedReconcileSummary,
@@ -1815,6 +1912,63 @@ fn render_seed_reconcile_modal(
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
+pub(super) fn render_cancel_sync_modal(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    active_phase: Option<&str>,
+    confirm_focused: bool,
+    theme: Theme,
+) {
+    let popup_w = area.width.saturating_sub(4).clamp(36, 62);
+    let popup_h = area.height.saturating_sub(4).clamp(8, 11);
+    let popup = centered_rect(area, popup_w, popup_h);
+    frame.render_widget(Clear, popup);
+
+    let (border_type, border_style) = theme.pane_border(true);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(border_type)
+        .border_style(border_style)
+        .padding(Padding::horizontal(1))
+        .title(Span::styled(" Sync in Progress ", theme.status_warning));
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+
+    let phase_text = active_phase.unwrap_or("Synchronizing Catalog & Library Root");
+    let lines = vec![
+        Line::from(Span::styled(
+            truncate_end_graphemes(&format!("Active phase: {phase_text}"), inner.width as usize),
+            theme.ink_primary,
+        )),
+        Line::from(Span::styled(
+            "Cancel cleanly after the current file/transfer and quit?",
+            theme.ink_secondary,
+        )),
+        Line::default(),
+        Line::from(vec![
+            Span::styled(
+                " [Keep Syncing] ",
+                if !confirm_focused {
+                    theme.focused_row
+                } else {
+                    theme.ink_secondary
+                },
+            ),
+            Span::raw("   "),
+            Span::styled(
+                " [Cancel & Quit] ",
+                if confirm_focused {
+                    theme.focused_row
+                } else {
+                    theme.status_warning
+                },
+            ),
+        ]),
+    ];
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
 fn render_onboarding_footer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -1854,7 +2008,14 @@ fn render_onboarding_footer(
             ),
         },
         OnboardingStage::PostInitGate => ("↑↓ select · Enter confirm · c copy URI", "Esc Back"),
-        OnboardingStage::DeviceReady => ("Enter Seed Reconciliation · l Open Library", "q Quit"),
+        OnboardingStage::DeviceReady => match state.sync_status {
+            ReadySyncStatus::Planning | ReadySyncStatus::Syncing => {
+                ("b Run in Background & Open Library · ? Help", "q Cancel")
+            }
+            ReadySyncStatus::Done(_) => ("Enter Open Library · l Library · ? Help", "q Quit"),
+            ReadySyncStatus::Error(_) => ("Enter Retry Sync · l Open Library · ? Help", "q Quit"),
+            ReadySyncStatus::Idle => ("Enter Seed Reconciliation · l Open Library", "q Quit"),
+        },
     };
 
     let right_str = format!(" {right} ");

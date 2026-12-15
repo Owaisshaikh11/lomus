@@ -16,6 +16,7 @@ use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps, can_rename_target};
 use crate::sanitize::{disambiguate_canonical_filename, sanitize_canonical_filename};
 use crate::store::{LocalStore, get_kv, set_kv};
+use crate::sync::{SyncPhase, SyncReporter};
 use chrono::{DateTime, Utc};
 use divergence::{TagDiffContext, enqueue_tag_diffs, reconcile_overlapping_track_divergence};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -59,6 +60,44 @@ pub(crate) fn scan_library_internal(
     library_root: &Path,
     fs_ops: &dyn FsOps,
 ) -> Result<(ScanSummary, Vec<Uuid>, Vec<Uuid>), CoreError> {
+    scan_library_internal_with_progress(store, library_root, fs_ops, None)
+}
+
+fn emit_throttled_scan_progress(
+    reporter: Option<&SyncReporter>,
+    idx: usize,
+    total_entries: usize,
+    relative_path: &str,
+) {
+    if let Some(r) = reporter
+        && (idx == 0 || (idx + 1).is_multiple_of(32) || idx + 1 == total_entries)
+    {
+        r.phase_progress(
+            SyncPhase::ScanningLibrary,
+            idx + 1,
+            Some(total_entries),
+            0,
+            None,
+            Some(relative_path.to_string()),
+        );
+    }
+}
+
+pub(crate) fn scan_library_internal_with_progress(
+    store: &LocalStore,
+    library_root: &Path,
+    fs_ops: &dyn FsOps,
+    reporter: Option<&SyncReporter>,
+) -> Result<(ScanSummary, Vec<Uuid>, Vec<Uuid>), CoreError> {
+    if let Some(r) = reporter {
+        r.check_cancelled()?;
+        r.phase_start(
+            SyncPhase::ScanningLibrary,
+            None,
+            None,
+            Some("Walking Library Root…".to_string()),
+        );
+    }
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
 
     store.with_tx(|conn| {
@@ -82,12 +121,27 @@ pub(crate) fn scan_library_internal(
             &locked,
             &mut summary,
         )?;
+        let total_entries = entries.len();
+        if let Some(r) = reporter {
+            r.phase_progress(
+                SyncPhase::ScanningLibrary,
+                0,
+                Some(total_entries),
+                0,
+                None,
+                None,
+            );
+        }
 
-        for mut entry in entries {
+        for (idx, mut entry) in entries.into_iter().enumerate() {
+            if let Some(r) = reporter {
+                r.check_cancelled()?;
+            }
             summary.scanned_files += 1;
 
             if locked.files.contains(&entry.relative_path) {
                 summary.skipped_cached += 1;
+                emit_throttled_scan_progress(reporter, idx, total_entries, &entry.relative_path);
                 continue;
             }
 
@@ -97,9 +151,20 @@ pub(crate) fn scan_library_internal(
                     params![next_scan_id, entry.relative_path],
                 )?;
                 summary.skipped_cached += 1;
+                emit_throttled_scan_progress(reporter, idx, total_entries, &entry.relative_path);
                 continue;
             }
 
+            if let Some(r) = reporter {
+                r.phase_progress(
+                    SyncPhase::ScanningLibrary,
+                    idx,
+                    Some(total_entries),
+                    0,
+                    None,
+                    Some(entry.relative_path.clone()),
+                );
+            }
             let info = inspect_audio_file(&entry.file_path)?;
             summary.hashed_files += 1;
             let now = Utc::now();
@@ -364,6 +429,10 @@ pub(crate) fn scan_library_internal(
             )?;
         }
 
+        if let Some(r) = reporter {
+            r.check_cancelled()?;
+        }
+
         // Reload locked paths after walking entries so any RenameFile/RenameDir deferred
         // during this scan protects the old local_files entry from false deletion tombstones.
         let locked_after_scan = load_locked_paths(conn)?;
@@ -379,6 +448,16 @@ pub(crate) fn scan_library_internal(
             },
             &mut summary,
         )?;
+
+        if let Some(r) = reporter {
+            r.phase_done(
+                SyncPhase::ScanningLibrary,
+                total_entries,
+                Some(total_entries),
+                0,
+                None,
+            );
+        }
 
         Ok((summary, tracks_needing_catalog_tags, diverged_tracks))
     })

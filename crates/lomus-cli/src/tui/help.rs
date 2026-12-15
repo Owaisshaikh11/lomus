@@ -72,7 +72,12 @@ pub fn help_lines_with_onboarding(
             OnboardingStage::DeviceReady => {
                 lines.push(section("ONBOARDING — DEVICE READY (STAGE 4)"));
                 lines.push(row("Enter", "Plan Seed Reconciliation / run First Sync"));
+                lines.push(row(
+                    "b",
+                    "Send active First Sync to background & open Library",
+                ));
                 lines.push(row("l", "Open Library View (1)"));
+                lines.push(row("q", "Cancel sync cleanly (confirms) or quit"));
             }
         }
         lines.push(Line::default());

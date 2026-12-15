@@ -47,6 +47,9 @@ pub enum CoreError {
     #[error("seed reconciliation aborted by user")]
     ReconcileAborted,
 
+    #[error("sync cancelled")]
+    SyncCancelled,
+
     #[error("server returned status {status}: {body}")]
     ServerError { status: u16, body: String },
 

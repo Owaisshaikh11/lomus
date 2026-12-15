@@ -12,6 +12,7 @@ use super::state::{
     LibraryData, LibraryPane, ModalKind, Notice, OnboardingFieldEditState, OnboardingFormField,
     PlaylistFilterItem, SharedTagState, TextInput, TextInputKeyOutcome, TrackRow,
 };
+use super::sync_progress::{SyncLiveState, SyncOrigin};
 use super::theme::Theme;
 use crate::credentials::detect_credential_storage_label;
 use chrono::Utc;
@@ -19,7 +20,8 @@ use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyM
 use futures::StreamExt;
 use lomus_core::{
     BatchTrackUpdate, CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps,
-    InitOptions, LocalStore, PairOptions, RealFsOps, SeedReconcilePlan, SessionAdapters, SyncMode,
+    InitOptions, LocalStore, PairOptions, RealFsOps, SeedReconcilePlan, SessionAdapters,
+    SyncCancelToken, SyncMode, SyncObserver, SyncPhase, SyncProgressEvent, SyncRunOptions,
     SyncSession, build_pairing_uri, init_device, pair_device, validate_track_tag_field,
 };
 use ratatui::Frame;
@@ -193,8 +195,22 @@ impl TuiBackend {
     }
 
     pub async fn run_sync(&self) -> Result<String, CoreError> {
+        self.run_sync_with(None, None).await
+    }
+
+    pub async fn run_sync_with(
+        &self,
+        progress: Option<SyncObserver>,
+        cancel: Option<SyncCancelToken>,
+    ) -> Result<String, CoreError> {
         let session = self.open_session()?;
-        let summary = session.sync().await?;
+        let summary = session
+            .sync_with(SyncRunOptions {
+                progress,
+                cancel,
+                ..SyncRunOptions::default()
+            })
+            .await?;
         let blobs =
             summary.staged_blobs + summary.downloaded_tracks + summary.downloaded_cover_arts;
         Ok(format!(
@@ -210,6 +226,10 @@ pub enum AppMessage {
     SnapshotLoaded {
         request_id: u64,
         result: Result<LibraryData, String>,
+    },
+    SyncProgress {
+        request_id: u64,
+        event: SyncProgressEvent,
     },
     SyncFinished {
         request_id: u64,
@@ -270,8 +290,12 @@ pub struct OnboardingPairParams {
 /// Side-effect commands dispatched asynchronously by the pure TEA update step.
 #[derive(Debug, Clone)]
 pub enum AppEffect {
+    LoadSnapshot {
+        request_id: u64,
+    },
     RunSync {
         request_id: u64,
+        cancel: SyncCancelToken,
     },
     ProbeLibraryRoot {
         request_id: u64,
@@ -295,13 +319,16 @@ pub enum AppEffect {
     },
     PlanOnboardingReconcile {
         request_id: u64,
+        cancel: SyncCancelToken,
     },
     ApplyOnboardingReconcile {
         request_id: u64,
         plan: Box<SeedReconcilePlan>,
+        cancel: SyncCancelToken,
     },
     OnboardingFirstSync {
         request_id: u64,
+        cancel: SyncCancelToken,
     },
 }
 
@@ -326,12 +353,20 @@ pub struct TuiApp {
     pub latest_snapshot_req_id: u64,
     pub next_request_id: u64,
     pub sync_in_flight_req_id: Option<u64>,
+    pub sync_progress: Option<SyncLiveState>,
+    pub active_sync_cancel: Option<SyncCancelToken>,
     pub latest_probe_req_id: u64,
     pub browse_in_flight_req_id: Option<u64>,
     pub onboarding_req_id: Option<u64>,
     pub notice: Option<Notice>,
     pub should_quit: bool,
     pub onboarding: Option<OnboardingState>,
+    pending_background_reconcile_plan: Option<SeedReconcilePlan>,
+    live_refresh_in_flight: bool,
+    live_refresh_queued: bool,
+    last_live_refresh_at: Option<Instant>,
+    quit_after_sync_cancel: bool,
+    reduced_motion: bool,
     saved_mode_before_help: Option<Box<InputMode>>,
     saved_focus_before_help: Option<LibraryPane>,
 }
@@ -395,12 +430,20 @@ impl TuiApp {
             latest_snapshot_req_id: 0,
             next_request_id: 1,
             sync_in_flight_req_id: None,
+            sync_progress: None,
+            active_sync_cancel: None,
             latest_probe_req_id: 0,
             browse_in_flight_req_id: None,
             onboarding_req_id: None,
             notice: None,
             should_quit: false,
             onboarding,
+            pending_background_reconcile_plan: None,
+            live_refresh_in_flight: false,
+            live_refresh_queued: false,
+            last_live_refresh_at: None,
+            quit_after_sync_cancel: false,
+            reduced_motion: reduced_motion || theme.no_color,
             saved_mode_before_help: None,
             saved_focus_before_help: None,
         };
@@ -420,6 +463,41 @@ impl TuiApp {
         if let Some(onboarding) = &mut self.onboarding {
             onboarding.tick(now);
         }
+        if let Some(progress) = &mut self.sync_progress {
+            progress.tick(now);
+        }
+    }
+
+    pub fn tick_interval(&self) -> Option<Duration> {
+        let sync_tick = self
+            .sync_progress
+            .as_ref()
+            .filter(|p| p.is_active())
+            .map(|p| Duration::from_millis(if p.reduced_motion { 250 } else { 120 }));
+        if let Some(onboarding) = &self.onboarding {
+            if onboarding.needs_fast_tick() {
+                return Some(Duration::from_millis(33));
+            }
+            if sync_tick.is_some() {
+                return sync_tick;
+            }
+            if onboarding.needs_slow_tick() {
+                return Some(Duration::from_millis(250));
+            }
+            return None;
+        }
+        sync_tick
+    }
+
+    pub fn is_any_sync_in_flight(&self) -> bool {
+        self.sync_in_flight_req_id.is_some()
+            || (self.onboarding_req_id.is_some()
+                && self.onboarding.as_ref().is_some_and(|o| {
+                    matches!(
+                        o.sync_status,
+                        ReadySyncStatus::Planning | ReadySyncStatus::Syncing
+                    )
+                }))
     }
 
     pub fn advance_onboarding_animation_by(&mut self, delta: Duration) {
@@ -439,7 +517,13 @@ impl TuiApp {
     /// Renders a single complete frame onto any `ratatui` backend (`CrosstermBackend` or `TestBackend`).
     pub fn render(&self, frame: &mut Frame<'_>) {
         if let Some(onboarding) = &self.onboarding {
-            render_onboarding(frame, onboarding, &self.mode, self.theme);
+            render_onboarding(
+                frame,
+                onboarding,
+                &self.mode,
+                self.sync_progress.as_ref(),
+                self.theme,
+            );
             if let InputMode::ModalOverlay(ModalKind::Help { scroll }) = self.mode {
                 super::help::render_help_overlay(
                     frame,
@@ -477,6 +561,7 @@ impl TuiApp {
                 theme: self.theme,
             },
             sync_in_flight: self.sync_in_flight_req_id.is_some(),
+            sync_progress: self.sync_progress.as_ref(),
             notice: self.notice.as_ref(),
         };
         render_app_frame(frame, &shell_state);
@@ -518,13 +603,43 @@ impl TuiApp {
     pub fn apply_message(&mut self, msg: AppMessage) -> Option<AppEffect> {
         match msg {
             AppMessage::SnapshotLoaded { request_id, result } => {
-                if request_id < self.latest_snapshot_req_id {
+                self.live_refresh_in_flight = false;
+                if request_id >= self.latest_snapshot_req_id {
+                    self.latest_snapshot_req_id = request_id;
+                    match result {
+                        Ok(new_data) => self.apply_library_data(new_data),
+                        Err(err) => self.set_error_notice(err),
+                    }
+                }
+                if self.live_refresh_queued && self.sync_in_flight_req_id.is_some() {
+                    self.live_refresh_queued = false;
+                    return self.dispatch_live_snapshot_refresh();
+                }
+                self.live_refresh_queued = false;
+                None
+            }
+            AppMessage::SyncProgress { request_id, event } => {
+                let matches_active = self.onboarding_req_id == Some(request_id)
+                    || self.sync_in_flight_req_id == Some(request_id);
+                if !matches_active {
                     return None;
                 }
-                self.latest_snapshot_req_id = request_id;
-                match result {
-                    Ok(new_data) => self.apply_library_data(new_data),
-                    Err(err) => self.set_error_notice(err),
+                let now = Instant::now();
+                if let Some(progress) = self.sync_progress.as_mut() {
+                    progress.apply_event(event.clone(), now);
+                } else {
+                    let origin = if self.onboarding.is_some() {
+                        SyncOrigin::FirstRun
+                    } else {
+                        SyncOrigin::Background
+                    };
+                    let mut live =
+                        SyncLiveState::new_at(origin, event.phase, self.reduced_motion, now);
+                    live.apply_event(event.clone(), now);
+                    self.sync_progress = Some(live);
+                }
+                if self.onboarding.is_none() {
+                    return self.maybe_queue_live_refresh(&event, now);
                 }
                 None
             }
@@ -533,21 +648,7 @@ impl TuiApp {
                 result,
                 refreshed,
             } => {
-                if self.sync_in_flight_req_id != Some(request_id) {
-                    return None;
-                }
-                self.sync_in_flight_req_id = None;
-                match refreshed {
-                    Ok(new_data) => self.apply_library_data(new_data),
-                    Err(err) => {
-                        self.set_error_notice(err);
-                        return None;
-                    }
-                }
-                match result {
-                    Ok(summary) => self.set_info_notice(summary),
-                    Err(err) => self.set_error_notice(format!("Sync error: {err}")),
-                }
+                self.apply_background_sync_outcome(request_id, result, refreshed);
                 None
             }
             AppMessage::LibraryRootProbed { request_id, probe } => {
@@ -651,20 +752,54 @@ impl TuiApp {
                 None
             }
             AppMessage::OnboardingReconcilePlanned { request_id, result } => {
-                if self.onboarding_req_id != Some(request_id) {
+                let in_onboarding =
+                    self.onboarding.is_some() && self.onboarding_req_id == Some(request_id);
+                let in_background =
+                    self.onboarding.is_none() && self.sync_in_flight_req_id == Some(request_id);
+                if !in_onboarding && !in_background {
                     return None;
                 }
-                self.onboarding_req_id = None;
+                if in_onboarding {
+                    self.onboarding_req_id = None;
+                } else {
+                    self.sync_in_flight_req_id = None;
+                }
+                let cancel_requested = self.quit_after_sync_cancel
+                    || self
+                        .active_sync_cancel
+                        .as_ref()
+                        .is_some_and(SyncCancelToken::is_cancelled);
+                if cancel_requested {
+                    self.active_sync_cancel = None;
+                    self.sync_progress = None;
+                    self.live_refresh_queued = false;
+                    if self.quit_after_sync_cancel {
+                        self.should_quit = true;
+                        return None;
+                    }
+                    if let Some(onboarding) = self.onboarding.as_mut() {
+                        onboarding.sync_status = ReadySyncStatus::Idle;
+                        onboarding.inline_error = Some("Sync cancelled cleanly".to_string());
+                    } else {
+                        self.set_info_notice("Sync cancelled cleanly");
+                    }
+                    return None;
+                }
                 match result {
                     Ok(plan) => {
                         let summary = plan.summary.clone();
                         let needs_confirm = summary.catalog_seq > 0
                             && (summary.matched_tracks > 0 || summary.tombstoned_files > 0);
                         if needs_confirm {
-                            let onboarding = self.onboarding.as_mut()?;
-                            onboarding.pending_reconcile_plan = Some(*plan);
-                            onboarding.sync_status = ReadySyncStatus::Idle;
-                            onboarding.inline_error = None;
+                            if let Some(onboarding) = self.onboarding.as_mut() {
+                                onboarding.pending_reconcile_plan = Some(*plan);
+                                onboarding.sync_status = ReadySyncStatus::Idle;
+                                onboarding.inline_error = None;
+                            } else {
+                                self.pending_background_reconcile_plan = Some(*plan);
+                            }
+                            self.active_sync_cancel = None;
+                            self.sync_progress = None;
                             self.mode = InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
                                 summary,
                                 confirm_focused: false,
@@ -672,20 +807,71 @@ impl TuiApp {
                             None
                         } else {
                             let sync_req = self.alloc_request_id();
-                            self.onboarding_req_id = Some(sync_req);
+                            let cancel = SyncCancelToken::new();
+                            self.active_sync_cancel = Some(cancel.clone());
+                            let now = Instant::now();
+                            if let Some(progress) = self.sync_progress.as_mut() {
+                                progress.reset_for_followup_sync(
+                                    SyncPhase::PullingCatalog,
+                                    true,
+                                    now,
+                                );
+                            } else {
+                                let origin = if in_onboarding {
+                                    SyncOrigin::FirstRun
+                                } else {
+                                    SyncOrigin::Background
+                                };
+                                self.sync_progress = Some(SyncLiveState::new_at(
+                                    origin,
+                                    SyncPhase::PullingCatalog,
+                                    self.reduced_motion,
+                                    now,
+                                ));
+                            }
                             if let Some(onboarding) = self.onboarding.as_mut() {
+                                self.onboarding_req_id = Some(sync_req);
                                 onboarding.pending_reconcile_plan = None;
                                 onboarding.sync_status = ReadySyncStatus::Syncing;
                                 onboarding.inline_error = None;
+                            } else {
+                                self.sync_in_flight_req_id = Some(sync_req);
                             }
                             Some(AppEffect::OnboardingFirstSync {
                                 request_id: sync_req,
+                                cancel,
                             })
                         }
                     }
                     Err(err) => {
+                        self.active_sync_cancel = None;
+                        let cancelled = err == CoreError::SyncCancelled.to_string();
+                        if cancelled {
+                            self.sync_progress = None;
+                            if self.quit_after_sync_cancel {
+                                self.should_quit = true;
+                                return None;
+                            }
+                            if let Some(onboarding) = self.onboarding.as_mut() {
+                                onboarding.sync_status = ReadySyncStatus::Idle;
+                                onboarding.inline_error =
+                                    Some("Sync cancelled cleanly".to_string());
+                            } else {
+                                self.set_info_notice("Sync cancelled cleanly");
+                            }
+                            return None;
+                        }
+                        if let Some(progress) = self.sync_progress.as_mut() {
+                            progress.mark_failed(err.clone());
+                        }
+                        if self.quit_after_sync_cancel {
+                            self.should_quit = true;
+                            return None;
+                        }
                         if let Some(onboarding) = self.onboarding.as_mut() {
                             onboarding.sync_status = ReadySyncStatus::Error(err);
+                        } else {
+                            self.set_error_notice(format!("Sync error: {err}"));
                         }
                         None
                     }
@@ -697,8 +883,101 @@ impl TuiApp {
                 refreshed,
                 probe,
             } => {
-                self.apply_onboarding_sync_outcome(request_id, result, refreshed, probe);
+                if self.onboarding.is_none() && self.sync_in_flight_req_id == Some(request_id) {
+                    self.apply_background_sync_outcome(request_id, result, refreshed);
+                } else {
+                    self.apply_onboarding_sync_outcome(request_id, result, refreshed, probe);
+                }
                 None
+            }
+        }
+    }
+
+    fn dispatch_live_snapshot_refresh(&mut self) -> Option<AppEffect> {
+        let req = self.alloc_request_id();
+        self.live_refresh_in_flight = true;
+        self.last_live_refresh_at = Some(Instant::now());
+        Some(AppEffect::LoadSnapshot { request_id: req })
+    }
+
+    fn maybe_queue_live_refresh(
+        &mut self,
+        event: &SyncProgressEvent,
+        now: Instant,
+    ) -> Option<AppEffect> {
+        let phase_boundary = event.phase_completed
+            && matches!(
+                event.phase,
+                SyncPhase::ScanningLibrary
+                    | SyncPhase::ApplyingSeed
+                    | SyncPhase::PullingCatalog
+                    | SyncPhase::ReconcilingCatalog
+                    | SyncPhase::DownloadingTracks
+            );
+        let throttled_tick = matches!(
+            event.phase,
+            SyncPhase::ScanningLibrary | SyncPhase::ApplyingSeed | SyncPhase::DownloadingTracks
+        ) && self
+            .last_live_refresh_at
+            .is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1));
+
+        if !phase_boundary && !throttled_tick {
+            return None;
+        }
+        if self.live_refresh_in_flight {
+            self.live_refresh_queued = true;
+            return None;
+        }
+        self.dispatch_live_snapshot_refresh()
+    }
+
+    fn apply_background_sync_outcome(
+        &mut self,
+        request_id: u64,
+        result: Result<String, String>,
+        refreshed: Result<LibraryData, String>,
+    ) {
+        if self.sync_in_flight_req_id != Some(request_id) {
+            return;
+        }
+        self.sync_in_flight_req_id = None;
+        self.active_sync_cancel = None;
+        self.live_refresh_queued = false;
+        self.latest_snapshot_req_id = self.alloc_request_id();
+
+        match refreshed {
+            Ok(new_data) => self.apply_library_data(new_data),
+            Err(err) => self.set_error_notice(err),
+        }
+
+        match result {
+            Ok(summary) => {
+                if let Some(progress) = self.sync_progress.as_mut() {
+                    progress.mark_finished(summary.clone());
+                }
+                if self.quit_after_sync_cancel {
+                    self.should_quit = true;
+                    return;
+                }
+                self.set_info_notice(summary);
+            }
+            Err(err) if err == CoreError::SyncCancelled.to_string() => {
+                self.sync_progress = None;
+                if self.quit_after_sync_cancel {
+                    self.should_quit = true;
+                    return;
+                }
+                self.set_info_notice("Sync cancelled cleanly");
+            }
+            Err(err) => {
+                if let Some(progress) = self.sync_progress.as_mut() {
+                    progress.mark_failed(err.clone());
+                }
+                if self.quit_after_sync_cancel {
+                    self.should_quit = true;
+                    return;
+                }
+                self.set_error_notice(format!("Sync error: {err}"));
             }
         }
     }
@@ -714,18 +993,47 @@ impl TuiApp {
             return;
         }
         self.onboarding_req_id = None;
+        self.active_sync_cancel = None;
+        self.live_refresh_queued = false;
+        self.latest_snapshot_req_id = self.alloc_request_id();
         if let Ok(new_data) = refreshed {
             self.apply_library_data(new_data);
         }
         let pulled_seq = self.data.last_pulled_seq;
+        let cancelled = matches!(&result, Err(err) if *err == CoreError::SyncCancelled.to_string());
+        if cancelled {
+            self.sync_progress = None;
+            if self.quit_after_sync_cancel {
+                self.should_quit = true;
+                return;
+            }
+        }
         if let Some(onboarding) = self.onboarding.as_mut() {
             if let Some(p) = probe {
                 onboarding.library_probe = Some(p);
             }
             onboarding.catalog_seq = pulled_seq;
             match result {
-                Ok(msg) => onboarding.sync_status = ReadySyncStatus::Done(msg),
-                Err(err) => onboarding.sync_status = ReadySyncStatus::Error(err),
+                Ok(msg) => {
+                    if let Some(progress) = self.sync_progress.as_mut() {
+                        progress.mark_finished(msg.clone());
+                    }
+                    onboarding.sync_status = ReadySyncStatus::Done(msg);
+                }
+                Err(_) if cancelled => {
+                    onboarding.sync_status = ReadySyncStatus::Idle;
+                    onboarding.inline_error = Some("Sync cancelled cleanly".to_string());
+                }
+                Err(err) => {
+                    if let Some(progress) = self.sync_progress.as_mut() {
+                        progress.mark_failed(err.clone());
+                    }
+                    if self.quit_after_sync_cancel {
+                        self.should_quit = true;
+                        return;
+                    }
+                    onboarding.sync_status = ReadySyncStatus::Error(err);
+                }
             }
         }
     }
@@ -842,12 +1150,17 @@ impl TuiApp {
         key: KeyEvent,
         current_mode: InputMode,
     ) -> Option<AppEffect> {
-        if let InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
-            summary,
-            confirm_focused,
-        }) = current_mode
-        {
-            return self.handle_seed_reconcile_modal_key(key, summary, confirm_focused);
+        match current_mode {
+            InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
+                summary,
+                confirm_focused,
+            }) => {
+                return self.handle_seed_reconcile_modal_key(key, summary, confirm_focused);
+            }
+            InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { confirm_focused }) => {
+                return self.handle_cancel_sync_modal_key(key, confirm_focused);
+            }
+            _ => {}
         }
         let stage = self.onboarding.as_ref()?.stage;
         match stage {
@@ -1276,24 +1589,101 @@ impl TuiApp {
     }
 
     fn finish_onboarding_to_library(&mut self) {
+        let in_flight = self.onboarding.as_ref().is_some_and(|o| {
+            matches!(
+                o.sync_status,
+                ReadySyncStatus::Planning | ReadySyncStatus::Syncing
+            )
+        });
         let done_notice = self.onboarding.as_ref().and_then(|o| match &o.sync_status {
             ReadySyncStatus::Done(msg) => Some(msg.clone()),
             _ => None,
         });
+        let pending_plan = self
+            .onboarding
+            .as_mut()
+            .and_then(|o| o.pending_reconcile_plan.take());
+        if in_flight && let Some(req_id) = self.onboarding_req_id.take() {
+            self.sync_in_flight_req_id = Some(req_id);
+            if let Some(progress) = self.sync_progress.as_mut() {
+                progress.origin = SyncOrigin::Background;
+            }
+        } else {
+            self.sync_progress = None;
+        }
+        self.pending_background_reconcile_plan = pending_plan;
         self.onboarding = None;
         self.mode = InputMode::Browse;
         self.active_view = ActiveView::Library;
         self.focus = LibraryPane::Tracks;
-        if let Some(msg) = done_notice {
+        self.reload_now();
+        if in_flight {
+            self.set_info_notice("Sync running in background — Library refreshes automatically");
+        } else if let Some(msg) = done_notice {
             self.set_info_notice(msg);
+        }
+    }
+
+    fn request_quit_or_confirm_cancel(&mut self) {
+        if self.is_any_sync_in_flight() {
+            if self.sync_progress.as_ref().is_some_and(|p| p.cancelling) {
+                self.should_quit = true;
+            } else {
+                self.mode = InputMode::ModalOverlay(ModalKind::ConfirmCancelSync {
+                    confirm_focused: false,
+                });
+            }
+        } else {
+            self.should_quit = true;
+        }
+    }
+
+    fn start_onboarding_first_sync(&mut self) -> Option<AppEffect> {
+        let need_plan = self.data.last_pulled_seq == 0;
+        let request_id = self.alloc_request_id();
+        let cancel = SyncCancelToken::new();
+        self.onboarding_req_id = Some(request_id);
+        self.active_sync_cancel = Some(cancel.clone());
+        let initial_phase = if need_plan {
+            SyncPhase::PlanningSeed
+        } else {
+            SyncPhase::PullingCatalog
+        };
+        self.sync_progress = Some(SyncLiveState::new(
+            SyncOrigin::FirstRun,
+            initial_phase,
+            self.reduced_motion,
+        ));
+        if let Some(onboarding) = self.onboarding.as_mut() {
+            onboarding.inline_error = None;
+            onboarding.sync_status = if need_plan {
+                ReadySyncStatus::Planning
+            } else {
+                ReadySyncStatus::Syncing
+            };
+        }
+        if need_plan {
+            Some(AppEffect::PlanOnboardingReconcile { request_id, cancel })
+        } else {
+            Some(AppEffect::OnboardingFirstSync { request_id, cancel })
         }
     }
 
     fn handle_onboarding_ready_key(&mut self, key: KeyEvent) -> Option<AppEffect> {
         let is_repeat = key.kind == KeyEventKind::Repeat;
+        let sync_status = self.onboarding.as_ref()?.sync_status.clone();
+        let in_flight = matches!(
+            sync_status,
+            ReadySyncStatus::Planning | ReadySyncStatus::Syncing
+        );
+
         match key.code {
             KeyCode::Char('q') if !is_repeat => {
-                self.should_quit = true;
+                self.request_quit_or_confirm_cancel();
+                None
+            }
+            KeyCode::Esc if !is_repeat && in_flight => {
+                self.request_quit_or_confirm_cancel();
                 None
             }
             KeyCode::Char('?') if !is_repeat => {
@@ -1304,50 +1694,40 @@ impl TuiApp {
                 self.finish_onboarding_to_library();
                 None
             }
+            KeyCode::Char('b') if !is_repeat && in_flight => {
+                self.finish_onboarding_to_library();
+                None
+            }
             KeyCode::Up
             | KeyCode::Char('k')
             | KeyCode::Down
             | KeyCode::Char('j')
             | KeyCode::Tab
-            | KeyCode::BackTab => {
+            | KeyCode::BackTab
+                if matches!(sync_status, ReadySyncStatus::Idle) =>
+            {
                 if let Some(onboarding) = self.onboarding.as_mut() {
                     onboarding.ready_choice = if onboarding.ready_choice == 0 { 1 } else { 0 };
                 }
                 None
             }
-            KeyCode::Enter if !is_repeat => {
-                let choice = self.onboarding.as_ref()?.ready_choice;
-                if choice == 1 {
-                    self.finish_onboarding_to_library();
-                    return None;
-                }
-                let in_flight = {
-                    let onboarding = self.onboarding.as_ref()?;
-                    matches!(
-                        onboarding.sync_status,
-                        ReadySyncStatus::Planning | ReadySyncStatus::Syncing
-                    )
-                };
-                if in_flight {
-                    return None;
-                }
-                let need_plan = self.data.last_pulled_seq == 0;
-                let request_id = self.alloc_request_id();
-                self.onboarding_req_id = Some(request_id);
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.inline_error = None;
-                    onboarding.sync_status = if need_plan {
-                        ReadySyncStatus::Planning
+            KeyCode::Enter if !is_repeat => match sync_status {
+                ReadySyncStatus::Idle => {
+                    let choice = self.onboarding.as_ref()?.ready_choice;
+                    if choice == 1 {
+                        self.finish_onboarding_to_library();
+                        None
                     } else {
-                        ReadySyncStatus::Syncing
-                    };
+                        self.start_onboarding_first_sync()
+                    }
                 }
-                if need_plan {
-                    Some(AppEffect::PlanOnboardingReconcile { request_id })
-                } else {
-                    Some(AppEffect::OnboardingFirstSync { request_id })
+                ReadySyncStatus::Planning | ReadySyncStatus::Syncing => None,
+                ReadySyncStatus::Done(_) => {
+                    self.finish_onboarding_to_library();
+                    None
                 }
-            }
+                ReadySyncStatus::Error(_) => self.start_onboarding_first_sync(),
+            },
             _ => None,
         }
     }
@@ -1362,6 +1742,7 @@ impl TuiApp {
         match key.code {
             KeyCode::Esc if !is_repeat => {
                 self.mode = InputMode::Browse;
+                self.pending_background_reconcile_plan = None;
                 if let Some(onboarding) = self.onboarding.as_mut() {
                     onboarding.pending_reconcile_plan = None;
                     onboarding.sync_status = ReadySyncStatus::Idle;
@@ -1383,6 +1764,7 @@ impl TuiApp {
             KeyCode::Enter if !is_repeat => {
                 if !confirm_focused {
                     self.mode = InputMode::Browse;
+                    self.pending_background_reconcile_plan = None;
                     if let Some(onboarding) = self.onboarding.as_mut() {
                         onboarding.pending_reconcile_plan = None;
                         onboarding.sync_status = ReadySyncStatus::Idle;
@@ -1392,17 +1774,77 @@ impl TuiApp {
                 let plan = self
                     .onboarding
                     .as_mut()
-                    .and_then(|o| o.pending_reconcile_plan.take())?;
+                    .and_then(|o| o.pending_reconcile_plan.take())
+                    .or_else(|| self.pending_background_reconcile_plan.take())?;
                 self.mode = InputMode::Browse;
                 let request_id = self.alloc_request_id();
-                self.onboarding_req_id = Some(request_id);
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.sync_status = ReadySyncStatus::Syncing;
-                }
+                let cancel = SyncCancelToken::new();
+                self.active_sync_cancel = Some(cancel.clone());
+                let origin = if self.onboarding.is_some() {
+                    self.onboarding_req_id = Some(request_id);
+                    if let Some(onboarding) = self.onboarding.as_mut() {
+                        onboarding.sync_status = ReadySyncStatus::Syncing;
+                    }
+                    SyncOrigin::FirstRun
+                } else {
+                    self.sync_in_flight_req_id = Some(request_id);
+                    SyncOrigin::Background
+                };
+                self.sync_progress = Some(SyncLiveState::new(
+                    origin,
+                    SyncPhase::ApplyingSeed,
+                    self.reduced_motion,
+                ));
                 Some(AppEffect::ApplyOnboardingReconcile {
                     request_id,
                     plan: Box::new(plan),
+                    cancel,
                 })
+            }
+            _ => None,
+        }
+    }
+
+    fn handle_cancel_sync_modal_key(
+        &mut self,
+        key: KeyEvent,
+        confirm_focused: bool,
+    ) -> Option<AppEffect> {
+        let is_repeat = key.kind == KeyEventKind::Repeat;
+        match key.code {
+            KeyCode::Esc if !is_repeat => {
+                self.mode = InputMode::Browse;
+                None
+            }
+            KeyCode::Char('q') if !is_repeat => {
+                if self.sync_progress.as_ref().is_some_and(|p| p.cancelling) {
+                    self.should_quit = true;
+                }
+                None
+            }
+            KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Char('h')
+            | KeyCode::Char('l') => {
+                self.mode = InputMode::ModalOverlay(ModalKind::ConfirmCancelSync {
+                    confirm_focused: !confirm_focused,
+                });
+                None
+            }
+            KeyCode::Enter if !is_repeat => {
+                self.mode = InputMode::Browse;
+                if confirm_focused {
+                    if let Some(cancel) = &self.active_sync_cancel {
+                        cancel.cancel();
+                    }
+                    if let Some(progress) = self.sync_progress.as_mut() {
+                        progress.cancelling = true;
+                    }
+                    self.quit_after_sync_cancel = true;
+                }
+                None
             }
             _ => None,
         }
@@ -1414,7 +1856,16 @@ impl TuiApp {
         // Clear transient non-fatal notice on explicit action keys when appropriate.
         match key.code {
             KeyCode::Char('q') if !is_repeat => {
-                self.should_quit = true;
+                self.request_quit_or_confirm_cancel();
+                return None;
+            }
+            KeyCode::Esc
+                if !is_repeat
+                    && (self.active_view != ActiveView::Library
+                        || self.filter_input.value.is_empty())
+                    && self.is_any_sync_in_flight() =>
+            {
+                self.request_quit_or_confirm_cancel();
                 return None;
             }
             KeyCode::Char('?') if !is_repeat => {
@@ -1929,6 +2380,9 @@ impl TuiApp {
             } => {
                 return self.handle_seed_reconcile_modal_key(key, summary, confirm_focused);
             }
+            ModalKind::ConfirmCancelSync { confirm_focused } => {
+                return self.handle_cancel_sync_modal_key(key, confirm_focused);
+            }
         }
         None
     }
@@ -2372,9 +2826,19 @@ impl TuiApp {
             return None;
         }
         let req = self.alloc_request_id();
+        let cancel = SyncCancelToken::new();
         self.sync_in_flight_req_id = Some(req);
-        self.set_info_notice("Syncing Catalog in background…");
-        Some(AppEffect::RunSync { request_id: req })
+        self.active_sync_cancel = Some(cancel.clone());
+        self.sync_progress = Some(SyncLiveState::new(
+            SyncOrigin::Background,
+            SyncPhase::PullingCatalog,
+            self.reduced_motion,
+        ));
+        self.notice = None;
+        Some(AppEffect::RunSync {
+            request_id: req,
+            cancel,
+        })
     }
 
     fn focused_track(&self) -> Option<&TrackRow> {
@@ -2485,29 +2949,27 @@ async fn run_tui_loop(
             break;
         }
 
-        let tick_duration = app.onboarding.as_ref().and_then(|o| {
-            if o.needs_fast_tick() {
-                Some(Duration::from_millis(33))
-            } else if o.needs_slow_tick() {
-                Some(Duration::from_millis(250))
-            } else {
-                None
-            }
-        });
+        let tick_duration = app.tick_interval();
 
         tokio::select! {
             maybe_msg = rx.recv() => {
-                if let Some(msg) = maybe_msg
-                    && let Some(effect) = app.apply_message(msg)
-                {
-                    spawn_effect(&app.backend, &tx, effect);
+                if let Some(msg) = maybe_msg {
+                    if let Some(effect) = app.apply_message(msg) {
+                        spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
+                    }
+                    // Coalesce bursts of progress events before redrawing one frame.
+                    while let Ok(next_msg) = rx.try_recv() {
+                        if let Some(effect) = app.apply_message(next_msg) {
+                            spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
+                        }
+                    }
                 }
             }
             maybe_event = events.next() => {
                 match maybe_event {
                     Some(Ok(Event::Key(key))) => {
                         if let Some(effect) = app.handle_key_event(key) {
-                            spawn_effect(&app.backend, &tx, effect);
+                            spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
                         }
                     }
                     Some(Ok(Event::Resize(w, h))) => {
@@ -2534,18 +2996,54 @@ async fn sleep_if_tick(duration: Option<Duration>) {
     }
 }
 
-/// Spawns non-blocking background work for an [`AppEffect`].
+/// Spawns non-blocking background work for an [`AppEffect`] without intermediate progress messages.
 pub fn spawn_effect(
     backend: &TuiBackend,
     tx: &mpsc::UnboundedSender<AppMessage>,
     effect: AppEffect,
 ) {
+    spawn_effect_with_progress(backend, tx, None, effect);
+}
+
+fn build_progress_observer(
+    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
+    request_id: u64,
+) -> Option<SyncObserver> {
+    progress_tx.map(|ptx| {
+        let ptx = ptx.clone();
+        Arc::new(move |event: SyncProgressEvent| {
+            let _ = ptx.send(AppMessage::SyncProgress { request_id, event });
+        }) as SyncObserver
+    })
+}
+
+/// Spawns non-blocking background work for an [`AppEffect`], optionally streaming live progress events.
+pub fn spawn_effect_with_progress(
+    backend: &TuiBackend,
+    tx: &mpsc::UnboundedSender<AppMessage>,
+    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
+    effect: AppEffect,
+) {
     let backend = backend.clone();
     let tx = tx.clone();
+    let progress_tx = progress_tx.cloned();
     tokio::spawn(async move {
         match effect {
-            AppEffect::RunSync { request_id } => {
-                let result = backend.run_sync().await.map_err(|e| e.to_string());
+            AppEffect::LoadSnapshot { request_id } => {
+                let b = backend.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    b.load_library_data().map_err(|e| e.to_string())
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+                let _ = tx.send(AppMessage::SnapshotLoaded { request_id, result });
+            }
+            AppEffect::RunSync { request_id, cancel } => {
+                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
+                let result = backend
+                    .run_sync_with(observer, Some(cancel))
+                    .await
+                    .map_err(|e| e.to_string());
                 let b = backend.clone();
                 let refreshed = tokio::task::spawn_blocking(move || {
                     b.load_library_data().map_err(|e| e.to_string())
@@ -2655,27 +3153,60 @@ pub fn spawn_effect(
                 .map_err(|e| e.to_string());
                 let _ = tx.send(AppMessage::PairingCodeMinted { request_id, result });
             }
-            AppEffect::PlanOnboardingReconcile { request_id } => {
+            AppEffect::PlanOnboardingReconcile { request_id, cancel } => {
+                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
                 let result = async {
                     let session = backend.open_session()?;
-                    session.plan_seed_reconciliation().await
+                    session
+                        .plan_seed_reconciliation_with_options(observer, Some(cancel))
+                        .await
                 }
                 .await
                 .map(Box::new)
                 .map_err(|e| e.to_string());
                 let _ = tx.send(AppMessage::OnboardingReconcilePlanned { request_id, result });
             }
-            AppEffect::ApplyOnboardingReconcile { request_id, plan } => {
+            AppEffect::ApplyOnboardingReconcile {
+                request_id,
+                plan,
+                cancel,
+            } => {
+                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
                 let result = async {
                     let session = backend.open_session()?;
-                    let outcome = session.apply_seed_reconciliation(*plan).await?;
-                    let summary = session.sync().await?;
-                    let mut msg = format!(
-                        "Reconciled {} matched / {} quarantined · pulled {} delta(s)",
-                        outcome.summary.matched_tracks,
-                        outcome.trashed_files,
-                        summary.pulled_deltas
-                    );
+                    let outcome = session
+                        .apply_seed_reconciliation_with_options(
+                            *plan,
+                            observer.clone(),
+                            Some(cancel.clone()),
+                        )
+                        .await?;
+                    let summary = session
+                        .sync_with(SyncRunOptions {
+                            progress: observer,
+                            cancel: Some(cancel),
+                            ..SyncRunOptions::default()
+                        })
+                        .await?;
+                    let blobs = summary.staged_blobs
+                        + summary.downloaded_tracks
+                        + summary.downloaded_cover_arts;
+                    let mut msg = if blobs > 0 {
+                        format!(
+                            "Reconciled {} matched / {} quarantined · pulled {} delta(s) · transferred {} blob(s)",
+                            outcome.summary.matched_tracks,
+                            outcome.trashed_files,
+                            summary.pulled_deltas,
+                            blobs
+                        )
+                    } else {
+                        format!(
+                            "Reconciled {} matched / {} quarantined · pulled {} delta(s)",
+                            outcome.summary.matched_tracks,
+                            outcome.trashed_files,
+                            summary.pulled_deltas
+                        )
+                    };
                     let deferred = outcome.deferred_fs_ops + summary.deferred_fs_ops;
                     let mut warnings = outcome.warnings;
                     warnings.extend(summary.warnings);
@@ -2692,14 +3223,31 @@ pub fn spawn_effect(
                     probe,
                 });
             }
-            AppEffect::OnboardingFirstSync { request_id } => {
+            AppEffect::OnboardingFirstSync { request_id, cancel } => {
+                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
                 let result = async {
                     let session = backend.open_session()?;
-                    let summary = session.sync().await?;
-                    let mut msg = format!(
-                        "Synced: pushed {}, pulled {}",
-                        summary.pushed_mutations, summary.pulled_deltas
-                    );
+                    let summary = session
+                        .sync_with(SyncRunOptions {
+                            progress: observer,
+                            cancel: Some(cancel),
+                            ..SyncRunOptions::default()
+                        })
+                        .await?;
+                    let blobs = summary.staged_blobs
+                        + summary.downloaded_tracks
+                        + summary.downloaded_cover_arts;
+                    let mut msg = if blobs > 0 {
+                        format!(
+                            "Synced: pushed {}, pulled {}, transferred {} blob(s)",
+                            summary.pushed_mutations, summary.pulled_deltas, blobs
+                        )
+                    } else {
+                        format!(
+                            "Synced: pushed {}, pulled {}",
+                            summary.pushed_mutations, summary.pulled_deltas
+                        )
+                    };
                     append_onboarding_warnings(
                         &mut msg,
                         summary.deferred_fs_ops,

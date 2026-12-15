@@ -393,6 +393,9 @@ pub enum ModalKind {
         summary: SeedReconcileSummary,
         confirm_focused: bool,
     },
+    ConfirmCancelSync {
+        confirm_focused: bool,
+    },
     NarrowPlaylistDrawer,
     DetailDrawer,
 }

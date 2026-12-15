@@ -1,13 +1,17 @@
 use clap::Parser;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use lomus_cli::tui::app::{AppEffect, AppMessage, spawn_effect};
-use lomus_cli::tui::onboarding::parse_dotenv_onboarding_values;
+use lomus_cli::tui::app::{AppEffect, AppMessage, spawn_effect, spawn_effect_with_progress};
+use lomus_cli::tui::onboarding::{
+    OnboardingStage, ReadySyncStatus, parse_dotenv_onboarding_values,
+};
+use lomus_cli::tui::state::{InputMode, ModalKind};
 use lomus_cli::tui::theme::Theme;
 use lomus_cli::tui::{ClipboardPort, DirectoryPicker, TuiApp, TuiBackend};
 use lomus_cli::{Cli, Command, DesktopCredentialStore};
 use lomus_core::{
-    BatchTrackUpdate, CredentialStore, InitOptions, LocalStore, RealFsOps, SessionAdapters,
-    SyncSession, init_device,
+    BatchTrackUpdate, CredentialStore, InitOptions, LocalStore, MemoryCatalogServer,
+    MemoryDeviceDiscovery, RealFsOps, SessionAdapters, SyncPhase, SyncProgressEvent, SyncSession,
+    init_device,
 };
 use lomus_server::{ServerConfig, router};
 use ratatui::Terminal;
@@ -714,4 +718,307 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     let (t_lib, _) = render_frame(&app, 120, 40);
     assert!(t_lib.contains("dawn.flac"));
     assert!(!t_lib.contains("obsolete.flac"));
+}
+
+#[test]
+fn stage4_sync_status_card_sanitization_no_color_and_breakpoints() {
+    let (_tmp, backend) = initialized_backend();
+    let mut app =
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
+    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+
+    // Trigger Stage 4 first sync when last_pulled_seq == 0 -> Planning Seed Reconciliation.
+    let eff = app.handle_key_event(press(KeyCode::Enter));
+    assert!(matches!(
+        eff,
+        Some(AppEffect::PlanOnboardingReconcile { .. })
+    ));
+    let req_id = app.onboarding_req_id.expect("onboarding_req_id");
+
+    let (t_plan, _) = render_frame(&app, 120, 40);
+    assert!(t_plan.contains("FIRST-RUN SYNC"));
+    assert!(t_plan.contains("[b] Run in Background & Open Library"));
+
+    // Stream determinate ScanningLibrary progress with malicious ANSI & control bytes.
+    app.apply_message(AppMessage::SyncProgress {
+        request_id: req_id,
+        event: SyncProgressEvent {
+            phase: SyncPhase::ScanningLibrary,
+            items_done: 5,
+            items_total: Some(10),
+            bytes_done: 0,
+            bytes_total: None,
+            current_item: Some(
+                "Ambient/\x1b[31msecret\x07/very-long-track-title-name-for-middle-ellipsis.flac"
+                    .to_string(),
+            ),
+            phase_completed: false,
+        },
+    });
+
+    let (t_scan, _) = render_frame(&app, 120, 40);
+    assert!(t_scan.contains("FIRST-RUN SYNC"));
+    assert!(t_scan.contains("Scanning & hashing Library Root"));
+    assert!(t_scan.contains("50%"));
+    assert!(t_scan.contains('\u{2588}') && t_scan.contains('\u{2591}'));
+    assert!(t_scan.contains("Ambient/secret/"));
+    assert!(!t_scan.contains('\x1b'));
+    assert!(!t_scan.contains('\x07'));
+
+    // Verify Narrow (45x24), minimum (40x12) with NO_COLOR, and 0x0 never panic.
+    app.handle_resize(45, 24);
+    let (t_narrow, _) = render_frame(&app, 45, 24);
+    assert!(t_narrow.contains("FIRST-RUN SYNC"));
+    assert!(t_narrow.contains("50%"));
+
+    let (_tmp_nc, backend_nc) = initialized_backend();
+    let mut app_nc =
+        TuiApp::new_with_options(backend_nc, Theme::new(true), 40, 12, true, true).unwrap();
+    app_nc.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+    let _ = app_nc.handle_key_event(press(KeyCode::Enter));
+    let (t_min, buf_min) = render_frame(&app_nc, 40, 12);
+    assert!(t_min.contains("FIRST-RUN SYNC"));
+    for y in 0..12 {
+        for x in 0..40 {
+            let fg = buf_min.cell((x, y)).unwrap().fg;
+            assert!(
+                matches!(fg, Color::Reset),
+                "NO_COLOR violated at ({x},{y}): {fg:?}"
+            );
+        }
+    }
+
+    let mut term_zero = Terminal::new(TestBackend::new(0, 0)).unwrap();
+    term_zero.draw(|f| app_nc.render(f)).unwrap();
+}
+
+#[test]
+fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
+    let (tmp, base_backend) = uninitialized_backend();
+    let lib_root = tmp.path().join("library");
+    write_minimal_flac(
+        &lib_root.join("Ambient").join("early_scan.flac"),
+        [0x51; 16],
+    );
+
+    let device_id = uuid::Uuid::new_v4();
+    let server = MemoryCatalogServer::new();
+    server.register_device(device_id, "desktop", "linux");
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    store
+        .set_device_registration(device_id, "https://memory.catalog.test", &lib_root)
+        .unwrap();
+    let creds: Arc<dyn CredentialStore> = Arc::new(DesktopCredentialStore::file_only(
+        tmp.path().join("credentials.json"),
+    ));
+    creds.save_token(device_id, "tok-handoff").unwrap();
+
+    // Scan local Library while last_pulled_seq is still 0 (mid-onboarding before completion).
+    let session = SyncSession::open_with(
+        store.clone(),
+        creds.clone(),
+        SessionAdapters {
+            remote: Some(Arc::new(server.connect(device_id))),
+            fs_ops: Arc::new(RealFsOps),
+            discovery: Arc::new(MemoryDeviceDiscovery::new()),
+            ..SessionAdapters::default()
+        },
+    )
+    .unwrap();
+    session.scan_library().unwrap();
+    drop(base_backend);
+
+    let backend = TuiBackend::from_store(store, creds);
+    let mut app =
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
+    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+
+    // Start Planning -> emit live ScanningLibrary progress, then hand off via [b].
+    let eff = app.handle_key_event(press(KeyCode::Enter));
+    assert!(eff.is_some());
+    let req_id = app.onboarding_req_id.expect("onboarding req id");
+    app.apply_message(AppMessage::SyncProgress {
+        request_id: req_id,
+        event: SyncProgressEvent {
+            phase: SyncPhase::ScanningLibrary,
+            items_done: 1,
+            items_total: Some(3),
+            bytes_done: 0,
+            bytes_total: None,
+            current_item: Some("Ambient/early_scan.flac".to_string()),
+            phase_completed: false,
+        },
+    });
+
+    assert!(app.handle_key_event(press(KeyCode::Char('b'))).is_none());
+    assert!(!app.is_onboarding());
+    assert!(app.onboarding_req_id.is_none());
+    assert_eq!(app.sync_in_flight_req_id, Some(req_id));
+    assert!(
+        app.data
+            .tracks
+            .iter()
+            .any(|t| { t.local_paths.iter().any(|p| p.contains("early_scan.flac")) })
+    );
+
+    let (t_shell, _) = render_frame(&app, 120, 40);
+    assert!(t_shell.contains("early_scan.flac"));
+    assert!(t_shell.contains("Hashing") || t_shell.contains("33%"));
+
+    // Terminal OnboardingSyncFinished routes cleanly into background completion.
+    let refreshed = app.backend.load_library_data().map_err(|e| e.to_string());
+    app.apply_message(AppMessage::OnboardingSyncFinished {
+        request_id: req_id,
+        result: Ok("Synced ok".to_string()),
+        refreshed,
+        probe: None,
+    });
+    assert!(app.sync_in_flight_req_id.is_none());
+    assert!(render_frame(&app, 120, 40).0.contains("Synced ok"));
+
+    // Verify [l] also performs background handoff when in Stage 4 Syncing.
+    let mut app_l =
+        TuiApp::new_with_options(app.backend.clone(), Theme::new(false), 120, 40, true, true)
+            .unwrap();
+    app_l.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+    let _ = app_l.handle_key_event(press(KeyCode::Enter));
+    let req_l = app_l.onboarding_req_id.expect("req_l");
+    assert!(app_l.handle_key_event(press(KeyCode::Char('l'))).is_none());
+    assert!(!app_l.is_onboarding());
+    assert_eq!(app_l.sync_in_flight_req_id, Some(req_l));
+}
+
+#[test]
+fn stage4_mid_sync_error_recovery_and_cancel_modal() {
+    let (_tmp, backend) = initialized_backend();
+    let mut app =
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
+    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+
+    let _ = app.handle_key_event(press(KeyCode::Enter));
+    let req_id = app.onboarding_req_id.unwrap();
+    let cancel_token = app.active_sync_cancel.clone().unwrap();
+
+    // q opens ConfirmCancelSync with [Keep Syncing] default; Enter leaves sync alive.
+    assert!(app.handle_key_event(press(KeyCode::Char('q'))).is_none());
+    assert!(matches!(
+        app.mode,
+        InputMode::ModalOverlay(ModalKind::ConfirmCancelSync {
+            confirm_focused: false
+        })
+    ));
+    let (t_modal, _) = render_frame(&app, 120, 40);
+    assert!(t_modal.contains("Sync in Progress"));
+    assert!(t_modal.contains("[Keep Syncing]"));
+    assert!(t_modal.contains("[Cancel & Quit]"));
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(!cancel_token.is_cancelled());
+    assert!(!app.should_quit);
+
+    // Mid-sync non-cancel error preserves scanned data and presents Retry / Open Library.
+    app.apply_message(AppMessage::SyncProgress {
+        request_id: req_id,
+        event: SyncProgressEvent {
+            phase: SyncPhase::PullingCatalog,
+            items_done: 0,
+            items_total: None,
+            bytes_done: 0,
+            bytes_total: None,
+            current_item: Some("Waiting on server snapshot…".to_string()),
+            phase_completed: false,
+        },
+    });
+    let refreshed = app.backend.load_library_data().map_err(|e| e.to_string());
+    app.apply_message(AppMessage::OnboardingSyncFinished {
+        request_id: req_id,
+        result: Err("connection reset by server".to_string()),
+        refreshed,
+        probe: None,
+    });
+    let (t_err, _) = render_frame(&app, 120, 40);
+    assert!(t_err.contains("SYNC INTERRUPTED"));
+    assert!(t_err.contains("connection reset by server"));
+    assert!(t_err.contains("[Enter] Retry Sync"));
+    assert!(t_err.contains("[l] Open Library anyway"));
+
+    // Retrying via Enter starts a fresh sync, then Esc -> Tab -> Enter triggers cancel token + second q force-quits.
+    let retry_eff = app.handle_key_event(press(KeyCode::Enter));
+    assert!(retry_eff.is_some());
+    let retry_token = app.active_sync_cancel.clone().unwrap();
+    app.handle_key_event(press(KeyCode::Esc));
+    app.handle_key_event(press(KeyCode::Tab));
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(retry_token.is_cancelled());
+    assert!(!app.should_quit);
+
+    // Second q force-quits immediately without blocking on cooperative cancellation.
+    app.handle_key_event(press(KeyCode::Char('q')));
+    assert!(app.should_quit);
+}
+
+#[sqlx::test(migrations = "../../migrations/postgres")]
+async fn stage4_live_progress_streaming_with_spawn_effect_with_progress(pool: PgPool) {
+    let server_url = spawn_test_server(pool, "boot-secret-progress").await;
+    let tmp = TempDir::new().unwrap();
+    let lib_root = tmp.path().join("library");
+    write_minimal_flac(&lib_root.join("Ambient").join("streamed.flac"), [0x88; 16]);
+
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let creds: Arc<dyn CredentialStore> = Arc::new(DesktopCredentialStore::file_only(
+        tmp.path().join("credentials.json"),
+    ));
+    let _device_id = init_device(
+        &store,
+        creds.as_ref(),
+        InitOptions {
+            server_url: &server_url,
+            name: "stage4-live-pc",
+            platform: "linux",
+            library_root: &lib_root,
+            bootstrap_secret: "boot-secret-progress",
+        },
+    )
+    .await
+    .unwrap();
+
+    let backend = TuiBackend::from_store(store, creds);
+    let mut app =
+        TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, true, true).unwrap();
+    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+
+    let initial = app.handle_key_event(press(KeyCode::Enter)).unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel::<AppMessage>();
+    spawn_effect_with_progress(&backend, &tx, Some(&tx), initial);
+
+    let mut progress_count = 0usize;
+    let mut finished = false;
+    while !finished {
+        let msg = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+            .await
+            .expect("timeout waiting for Stage 4 streaming progress")
+            .expect("progress channel closed");
+        if matches!(msg, AppMessage::SyncProgress { .. }) {
+            progress_count += 1;
+        }
+        if let Some(follow_up) = app.apply_message(msg) {
+            spawn_effect_with_progress(&backend, &tx, Some(&tx), follow_up);
+        }
+        finished = matches!(
+            app.onboarding.as_ref().map(|o| &o.sync_status),
+            Some(ReadySyncStatus::Done(_))
+        );
+    }
+
+    assert!(
+        progress_count > 0,
+        "expected live SyncProgress messages from spawn_effect_with_progress"
+    );
+    let (t_done, _) = render_frame(&app, 120, 40);
+    assert!(t_done.contains("SYNC COMPLETE"));
+    assert!(t_done.contains("[Enter] Open Library (View 1)"));
+
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(!app.is_onboarding());
+    let (t_lib, _) = render_frame(&app, 120, 40);
+    assert!(t_lib.contains("streamed.flac"));
 }

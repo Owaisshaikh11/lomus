@@ -1,20 +1,24 @@
 use super::help::{HelpRenderCtx, render_help_overlay};
 use super::library::{LibraryRenderCtx, render_library_view};
+use super::onboarding::{render_cancel_sync_modal, render_seed_reconcile_modal};
 use super::state::{
     ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, Notice, NoticeSeverity,
 };
-use super::text::truncate_end_graphemes;
+use super::sync_progress::SyncLiveState;
+use super::text::{display_width, sanitize_terminal_text, truncate_end_graphemes};
 use super::theme::{Theme, glyphs};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
+use std::time::Instant;
 
 /// Sync + notification banner snapshot displayed in the App Shell header/footer.
 pub struct ShellRenderState<'a> {
     pub active_view: ActiveView,
     pub library: LibraryRenderCtx<'a>,
     pub sync_in_flight: bool,
+    pub sync_progress: Option<&'a SyncLiveState>,
     pub notice: Option<&'a Notice>,
 }
 
@@ -31,9 +35,15 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
         return;
     }
 
+    let now = Instant::now();
     let banner = active_notice_banner(state.library.data, state.notice);
+    let priority_banner = banner
+        .is_some_and(|(_, sev)| matches!(sev, NoticeSeverity::Error | NoticeSeverity::Warning));
+    let show_live_strip = state.sync_in_flight && !priority_banner;
+    let show_strip_row = show_live_strip || banner.is_some();
+
     let mut constraints = vec![Constraint::Length(1)];
-    if banner.is_some() {
+    if show_strip_row {
         constraints.push(Constraint::Length(1));
     }
     constraints.push(Constraint::Min(3));
@@ -48,15 +58,28 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
     render_top_bar(
         frame,
         chunks[idx],
-        state.active_view,
-        state.library.data,
-        state.sync_in_flight,
-        bp,
-        state.library.theme,
+        &TopBarCtx {
+            active: state.active_view,
+            data: state.library.data,
+            sync_in_flight: state.sync_in_flight,
+            sync_progress: state.sync_progress,
+            bp,
+            now,
+            theme: state.library.theme,
+        },
     );
     idx += 1;
 
-    if let Some((text, severity)) = banner {
+    if show_live_strip {
+        render_live_progress_strip(
+            frame,
+            chunks[idx],
+            state.sync_progress,
+            now,
+            state.library.theme,
+        );
+        idx += 1;
+    } else if let Some((text, severity)) = banner {
         render_notice_strip(frame, chunks[idx], text, severity, state.library.theme);
         idx += 1;
     }
@@ -66,12 +89,17 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
 
     match state.active_view {
         ActiveView::Library => render_library_view(frame, body_area, &state.library),
-        ActiveView::SyncAndServe => render_sync_placeholder_view(
+        ActiveView::SyncAndServe => render_sync_view(
             frame,
             body_area,
-            state.library.data,
-            state.sync_in_flight,
-            state.library.theme,
+            &SyncViewCtx {
+                data: state.library.data,
+                sync_in_flight: state.sync_in_flight,
+                sync_progress: state.sync_progress,
+                bp,
+                now,
+                theme: state.library.theme,
+            },
         ),
         ActiveView::Hygiene => render_hygiene_placeholder_view(
             frame,
@@ -97,21 +125,47 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
         state.library.theme,
     );
 
-    if let InputMode::ModalOverlay(ModalKind::Help { scroll }) = *state.library.mode {
-        render_help_overlay(
-            frame,
-            area,
-            &HelpRenderCtx {
-                scroll,
-                view: state.active_view,
-                pane: state.library.focus,
-                batch_active: state.library.batch_panel_active
-                    && !state.library.selected_track_ids.is_empty(),
-                onboarding_stage: None,
-                mode: state.library.mode,
-                theme: state.library.theme,
-            },
-        );
+    match state.library.mode {
+        InputMode::ModalOverlay(ModalKind::Help { scroll }) => {
+            render_help_overlay(
+                frame,
+                area,
+                &HelpRenderCtx {
+                    scroll: *scroll,
+                    view: state.active_view,
+                    pane: state.library.focus,
+                    batch_active: state.library.batch_panel_active
+                        && !state.library.selected_track_ids.is_empty(),
+                    onboarding_stage: None,
+                    mode: state.library.mode,
+                    theme: state.library.theme,
+                },
+            );
+        }
+        InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
+            summary,
+            confirm_focused,
+        }) => {
+            render_seed_reconcile_modal(
+                frame,
+                area,
+                summary,
+                *confirm_focused,
+                state.library.theme,
+            );
+        }
+        InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { confirm_focused }) => {
+            render_cancel_sync_modal(
+                frame,
+                area,
+                state
+                    .sync_progress
+                    .and_then(|p| p.active_phase.map(|ph| ph.label())),
+                *confirm_focused,
+                state.library.theme,
+            );
+        }
+        _ => {}
     }
 }
 
@@ -162,15 +216,26 @@ fn active_notice_banner<'a>(
     notice.map(|n| (n.text.as_str(), n.severity))
 }
 
-fn render_top_bar(
-    frame: &mut Frame<'_>,
-    area: Rect,
+struct TopBarCtx<'a> {
     active: ActiveView,
-    data: &LibraryData,
+    data: &'a LibraryData,
     sync_in_flight: bool,
+    sync_progress: Option<&'a SyncLiveState>,
     bp: Breakpoint,
+    now: Instant,
     theme: Theme,
-) {
+}
+
+fn render_top_bar(frame: &mut Frame<'_>, area: Rect, ctx: &TopBarCtx<'_>) {
+    let TopBarCtx {
+        active,
+        data,
+        sync_in_flight,
+        sync_progress,
+        bp,
+        now,
+        theme,
+    } = *ctx;
     let mut left_spans = vec![Span::styled(
         format!(" {} LOMUS  ", glyphs::ALL_TRACKS),
         theme.accent,
@@ -199,7 +264,19 @@ fn render_top_bar(
             "Uninitialized".to_string(),
         )
     } else if sync_in_flight {
-        (glyphs::SYNCING, theme.info, "Syncing…".to_string())
+        if let Some(prog) = sync_progress {
+            (
+                prog.spinner_glyph(),
+                if prog.cancelling {
+                    theme.status_warning
+                } else {
+                    theme.info
+                },
+                prog.top_bar_label(bp, now),
+            )
+        } else {
+            (glyphs::SYNCING, theme.info, "Syncing…".to_string())
+        }
     } else if data.pending_fs_ops_count > 0 {
         (
             glyphs::WARN,
@@ -230,7 +307,7 @@ fn render_top_bar(
     };
 
     let right_text = format!("{status_glyph} {status_text} ");
-    let right_width = right_text.len() as u16;
+    let right_width = (display_width(&right_text) as u16).min(area.width.saturating_sub(10));
 
     let bar = Layout::default()
         .direction(Direction::Horizontal)
@@ -246,6 +323,24 @@ fn render_top_bar(
         .alignment(Alignment::Right),
         bar[1],
     );
+}
+
+fn render_live_progress_strip(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    sync_progress: Option<&SyncLiveState>,
+    now: Instant,
+    theme: Theme,
+) {
+    let line = if let Some(prog) = sync_progress {
+        prog.render_progress_strip_line(area.width as usize, now, theme)
+    } else {
+        Line::from(vec![
+            Span::styled(format!(" {} ", glyphs::SYNCING), theme.info),
+            Span::styled("Syncing Catalog & Library Root…", theme.accent_soft),
+        ])
+    };
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn render_notice_strip(
@@ -288,7 +383,8 @@ fn render_footer(
         | InputMode::ModalOverlay(ModalKind::RenamePlaylist { .. }) => ("Enter Save", "Esc Cancel"),
         InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone { .. })
-        | InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile { .. }) => {
+        | InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile { .. })
+        | InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { .. }) => {
             ("Tab Switch Button · Enter Confirm", "Esc Cancel")
         }
         InputMode::ModalOverlay(_) => ("Enter Select", "Esc Close"),
@@ -337,13 +433,24 @@ fn render_footer(
     );
 }
 
-fn render_sync_placeholder_view(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    data: &LibraryData,
+struct SyncViewCtx<'a> {
+    data: &'a LibraryData,
     sync_in_flight: bool,
+    sync_progress: Option<&'a SyncLiveState>,
+    bp: Breakpoint,
+    now: Instant,
     theme: Theme,
-) {
+}
+
+fn render_sync_view(frame: &mut Frame<'_>, area: Rect, ctx: &SyncViewCtx<'_>) {
+    let SyncViewCtx {
+        data,
+        sync_in_flight,
+        sync_progress,
+        bp,
+        now,
+        theme,
+    } = *ctx;
     let (border_type, border_style) = theme.pane_border(true);
     let block = Block::default()
         .borders(Borders::ALL)
@@ -357,39 +464,78 @@ fn render_sync_placeholder_view(
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
-    let lines = vec![
-        Line::from(Span::styled(
-            if sync_in_flight {
-                "Status: Sync in progress…"
-            } else if !data.initialized {
-                "Status: Uninitialized Device (run lomus init or lomus pair)"
-            } else {
-                "Status: Ready (press s to run background sync)"
-            },
-            theme.accent_soft,
-        )),
-        Line::default(),
-        Line::from(format!(
-            "Server URL:       {}",
-            data.server_url.as_deref().unwrap_or("—")
-        )),
-        Line::from(format!("Sync Mode:        {}", data.sync_mode.as_str())),
-        Line::from(format!("Last Pulled Seq:  {}", data.last_pulled_seq)),
-        Line::from(format!(
-            "Pending Outbox:   {} item(s)",
-            data.pending_outbox_count
-        )),
-        Line::from(format!(
-            "Pending FS Ops:   {} item(s)",
-            data.pending_fs_ops_count
-        )),
-        Line::default(),
-        Line::from(Span::styled(
-            "Full interactive LAN P2P discovery & Sync Conflict workspace arrives in #41.",
-            theme.ink_muted,
-        )),
-    ];
+    let max_w = inner.width as usize;
+    let compact = bp == Breakpoint::Narrow || inner.height < 16;
+    let mut lines = Vec::new();
+
+    if sync_in_flight || sync_progress.is_some() {
+        if let Some(prog) = sync_progress {
+            lines.extend(prog.render_status_card_lines(max_w, compact, now, theme));
+        } else {
+            lines.push(Line::from(vec![
+                Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
+                Span::styled("Sync in progress…", theme.info),
+            ]));
+        }
+        lines.push(Line::default());
+    } else if !data.initialized {
+        lines.push(Line::from(vec![
+            Span::styled(format!("{} ", glyphs::WARN), theme.status_warning),
+            Span::styled(
+                "Uninitialized Device (run lomus init or lomus pair)",
+                theme.status_warning,
+            ),
+        ]));
+        lines.push(Line::default());
+    } else {
+        lines.push(Line::from(vec![
+            Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
+            Span::styled("Ready — press s to run background sync", theme.accent_soft),
+        ]));
+        lines.push(Line::default());
+    }
+
+    lines.push(Line::from(vec![
+        Span::styled("Server URL:       ", theme.ink_muted),
+        Span::styled(
+            truncate_end_graphemes(
+                &sanitize_terminal_text(data.server_url.as_deref().unwrap_or("—")),
+                max_w.saturating_sub(18),
+            ),
+            theme.ink_primary,
+        ),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled("Sync Mode:        ", theme.ink_muted),
+        Span::styled(data.sync_mode.as_str(), theme.ink_primary),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled("Last Pulled Seq:  ", theme.ink_muted),
+        Span::styled(data.last_pulled_seq.to_string(), theme.ink_primary),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled("Pending Outbox:   ", theme.ink_muted),
+        Span::styled(
+            format!("{} item(s)", data.pending_outbox_count),
+            theme.ink_primary,
+        ),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled("Pending FS Ops:   ", theme.ink_muted),
+        Span::styled(
+            format!("{} item(s)", data.pending_fs_ops_count),
+            theme.ink_primary,
+        ),
+    ]));
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        "Full interactive LAN P2P discovery & Sync Conflict workspace arrives in #41.",
+        theme.ink_muted,
+    )));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 

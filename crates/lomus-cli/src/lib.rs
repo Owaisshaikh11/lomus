@@ -443,6 +443,7 @@ async fn run_with_confirm_opt(
                 .sync_with(SyncRunOptions {
                     sync_mode: mode.map(Into::into),
                     reconcile_confirm: Some(&confirm_cb),
+                    ..SyncRunOptions::default()
                 })
                 .await
             {

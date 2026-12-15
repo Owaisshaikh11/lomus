@@ -72,11 +72,11 @@ pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
     InitOptions, PairOptions, SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
-    SessionAdapters, SyncOptions, SyncRunOptions, SyncSession, SyncSummary, TransferRetryPolicy,
-    apply_seed_reconciliation, batch_update_tracks, build_pairing_uri, consolidate_duplicates,
-    create_playlist, ignore_duplicate_pair, init_device, list_devices, mint_pairing_code,
-    pair_device, plan_seed_reconciliation, reconcile_seed_library, remove_duplicate_ignore,
-    rename_playlist, resolve_conflict, restore_trashed_track, revoke_device, rotate_tls_identity,
-    sync_device, sync_device_with_options, tombstone_playlist, update_canonical_filename,
-    update_track_tags,
+    SessionAdapters, SyncCancelToken, SyncObserver, SyncOptions, SyncPhase, SyncProgressEvent,
+    SyncRunOptions, SyncSession, SyncSummary, TransferRetryPolicy, apply_seed_reconciliation,
+    batch_update_tracks, build_pairing_uri, consolidate_duplicates, create_playlist,
+    ignore_duplicate_pair, init_device, list_devices, mint_pairing_code, pair_device,
+    plan_seed_reconciliation, reconcile_seed_library, remove_duplicate_ignore, rename_playlist,
+    resolve_conflict, restore_trashed_track, revoke_device, rotate_tls_identity, sync_device,
+    sync_device_with_options, tombstone_playlist, update_canonical_filename, update_track_tags,
 };

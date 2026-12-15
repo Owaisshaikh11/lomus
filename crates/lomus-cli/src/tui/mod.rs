@@ -5,6 +5,7 @@ pub mod library;
 pub mod onboarding;
 pub mod shell;
 pub mod state;
+pub mod sync_progress;
 pub mod text;
 pub mod theme;
 pub mod wordmark;
