@@ -2,9 +2,14 @@ pub mod app;
 pub mod batch;
 pub mod help;
 pub mod library;
+pub mod onboarding;
 pub mod shell;
 pub mod state;
 pub mod text;
 pub mod theme;
+pub mod wordmark;
 
-pub use app::{AppEffect, AppMessage, TuiApp, TuiBackend, run_interactive_tui, spawn_effect};
+pub use app::{
+    AppEffect, AppMessage, ClipboardPort, DirectoryPicker, TuiApp, TuiBackend, run_interactive_tui,
+    run_interactive_tui_with_options, spawn_effect,
+};

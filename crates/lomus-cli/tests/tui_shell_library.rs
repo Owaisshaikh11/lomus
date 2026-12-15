@@ -127,13 +127,9 @@ impl TuiHarness {
         .unwrap();
         session.scan_library().unwrap();
 
-        let backend = TuiBackend {
-            store: store.clone(),
-            credentials: creds,
-            fs_ops: Arc::new(RealFsOps),
-            remote_override: Some(remote),
-            discovery_override: Some(Arc::new(MemoryDeviceDiscovery::new())),
-        };
+        let mut backend = TuiBackend::from_store(store.clone(), creds);
+        backend.remote_override = Some(remote);
+        backend.discovery_override = Some(Arc::new(MemoryDeviceDiscovery::new()));
 
         Self {
             _tmp: tmp,
@@ -153,7 +149,10 @@ fn uninitialized_renders_inline_guidance_and_handles_all_breakpoints_including_0
     for (w, h_rows) in [(140, 40), (100, 30), (60, 24)] {
         app.handle_resize(w, h_rows);
         let text = render_text(&app, w, h_rows);
-        assert!(text.contains("Device not initialized"), "width={w}");
+        assert!(
+            text.contains("Your music, bit-exact across every device."),
+            "width={w}"
+        );
     }
 
     // 0x0 must never panic.
@@ -468,7 +467,10 @@ fn cli_entrypoint_dispatches_bare_and_tui_while_preserving_subcommands() {
 
     let explicit = Cli::try_parse_from(["lomus", "--data-dir", "/tmp/lomus-test", "tui"]).unwrap();
     assert!(explicit.is_tui_command());
-    assert!(matches!(explicit.command, Some(Command::Tui)));
+    assert!(matches!(
+        explicit.command,
+        Some(Command::Tui { welcome: false })
+    ));
     assert_eq!(
         explicit.data_dir.as_deref(),
         Some(Path::new("/tmp/lomus-test"))

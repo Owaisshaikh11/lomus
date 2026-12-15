@@ -39,14 +39,23 @@ pub struct Cli {
 impl Cli {
     /// Returns `true` when bare `lomus` or `lomus tui` should launch the Desktop TUI.
     pub fn is_tui_command(&self) -> bool {
-        matches!(self.command, None | Some(Command::Tui))
+        matches!(self.command, None | Some(Command::Tui { .. }))
+    }
+
+    /// Returns `true` when `lomus tui --welcome` was requested to replay onboarding.
+    pub fn is_welcome_replay(&self) -> bool {
+        matches!(self.command, Some(Command::Tui { welcome: true }))
     }
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Launch the interactive Desktop TUI (default when no subcommand is given).
-    Tui,
+    Tui {
+        /// Replay the first-run Welcome & Device Onboarding flow even when already initialized.
+        #[arg(long)]
+        welcome: bool,
+    },
     /// Register this Device with lomus-server and persist local Library Root state.
     Init {
         #[arg(long, env = "LOMUS_SERVER_URL")]
@@ -265,16 +274,23 @@ async fn run_with_confirm_opt(
     });
 
     let command = match cli.command {
-        None | Some(Command::Tui) => {
-            crate::tui::run_interactive_tui(crate::tui::TuiBackend::from_store(store, credentials))
-                .await?;
+        None => {
+            let backend = crate::tui::TuiBackend::from_store(store, credentials)
+                .with_credential_storage_label(opts.use_os_keyring);
+            crate::tui::run_interactive_tui_with_options(backend, false).await?;
+            return Ok(String::new());
+        }
+        Some(Command::Tui { welcome }) => {
+            let backend = crate::tui::TuiBackend::from_store(store, credentials)
+                .with_credential_storage_label(opts.use_os_keyring);
+            crate::tui::run_interactive_tui_with_options(backend, welcome).await?;
             return Ok(String::new());
         }
         Some(cmd) => cmd,
     };
 
     match command {
-        Command::Tui => unreachable!("handled above"),
+        Command::Tui { .. } => unreachable!("handled above"),
         Command::Init {
             server_url,
             name,

@@ -107,6 +107,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                 pane: state.library.focus,
                 batch_active: state.library.batch_panel_active
                     && !state.library.selected_track_ids.is_empty(),
+                onboarding_stage: None,
                 mode: state.library.mode,
                 theme: state.library.theme,
             },
@@ -114,7 +115,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
     }
 }
 
-fn render_too_small_guard(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
+pub(super) fn render_too_small_guard(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
     let y_pad = area.height.saturating_sub(2) / 2;
     let msg = vec![
         Line::from(Span::styled(
@@ -279,13 +280,15 @@ fn render_footer(
     let (context_hints, right_hint) = match mode {
         InputMode::Filter => ("Type to filter · Enter Keep", "Esc Clear"),
         InputMode::EditField(_) => ("Type tag value · Enter Stage · Tab Next", "Esc Cancel"),
+        InputMode::OnboardingEdit(_) => ("Type value · Tab Next Field · Enter Done", "Esc Cancel"),
         InputMode::ModalOverlay(ModalKind::Help { .. }) => {
             ("j/k Scroll · Ctrl+D/U Page", "?/Esc/q Close")
         }
         InputMode::ModalOverlay(ModalKind::CreatePlaylist { .. })
         | InputMode::ModalOverlay(ModalKind::RenamePlaylist { .. }) => ("Enter Save", "Esc Cancel"),
         InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist { .. })
-        | InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone { .. }) => {
+        | InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone { .. })
+        | InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile { .. }) => {
             ("Tab Switch Button · Enter Confirm", "Esc Cancel")
         }
         InputMode::ModalOverlay(_) => ("Enter Select", "Esc Close"),

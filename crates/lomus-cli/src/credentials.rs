@@ -249,6 +249,21 @@ impl DesktopCredentialStore<OsKeyringPort> {
     }
 }
 
+/// Returns `"OS Keyring"` when an OS secret-service keyring is enabled and reachable, otherwise
+/// `"local 0600 file"`.
+pub fn detect_credential_storage_label(use_os_keyring: bool) -> &'static str {
+    if !use_os_keyring
+        || std::env::var_os("LOMUS_DISABLE_OS_KEYRING").is_some_and(|v| !v.is_empty())
+    {
+        return "local 0600 file";
+    }
+    match OsKeyringPort.get_secret("lomus:probe") {
+        Ok(_) => "OS Keyring",
+        Err(KeyringError::Unavailable(_)) => "local 0600 file",
+        Err(KeyringError::Other(_)) => "OS Keyring",
+    }
+}
+
 impl<K: KeyringPort> DesktopCredentialStore<K> {
     pub fn new(keyring: Option<K>, fallback_credentials_path: impl AsRef<Path>) -> Self {
         Self {
