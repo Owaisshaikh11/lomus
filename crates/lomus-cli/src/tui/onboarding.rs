@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use lomus_core::{SeedReconcilePlan, SeedReconcileSummary, is_supported_audio_file};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Padding, Paragraph, Wrap};
 use std::fs;
@@ -201,6 +202,24 @@ impl OnboardingState {
         self.anim_started_at = None;
     }
 
+    /// Restarts the wordmark intro animation unless reduced motion is active.
+    pub fn restart_animation(&mut self) {
+        if self.reduced_motion {
+            self.settle_animation();
+        } else {
+            self.anim_settled = false;
+            self.anim_elapsed_ms = 0;
+            self.anim_started_at = Some(Instant::now());
+        }
+    }
+
+    /// Returns to Stage 1 Welcome, clearing transient errors and re-triggering the intro animation.
+    pub fn return_to_welcome(&mut self) {
+        self.stage = OnboardingStage::Welcome;
+        self.inline_error = None;
+        self.restart_animation();
+    }
+
     /// Pre-fills blank `ServerUrl` and `BootstrapSecret` fields from explicit optional values.
     pub fn apply_env_prefill(&mut self, server_url: Option<&str>, bootstrap_secret: Option<&str>) {
         if self.server_url.trim().is_empty()
@@ -215,11 +234,18 @@ impl OnboardingState {
         }
     }
 
-    /// Pre-fills blank `ServerUrl` and `BootstrapSecret` from `LOMUS_SERVER_URL` / `LOMUS_BOOTSTRAP_SECRET`.
+    /// Pre-fills blank `ServerUrl` and `BootstrapSecret` from process env, falling back to `.env`.
     pub fn apply_env_defaults(&mut self) {
-        let server_url = std::env::var("LOMUS_SERVER_URL").ok();
-        let bootstrap_secret = std::env::var("LOMUS_BOOTSTRAP_SECRET").ok();
-        self.apply_env_prefill(server_url.as_deref(), bootstrap_secret.as_deref());
+        let env_url = std::env::var("LOMUS_SERVER_URL").ok();
+        let env_secret = std::env::var("LOMUS_BOOTSTRAP_SECRET").ok();
+        self.apply_env_prefill(env_url.as_deref(), env_secret.as_deref());
+
+        if (self.server_url.trim().is_empty() || self.bootstrap_secret.trim().is_empty())
+            && let Ok(contents) = std::fs::read_to_string(".env")
+        {
+            let (dotenv_url, dotenv_secret) = parse_dotenv_onboarding_values(&contents);
+            self.apply_env_prefill(dotenv_url.as_deref(), dotenv_secret.as_deref());
+        }
     }
 
     pub fn tick(&mut self, now: Instant) {
@@ -685,9 +711,15 @@ fn render_stage_welcome(
         return;
     };
     let wm_h = raster.spec.rows;
-    // Wordmark + 1 gap + 1 tagline + 1..2 gap + 4 choice lines (+ optional error)
-    let gap_after_tag: u16 = if area.height >= wm_h + 10 { 2 } else { 1 };
-    let choice_h: u16 = if area.height >= wm_h + 9 { 4 } else { 2 };
+    let show_desc = area.height >= wm_h + 10;
+    let gap_after_tag: u16 = if area.height >= wm_h + 13 {
+        3
+    } else if area.height >= wm_h + 10 {
+        2
+    } else {
+        1
+    };
+    let choice_h: u16 = if show_desc { 5 } else { 2 };
     let total_h = wm_h + 1 + 1 + gap_after_tag + choice_h;
     let top_y = area.y + area.height.saturating_sub(total_h) / 2;
 
@@ -730,7 +762,6 @@ fn render_stage_welcome(
 
     let col_w = area.width.saturating_sub(4).min(56);
     let col_x = area.x + area.width.saturating_sub(col_w) / 2;
-    let show_desc = area.height >= wm_h + 9;
     let choices = [
         (
             "1. Initialize first Device",
@@ -744,11 +775,14 @@ fn render_stage_welcome(
 
     let mut lines = Vec::new();
     for (idx, (title, desc)) in choices.iter().enumerate() {
+        if idx > 0 && show_desc {
+            lines.push(Line::default());
+        }
         let selected = state.welcome_choice == idx;
         let prefix = if selected {
             format!("{} ", glyphs::FOCUS)
         } else {
-            "  ".to_string()
+            "   ".to_string()
         };
         let label = if selected {
             format!(
@@ -756,12 +790,12 @@ fn render_stage_welcome(
                 truncate_end_graphemes(title, col_w.saturating_sub(4) as usize)
             )
         } else {
-            truncate_end_graphemes(title, col_w.saturating_sub(2) as usize)
+            truncate_end_graphemes(title, col_w.saturating_sub(3) as usize)
         };
         let title_style = if selected {
             theme.focused_row
         } else {
-            theme.ink_primary
+            theme.ink_primary.add_modifier(Modifier::BOLD)
         };
         let prefix_style = if selected {
             theme.accent
@@ -779,9 +813,9 @@ fn render_stage_welcome(
                 theme.ink_muted
             };
             lines.push(Line::from(vec![
-                Span::raw("  "),
+                Span::raw("   "),
                 Span::styled(
-                    truncate_end_graphemes(desc, col_w.saturating_sub(2) as usize),
+                    truncate_end_graphemes(desc, col_w.saturating_sub(3) as usize),
                     desc_style,
                 ),
             ]));
@@ -849,21 +883,50 @@ fn render_stage_form(
         height: area.height.saturating_sub(top_pad),
     };
     let header_h = render_compact_header(frame, header_area, subtitle, theme);
+    let form_w = match bp {
+        Breakpoint::Wide | Breakpoint::Medium => area.width.saturating_sub(6).min(74),
+        Breakpoint::Narrow => area.width.saturating_sub(2),
+        Breakpoint::TooSmall => return,
+    };
+
+    let show_top_hint = area.height >= 21;
+    let top_hint_used: u16 = if show_top_hint {
+        let hint_y = header_area.y + header_h + 1;
+        if hint_y < area.y + area.height {
+            let hint_budget = form_w.saturating_sub(2) as usize;
+            let hint = truncate_end_graphemes(stage2_field_hint(state), hint_budget);
+            frame.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled("ℹ ", theme.info),
+                    Span::styled(hint, theme.ink_secondary),
+                ]))
+                .alignment(Alignment::Center),
+                Rect {
+                    x: area.x,
+                    y: hint_y,
+                    width: area.width,
+                    height: 1,
+                },
+            );
+            2
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+
     let after_header_gap: u16 = if area.height >= 22 { 1 } else { 0 };
-    let form_y = header_area.y + header_h + after_header_gap;
+    let form_y = header_area.y + header_h + top_hint_used + after_header_gap;
     if form_y >= area.y + area.height {
         return;
     }
 
-    let form_w = match bp {
-        Breakpoint::Wide | Breakpoint::Medium => area.width.saturating_sub(6).min(72),
-        Breakpoint::Narrow => area.width.saturating_sub(2),
-        Breakpoint::TooSmall => return,
-    };
     let form_x = area.x + area.width.saturating_sub(form_w) / 2;
-    let label_w: usize = if form_w >= 54 { 18 } else { 13 };
+    let label_w: usize = if form_w >= 54 { 21 } else { 15 };
     let val_w = (form_w as usize).saturating_sub(label_w + 1);
     let draw_all_hairlines = area.height >= 23;
+    let sparse_fields = area.height >= 28;
 
     let active_edit = match mode {
         InputMode::OnboardingEdit(edit) => Some(edit),
@@ -879,7 +942,10 @@ fn render_stage_form(
         OnboardingFormField::LibraryRoot,
     ];
 
-    for field in fields {
+    for (field_idx, &field) in fields.iter().enumerate() {
+        if sparse_fields && field_idx > 0 {
+            lines.push(Line::default());
+        }
         let is_focused = state.focused_field == field;
         let is_editing = active_edit.is_some_and(|e| e.field == field);
         let label = match field {
@@ -895,14 +961,17 @@ fn render_stage_form(
         };
 
         let marker = if is_focused { glyphs::FOCUS } else { " " };
-        let label_text = truncate_end_graphemes(label, label_w.saturating_sub(2));
-        let pad_len = label_w.saturating_sub(2 + display_width(&label_text));
+        // Always reserve at least 2 spaces of gutter between label and value column.
+        let label_text = truncate_end_graphemes(label, label_w.saturating_sub(4));
+        let pad_len = label_w
+            .saturating_sub(2 + display_width(&label_text))
+            .max(2);
         let label_span = Span::styled(
             format!("{marker} {label_text}{}", " ".repeat(pad_len)),
             if is_focused {
                 theme.accent_soft
             } else {
-                theme.ink_muted
+                theme.ink_secondary
             },
         );
 
@@ -952,15 +1021,24 @@ fn render_stage_form(
                 };
                 let badge_len = toggle_badge.len() + 1;
                 let text_budget = val_w.saturating_sub(badge_len);
-                let display_val = if raw_val.is_empty() && !is_editing {
+                let mut row_spans = vec![label_span];
+                let used = if raw_val.is_empty() {
                     let placeholder = match state.mode {
                         OnboardingMode::Pair => "6-char code or lomus://pair?...",
                         OnboardingMode::Init => "From server LOMUS_BOOTSTRAP_SECRET",
                     };
-                    Span::styled(
-                        truncate_end_graphemes(placeholder, text_budget),
-                        theme.ink_muted,
-                    )
+                    let ghost_budget = if is_editing {
+                        text_budget.saturating_sub(1)
+                    } else {
+                        text_budget
+                    };
+                    let ghost = truncate_end_graphemes(placeholder, ghost_budget);
+                    let w = display_width(&ghost) + usize::from(is_editing);
+                    if is_editing {
+                        row_spans.push(Span::styled("▏", theme.accent_soft));
+                    }
+                    row_spans.push(Span::styled(ghost, theme.ink_muted));
+                    w
                 } else if state.show_secret {
                     let sanitized = sanitize_terminal_text(raw_val);
                     let mut text =
@@ -968,7 +1046,9 @@ fn render_stage_form(
                     if is_editing {
                         text.push('▏');
                     }
-                    Span::styled(text, theme.ink_primary)
+                    let w = display_width(&text);
+                    row_spans.push(Span::styled(text, theme.ink_primary));
+                    w
                 } else {
                     let char_count = raw_val.chars().count();
                     let masked_len = char_count.min(text_budget.saturating_sub(1));
@@ -976,16 +1056,14 @@ fn render_stage_form(
                     if is_editing {
                         masked.push('▏');
                     }
-                    Span::styled(masked, theme.ink_primary)
+                    let w = display_width(&masked);
+                    row_spans.push(Span::styled(masked, theme.ink_primary));
+                    w
                 };
-                let used = display_width(display_val.content.as_ref());
                 let spacer = val_w.saturating_sub(used + badge_len);
-                lines.push(Line::from(vec![
-                    label_span,
-                    display_val,
-                    Span::raw(" ".repeat(spacer)),
-                    Span::styled(format!(" {toggle_badge}"), theme.info),
-                ]));
+                row_spans.push(Span::raw(" ".repeat(spacer)));
+                row_spans.push(Span::styled(format!(" {toggle_badge}"), theme.info));
+                lines.push(Line::from(row_spans));
                 if draw_all_hairlines || is_focused {
                     lines.push(hairline_row(label_w, val_w, is_focused, theme));
                 }
@@ -1040,7 +1118,8 @@ fn render_stage_form(
                 } else {
                     state.form_field_value(field)
                 };
-                let span = if raw_val.is_empty() && !is_editing {
+                let mut row_spans = vec![label_span];
+                if raw_val.is_empty() {
                     let placeholder = match field {
                         OnboardingFormField::ServerUrl => {
                             "e.g. http://127.0.0.1:8080 or https://music.example.com"
@@ -1048,16 +1127,25 @@ fn render_stage_form(
                         OnboardingFormField::DeviceName => "hostname",
                         _ => "",
                     };
-                    Span::styled(truncate_end_graphemes(placeholder, val_w), theme.ink_muted)
+                    let ghost_budget = if is_editing {
+                        val_w.saturating_sub(1)
+                    } else {
+                        val_w
+                    };
+                    let ghost = truncate_end_graphemes(placeholder, ghost_budget);
+                    if is_editing {
+                        row_spans.push(Span::styled("▏", theme.accent_soft));
+                    }
+                    row_spans.push(Span::styled(ghost, theme.ink_muted));
                 } else {
                     let sanitized = sanitize_terminal_text(raw_val);
                     let mut text = truncate_end_graphemes(&sanitized, val_w.saturating_sub(1));
                     if is_editing {
                         text.push('▏');
                     }
-                    Span::styled(text, theme.ink_primary)
-                };
-                lines.push(Line::from(vec![label_span, span]));
+                    row_spans.push(Span::styled(text, theme.ink_primary));
+                }
+                lines.push(Line::from(row_spans));
                 if draw_all_hairlines || is_focused {
                     lines.push(hairline_row(label_w, val_w, is_focused, theme));
                 }
@@ -1065,10 +1153,6 @@ fn render_stage_form(
         }
     }
 
-    if area.height >= 20 {
-        let hint = truncate_end_graphemes(stage2_field_hint(state), form_w as usize);
-        lines.push(Line::from(Span::styled(hint, theme.ink_muted)));
-    }
     lines.push(Line::default());
 
     let submit_focused = state.focused_field == OnboardingFormField::Submit;
@@ -1158,6 +1242,56 @@ fn stage2_field_hint(state: &OnboardingState) -> &'static str {
             }
         },
     }
+}
+
+/// Parses `LOMUS_SERVER_URL` and `LOMUS_BOOTSTRAP_SECRET` from a `.env` file body.
+pub fn parse_dotenv_onboarding_values(contents: &str) -> (Option<String>, Option<String>) {
+    let mut server_url = None;
+    let mut bootstrap_secret = None;
+    for raw_line in contents.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let line = trimmed
+            .strip_prefix("export")
+            .filter(|rest| rest.chars().next().is_some_and(char::is_whitespace))
+            .map(str::trim_start)
+            .unwrap_or(trimmed);
+        let Some((key, raw_val)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let val = parse_dotenv_scalar(raw_val);
+        if val.is_empty() {
+            continue;
+        }
+        match key {
+            "LOMUS_SERVER_URL" => server_url = Some(val),
+            "LOMUS_BOOTSTRAP_SECRET" => bootstrap_secret = Some(val),
+            _ => {}
+        }
+    }
+    (server_url, bootstrap_secret)
+}
+
+fn parse_dotenv_scalar(raw_val: &str) -> String {
+    let val = raw_val.trim();
+    if let Some(rest) = val.strip_prefix('"')
+        && let Some((inner, _)) = rest.split_once('"')
+    {
+        return inner.to_string();
+    }
+    if let Some(rest) = val.strip_prefix('\'')
+        && let Some((inner, _)) = rest.split_once('\'')
+    {
+        return inner.to_string();
+    }
+    // Strip inline `# comment` on unquoted values.
+    val.split_once(" #")
+        .map_or(val, |(head, _)| head)
+        .trim()
+        .to_string()
 }
 
 fn hairline_row(label_w: usize, val_w: usize, focused: bool, theme: Theme) -> Line<'static> {

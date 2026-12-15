@@ -1,6 +1,7 @@
 use clap::Parser;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use lomus_cli::tui::app::{AppEffect, AppMessage, spawn_effect};
+use lomus_cli::tui::onboarding::parse_dotenv_onboarding_values;
 use lomus_cli::tui::theme::Theme;
 use lomus_cli::tui::{ClipboardPort, DirectoryPicker, TuiApp, TuiBackend};
 use lomus_cli::{Cli, Command, DesktopCredentialStore};
@@ -142,6 +143,17 @@ fn returning_user_gate_routes_uninitialized_to_welcome_and_initialized_to_librar
     assert!(text_uninit.contains("2. Pair with an existing Device"));
     assert!(!text_uninit.contains("replay"));
     assert!(!text_uninit.contains("[NORMAL]"));
+    // Option 1 description and Option 2 title must be separated by a blank spacer row.
+    let uninit_lines: Vec<&str> = text_uninit.lines().collect();
+    let desc1_row = uninit_lines
+        .iter()
+        .position(|l| l.contains("Set up a new Catalog"))
+        .expect("Option 1 description row");
+    let opt2_row = uninit_lines
+        .iter()
+        .position(|l| l.contains("2. Pair with an existing Device"))
+        .expect("Option 2 row");
+    assert!(opt2_row >= desc1_row + 2);
 
     let (_tmp2, init_backend) = initialized_backend();
     let app_init = TuiApp::new(init_backend.clone(), Theme::new(false), 120, 40).unwrap();
@@ -203,6 +215,15 @@ fn stage1_wordmark_breakpoints_animation_skip_no_color_and_size_guards() {
             .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c))
     );
 
+    // Returning from Stage 2 Form back to Welcome restarts the intro animation.
+    app.handle_resize(128, 40);
+    app.handle_key_event(press(KeyCode::Enter)); // into Stage 2 [EDIT]
+    app.handle_key_event(press(KeyCode::Esc)); // Stage 2 [NORMAL]
+    app.handle_key_event(press(KeyCode::Esc)); // back to Stage 1 Welcome
+    assert!(!app.onboarding_animation_settled());
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(app.onboarding_animation_settled());
+
     // 0x0 never panics.
     let (zero_text, _) = render_frame(&app, 0, 0);
     assert!(zero_text.is_empty());
@@ -258,8 +279,16 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     run_effects(&backend, &mut app, default_eff).await;
     let (t_default_init, _) = render_frame(&app, 120, 40);
     assert!(t_default_init.contains("Initialize first Device"));
-    assert!(t_default_init.contains("Bootstrap Secret"));
-    assert!(t_default_init.contains("self-hosted lomus-server"));
+    assert!(t_default_init.contains("Bootstrap Secret   From server LOMUS_BOOTSTRAP_SECRET"));
+    assert!(t_default_init.contains("ℹ Address of your self-hosted lomus-server"));
+    assert!(t_default_init.contains("▏e.g. http://127.0.0.1:8080"));
+
+    // Verify dotenv parsing helper handles quoted/unquoted, export, and comments.
+    let (dotenv_url, dotenv_secret) = parse_dotenv_onboarding_values(
+        "# comment\nexport LOMUS_SERVER_URL=\"http://127.0.0.1:8080\"\nLOMUS_BOOTSTRAP_SECRET='dev-secret' # trailing\n",
+    );
+    assert_eq!(dotenv_url.as_deref(), Some("http://127.0.0.1:8080"));
+    assert_eq!(dotenv_secret.as_deref(), Some("dev-secret"));
 
     // Esc out of [EDIT] -> [NORMAL], then Esc back to Stage 1 Welcome.
     app.handle_key_event(press(KeyCode::Esc));

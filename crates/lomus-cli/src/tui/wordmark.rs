@@ -207,7 +207,7 @@ fn build_monoton_strokes(sub_w: f32) -> Vec<Stroke> {
     } else {
         (3.0 * sy).round() + 0.5
     };
-    let l_x_end = 22.0 * sx;
+    let l_x_end = 24.8 * sx;
     for k in 0..lanes {
         let off = k as f32 * pitch;
         strokes.push(Stroke {

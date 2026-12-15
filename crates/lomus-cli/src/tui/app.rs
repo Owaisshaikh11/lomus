@@ -1064,8 +1064,7 @@ impl TuiApp {
             }
             KeyCode::Esc if !is_repeat => {
                 if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.stage = OnboardingStage::Welcome;
-                    onboarding.inline_error = None;
+                    onboarding.return_to_welcome();
                 }
                 None
             }
@@ -1122,8 +1121,7 @@ impl TuiApp {
                     }
                     OnboardingFormField::Back => {
                         if let Some(onboarding) = self.onboarding.as_mut() {
-                            onboarding.stage = OnboardingStage::Welcome;
-                            onboarding.inline_error = None;
+                            onboarding.return_to_welcome();
                         }
                         None
                     }
@@ -1202,8 +1200,7 @@ impl TuiApp {
             }
             KeyCode::Esc if !is_repeat => {
                 if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.stage = OnboardingStage::Welcome;
-                    onboarding.inline_error = None;
+                    onboarding.return_to_welcome();
                 }
                 None
             }
