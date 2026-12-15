@@ -332,8 +332,7 @@ impl OnboardingState {
         let initial = self.form_field_value(field).to_string();
         OnboardingFieldEditState {
             field,
-            input: TextInput::new(initial.clone()),
-            original_value: initial,
+            input: TextInput::new(initial),
         }
     }
 
@@ -1303,7 +1302,7 @@ fn render_stage_post_init(
         let meta_lines = vec![
             Line::from(vec![
                 Span::styled("Pairing Code  ", theme.ink_muted),
-                Span::styled(qr.code.clone(), theme.accent_soft),
+                Span::styled(sanitize_terminal_text(&qr.code), theme.accent_soft),
             ]),
             Line::from(vec![
                 Span::styled("Pair URI      ", theme.ink_muted),
@@ -1336,7 +1335,7 @@ fn render_stage_post_init(
         let mut stacked = vec![
             Line::from(vec![
                 Span::styled("Code: ", theme.ink_muted),
-                Span::styled(qr.code.clone(), theme.accent_soft),
+                Span::styled(sanitize_terminal_text(&qr.code), theme.accent_soft),
                 Span::raw("  "),
                 expiry_line.spans[0].clone(),
                 expiry_line.spans[1].clone(),
@@ -1405,12 +1404,16 @@ fn render_stage_ready(
         .map(LibraryRootProbe::summary_note)
         .unwrap_or_else(|| "Directory checked".to_string());
 
-    let catalog_label =
-        if matches!(state.sync_status, ReadySyncStatus::Done(_)) || state.catalog_seq > 0 {
-            format!("seq {} · synced", state.catalog_seq)
-        } else {
-            "seq 0 · Seed Reconciliation pending".to_string()
-        };
+    let catalog_label = if matches!(state.sync_status, ReadySyncStatus::Done(_)) {
+        format!("seq {} · synced", state.catalog_seq)
+    } else if state.catalog_seq > 0 {
+        format!(
+            "remote seq {} · Seed Reconciliation pending",
+            state.catalog_seq
+        )
+    } else {
+        "seq 0 · Seed Reconciliation pending".to_string()
+    };
 
     let mut lines = vec![
         Line::from(vec![

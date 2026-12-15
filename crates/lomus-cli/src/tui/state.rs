@@ -360,7 +360,6 @@ pub enum OnboardingFormField {
 pub struct OnboardingFieldEditState {
     pub field: OnboardingFormField,
     pub input: TextInput,
-    pub original_value: String,
 }
 
 /// Active modal dialog isolated from background navigation/shortcuts.

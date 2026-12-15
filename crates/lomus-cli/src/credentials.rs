@@ -96,6 +96,16 @@ pub trait KeyringPort: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OsKeyringPort;
 
+fn is_os_keyring_disabled_by_env() -> bool {
+    std::env::var("LOMUS_DISABLE_OS_KEYRING")
+        .ok()
+        .is_some_and(|v| {
+            let trimmed = v.trim();
+            !trimmed.is_empty()
+                && !matches!(trimmed.to_ascii_lowercase().as_str(), "0" | "false" | "no")
+        })
+}
+
 impl OsKeyringPort {
     fn map_error(err: keyring::Error) -> KeyringError {
         match err {
@@ -108,14 +118,7 @@ impl OsKeyringPort {
     }
 
     fn entry(key: &str) -> Result<keyring::Entry, KeyringError> {
-        if std::env::var("LOMUS_DISABLE_OS_KEYRING")
-            .ok()
-            .is_some_and(|v| {
-                let trimmed = v.trim();
-                !trimmed.is_empty()
-                    && !matches!(trimmed.to_ascii_lowercase().as_str(), "0" | "false" | "no")
-            })
-        {
+        if is_os_keyring_disabled_by_env() {
             return Err(KeyringError::Unavailable(
                 "OS keyring disabled via LOMUS_DISABLE_OS_KEYRING".to_string(),
             ));
@@ -252,9 +255,7 @@ impl DesktopCredentialStore<OsKeyringPort> {
 /// Returns `"OS Keyring"` when an OS secret-service keyring is enabled and reachable, otherwise
 /// `"local 0600 file"`.
 pub fn detect_credential_storage_label(use_os_keyring: bool) -> &'static str {
-    if !use_os_keyring
-        || std::env::var_os("LOMUS_DISABLE_OS_KEYRING").is_some_and(|v| !v.is_empty())
-    {
+    if !use_os_keyring || is_os_keyring_disabled_by_env() {
         return "local 0600 file";
     }
     match OsKeyringPort.get_secret("lomus:probe") {

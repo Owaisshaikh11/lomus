@@ -239,13 +239,7 @@ pub enum AppMessage {
         request_id: u64,
         result: Result<Box<SeedReconcilePlan>, String>,
     },
-    OnboardingReconcileApplied {
-        request_id: u64,
-        result: Result<String, String>,
-        refreshed: Result<LibraryData, String>,
-        probe: Option<LibraryRootProbe>,
-    },
-    OnboardingFirstSyncFinished {
+    OnboardingSyncFinished {
         request_id: u64,
         result: Result<String, String>,
         refreshed: Result<LibraryData, String>,
@@ -697,13 +691,7 @@ impl TuiApp {
                     }
                 }
             }
-            AppMessage::OnboardingReconcileApplied {
-                request_id,
-                result,
-                refreshed,
-                probe,
-            }
-            | AppMessage::OnboardingFirstSyncFinished {
+            AppMessage::OnboardingSyncFinished {
                 request_id,
                 result,
                 refreshed,
@@ -923,9 +911,7 @@ impl TuiApp {
         let onboarding = self.onboarding.as_mut()?;
         if !onboarding.anim_settled {
             onboarding.settle_animation();
-            if matches!(key.code, KeyCode::Char(' ') | KeyCode::Esc) {
-                return None;
-            }
+            return None;
         }
         match key.code {
             KeyCode::Char('q') if !is_repeat => {
@@ -985,19 +971,24 @@ impl TuiApp {
         key: KeyEvent,
         mut edit: OnboardingFieldEditState,
     ) -> Option<AppEffect> {
+        let is_repeat = key.kind == KeyEventKind::Repeat;
         let is_ctrl_r =
             matches!(key.code, KeyCode::Char('r')) && key.modifiers.contains(KeyModifiers::CONTROL);
         let is_ctrl_o =
             matches!(key.code, KeyCode::Char('o')) && key.modifiers.contains(KeyModifiers::CONTROL);
 
         if is_ctrl_r {
-            if let Some(onboarding) = self.onboarding.as_mut() {
+            if !is_repeat && let Some(onboarding) = self.onboarding.as_mut() {
                 onboarding.show_secret = !onboarding.show_secret;
             }
             self.mode = InputMode::OnboardingEdit(edit);
             return None;
         }
         if is_ctrl_o {
+            if is_repeat {
+                self.mode = InputMode::OnboardingEdit(edit);
+                return None;
+            }
             let _ = self.commit_onboarding_field_edit(edit);
             if let Some(onboarding) = self.onboarding.as_mut() {
                 onboarding.focused_field = OnboardingFormField::LibraryRoot;
@@ -1007,14 +998,18 @@ impl TuiApp {
         }
 
         match key.code {
-            KeyCode::Esc => {
+            KeyCode::Esc if !is_repeat => {
                 // Discard uncommitted edits back to [NORMAL] inside Stage 2.
                 self.mode = InputMode::Browse;
                 None
             }
-            KeyCode::Enter => {
+            KeyCode::Enter if !is_repeat => {
                 self.mode = InputMode::Browse;
                 self.commit_onboarding_field_edit(edit)
+            }
+            KeyCode::Esc | KeyCode::Enter => {
+                self.mode = InputMode::OnboardingEdit(edit);
+                None
             }
             KeyCode::Tab | KeyCode::BackTab => {
                 let forward = key.code == KeyCode::Tab;
@@ -1093,7 +1088,17 @@ impl TuiApp {
                 }
                 None
             }
-            KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') => {
+            KeyCode::Left | KeyCode::Right => {
+                if !is_repeat
+                    && let Some(onboarding) = self.onboarding.as_mut()
+                    && onboarding.focused_field == OnboardingFormField::Platform
+                {
+                    onboarding.platform = onboarding.platform.toggle();
+                    onboarding.inline_error = None;
+                }
+                None
+            }
+            KeyCode::Char(' ') if !is_repeat => {
                 if let Some(onboarding) = self.onboarding.as_mut()
                     && onboarding.focused_field == OnboardingFormField::Platform
                 {
@@ -2586,76 +2591,60 @@ pub fn spawn_effect(
                 let _ = tx.send(AppMessage::DirectoryPicked { request_id, result });
             }
             AppEffect::OnboardingInit { request_id, params } => {
-                if let Err(err) = std::fs::create_dir_all(&params.library_root) {
-                    let (refreshed, probe) =
-                        load_data_and_probe(&backend, &params.library_root).await;
-                    let _ = tx.send(AppMessage::OnboardingAuthFinished {
-                        request_id,
-                        mode: OnboardingMode::Init,
-                        result: Err(format!("Cannot prepare Library Root: {err}")),
-                        refreshed,
-                        probe,
-                    });
-                    return;
-                }
-                let result = init_device(
-                    &backend.store,
-                    backend.credentials.as_ref(),
-                    InitOptions {
-                        server_url: &params.server_url,
-                        name: &params.device_name,
-                        platform: &params.platform,
-                        bootstrap_secret: &params.bootstrap_secret,
-                        library_root: &params.library_root,
+                let lib_root = params.library_root.clone();
+                let auth_backend = backend.clone();
+                spawn_onboarding_auth(
+                    &backend,
+                    &tx,
+                    request_id,
+                    OnboardingMode::Init,
+                    lib_root,
+                    async move {
+                        init_device(
+                            &auth_backend.store,
+                            auth_backend.credentials.as_ref(),
+                            InitOptions {
+                                server_url: &params.server_url,
+                                name: &params.device_name,
+                                platform: &params.platform,
+                                bootstrap_secret: &params.bootstrap_secret,
+                                library_root: &params.library_root,
+                            },
+                        )
+                        .await
+                        .map(|resp| resp.catalog_seq)
+                        .map_err(|e| e.to_string())
                     },
                 )
-                .await
-                .map(|resp| resp.catalog_seq)
-                .map_err(|e| e.to_string());
-                let (refreshed, probe) = load_data_and_probe(&backend, &params.library_root).await;
-                let _ = tx.send(AppMessage::OnboardingAuthFinished {
-                    request_id,
-                    mode: OnboardingMode::Init,
-                    result,
-                    refreshed,
-                    probe,
-                });
+                .await;
             }
             AppEffect::OnboardingPair { request_id, params } => {
-                if let Err(err) = std::fs::create_dir_all(&params.library_root) {
-                    let (refreshed, probe) =
-                        load_data_and_probe(&backend, &params.library_root).await;
-                    let _ = tx.send(AppMessage::OnboardingAuthFinished {
-                        request_id,
-                        mode: OnboardingMode::Pair,
-                        result: Err(format!("Cannot prepare Library Root: {err}")),
-                        refreshed,
-                        probe,
-                    });
-                    return;
-                }
-                let result = pair_device(
-                    &backend.store,
-                    backend.credentials.as_ref(),
-                    PairOptions {
-                        server_url: &params.server_url,
-                        code: &params.code,
-                        name: &params.device_name,
-                        platform: &params.platform,
-                        library_root: &params.library_root,
+                let lib_root = params.library_root.clone();
+                let auth_backend = backend.clone();
+                spawn_onboarding_auth(
+                    &backend,
+                    &tx,
+                    request_id,
+                    OnboardingMode::Pair,
+                    lib_root,
+                    async move {
+                        pair_device(
+                            &auth_backend.store,
+                            auth_backend.credentials.as_ref(),
+                            PairOptions {
+                                server_url: &params.server_url,
+                                code: &params.code,
+                                name: &params.device_name,
+                                platform: &params.platform,
+                                library_root: &params.library_root,
+                            },
+                        )
+                        .await
+                        .map(|resp| resp.catalog_seq)
+                        .map_err(|e| e.to_string())
                     },
                 )
-                .await
-                .map(|resp| resp.catalog_seq)
-                .map_err(|e| e.to_string());
-                let (refreshed, probe) = load_data_and_probe(&backend, &params.library_root).await;
-                let _ = tx.send(AppMessage::OnboardingAuthFinished {
-                    request_id,
-                    mode: OnboardingMode::Pair,
-                    result,
-                    refreshed,
-                    probe,
-                });
+                .await;
             }
             AppEffect::MintPairingCode {
                 request_id,
@@ -2693,17 +2682,22 @@ pub fn spawn_effect(
                     let session = backend.open_session()?;
                     let outcome = session.apply_seed_reconciliation(*plan).await?;
                     let summary = session.sync().await?;
-                    Ok::<_, CoreError>(format!(
+                    let mut msg = format!(
                         "Reconciled {} matched / {} quarantined · pulled {} delta(s)",
                         outcome.summary.matched_tracks,
                         outcome.trashed_files,
                         summary.pulled_deltas
-                    ))
+                    );
+                    let deferred = outcome.deferred_fs_ops + summary.deferred_fs_ops;
+                    let mut warnings = outcome.warnings;
+                    warnings.extend(summary.warnings);
+                    append_onboarding_warnings(&mut msg, deferred, &warnings);
+                    Ok::<_, CoreError>(msg)
                 }
                 .await
                 .map_err(|e| e.to_string());
                 let (refreshed, probe) = load_data_and_registered_probe(&backend).await;
-                let _ = tx.send(AppMessage::OnboardingReconcileApplied {
+                let _ = tx.send(AppMessage::OnboardingSyncFinished {
                     request_id,
                     result,
                     refreshed,
@@ -2713,17 +2707,22 @@ pub fn spawn_effect(
             AppEffect::OnboardingFirstSync { request_id } => {
                 let result = async {
                     let session = backend.open_session()?;
-                    session.scan_library()?;
                     let summary = session.sync().await?;
-                    Ok::<_, CoreError>(format!(
+                    let mut msg = format!(
                         "Synced: pushed {}, pulled {}",
                         summary.pushed_mutations, summary.pulled_deltas
-                    ))
+                    );
+                    append_onboarding_warnings(
+                        &mut msg,
+                        summary.deferred_fs_ops,
+                        &summary.warnings,
+                    );
+                    Ok::<_, CoreError>(msg)
                 }
                 .await
                 .map_err(|e| e.to_string());
                 let (refreshed, probe) = load_data_and_registered_probe(&backend).await;
-                let _ = tx.send(AppMessage::OnboardingFirstSyncFinished {
+                let _ = tx.send(AppMessage::OnboardingSyncFinished {
                     request_id,
                     result,
                     refreshed,
@@ -2732,6 +2731,39 @@ pub fn spawn_effect(
             }
         }
     });
+}
+
+async fn spawn_onboarding_auth<F>(
+    backend: &TuiBackend,
+    tx: &mpsc::UnboundedSender<AppMessage>,
+    request_id: u64,
+    mode: OnboardingMode,
+    library_root: PathBuf,
+    auth_future: F,
+) where
+    F: Future<Output = Result<i64, String>>,
+{
+    let result = match std::fs::create_dir_all(&library_root) {
+        Ok(()) => auth_future.await,
+        Err(err) => Err(format!("Cannot prepare Library Root: {err}")),
+    };
+    let (refreshed, probe) = load_data_and_probe(backend, &library_root).await;
+    let _ = tx.send(AppMessage::OnboardingAuthFinished {
+        request_id,
+        mode,
+        result,
+        refreshed,
+        probe,
+    });
+}
+
+fn append_onboarding_warnings(out: &mut String, deferred_fs_ops: usize, warnings: &[String]) {
+    if deferred_fs_ops > 0 {
+        out.push_str(&format!(" · deferred_fs_ops={deferred_fs_ops}"));
+    }
+    for w in warnings {
+        out.push_str(&format!(" · Warning: {w}"));
+    }
 }
 
 async fn load_data_and_probe(

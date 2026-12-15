@@ -159,10 +159,13 @@ fn stage1_wordmark_breakpoints_animation_skip_no_color_and_size_guards() {
         TuiApp::new_with_options(backend.clone(), Theme::new(false), 128, 40, false, false)
             .unwrap();
 
-    // Initially mid-animation at t=0: not yet settled, pressing Space skips/settles immediately.
+    // Initially mid-animation at t=0: not yet settled, pressing Enter skips/settles without submitting.
     assert!(!app.onboarding_animation_settled());
-    app.handle_key_event(press(KeyCode::Char(' ')));
+    app.handle_key_event(press(KeyCode::Enter));
     assert!(app.onboarding_animation_settled());
+    let (settled_text, _) = render_frame(&app, 128, 40);
+    assert!(settled_text.contains("Your music, bit-exact across every device."));
+    assert!(!settled_text.contains("Server URL"));
 
     // Wide (>=120): Braille characters present.
     let (wide_text, _) = render_frame(&app, 128, 40);
@@ -600,6 +603,8 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     let (t_ready, _) = render_frame(&app, 120, 40);
     assert!(t_ready.contains("Device ready"));
     assert!(t_ready.contains("2 audio files detected"));
+    assert!(t_ready.contains("Seed Reconciliation pending"));
+    assert!(!t_ready.contains("synced"));
     assert!(!t_ready.contains("Pair another Device now"));
 
     // Press Enter -> PlanOnboardingReconcile opens ADR-0009 modal with [Cancel] default focus.
