@@ -6,8 +6,11 @@ use ratatui::style::{Color, Modifier, Style};
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
-/// Total duration of the left-to-right Monoton Braille sweep animation (`850ms`).
-pub const WORDMARK_ANIM_MS: u64 = 850;
+/// Total duration of the per-line staggered Monoton Braille sweep animation (`1650ms`).
+pub const WORDMARK_ANIM_MS: u64 = 1650;
+
+/// Phase delay between consecutive parallel Monoton strokes (`lane` `0..=max_lane`).
+const LANE_PHASE_STEP: f32 = 0.14;
 
 const BRAILLE_BITS: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
 
@@ -55,6 +58,7 @@ struct Stroke {
 pub struct WordmarkRaster {
     pub spec: WordmarkSpec,
     sub_w: usize,
+    max_lane: u8,
     active: Vec<bool>,
     lane: Vec<u8>,
     progress: Vec<f32>,
@@ -368,6 +372,7 @@ fn compute_raster(spec: WordmarkSpec) -> WordmarkRaster {
     let mut progress = vec![0.0f32; total];
 
     let strokes = build_monoton_strokes(sub_w as f32);
+    let max_lane = strokes.iter().map(|s| s.lane).max().unwrap_or(0);
     let tol = if spec.mode == WordmarkMode::HalfBlock {
         0.56
     } else if sub_w >= 150 {
@@ -401,6 +406,7 @@ fn compute_raster(spec: WordmarkSpec) -> WordmarkRaster {
     WordmarkRaster {
         spec,
         sub_w,
+        max_lane,
         active,
         lane,
         progress,
@@ -472,6 +478,7 @@ pub fn render_wordmark(
                     let mut bits = 0u8;
                     let mut has_tip = false;
                     let mut top_lane = 0u8;
+                    let lane_span = (1.0 - f32::from(raster.max_lane) * LANE_PHASE_STEP).max(0.25);
 
                     for (dy, bit_row) in BRAILLE_BITS.iter().enumerate() {
                         let sy = r as usize * 4 + dy;
@@ -482,18 +489,16 @@ pub fn render_wordmark(
                                 continue;
                             }
                             let lane = raster.lane[idx];
-                            let phase = lane as f32 * 0.055;
+                            let phase = f32::from(lane) * LANE_PHASE_STEP;
                             let t_lane = if is_static {
                                 1.0
                             } else {
-                                ease_out_cubic(
-                                    ((raw_t - phase) / (1.0 - 3.0 * 0.055)).clamp(0.0, 1.0),
-                                )
+                                ease_out_cubic(((raw_t - phase) / lane_span).clamp(0.0, 1.0))
                             };
                             let prog = raster.progress[idx];
                             if prog <= t_lane {
                                 bits |= bit;
-                                if !is_static && prog >= t_lane - 0.07 {
+                                if !is_static && t_lane < 1.0 && prog >= t_lane - 0.08 {
                                     has_tip = true;
                                 }
                                 if lane > top_lane {

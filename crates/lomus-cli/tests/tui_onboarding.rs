@@ -138,8 +138,10 @@ fn returning_user_gate_routes_uninitialized_to_welcome_and_initialized_to_librar
     assert!(app_uninit.is_onboarding());
     let (text_uninit, _) = render_frame(&app_uninit, 120, 40);
     assert!(text_uninit.contains("Your music, bit-exact across every device."));
-    assert!(text_uninit.contains("Pair with an existing Device"));
-    assert!(text_uninit.contains("Initialize first Device"));
+    assert!(text_uninit.contains("1. Initialize first Device"));
+    assert!(text_uninit.contains("2. Pair with an existing Device"));
+    assert!(!text_uninit.contains("replay"));
+    assert!(!text_uninit.contains("[NORMAL]"));
 
     let (_tmp2, init_backend) = initialized_backend();
     let app_init = TuiApp::new(init_backend.clone(), Theme::new(false), 120, 40).unwrap();
@@ -166,6 +168,12 @@ fn stage1_wordmark_breakpoints_animation_skip_no_color_and_size_guards() {
     let (settled_text, _) = render_frame(&app, 128, 40);
     assert!(settled_text.contains("Your music, bit-exact across every device."));
     assert!(!settled_text.contains("Server URL"));
+    assert!(!settled_text.contains("replay"));
+    assert!(!settled_text.contains("[NORMAL]"));
+
+    // Pressing 'r' on settled Welcome does not replay animation (production removal).
+    app.handle_key_event(press(KeyCode::Char('r')));
+    assert!(app.onboarding_animation_settled());
 
     // Wide (>=120): Braille characters present.
     let (wide_text, _) = render_frame(&app, 128, 40);
@@ -241,7 +249,33 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     let mut app =
         TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, false, true).unwrap();
 
-    // Enter Stage 2 via choice 0 (Pair with an existing Device).
+    // Default choice 0 on Welcome opens Initialize first Device!
+    let default_eff = app.handle_key_event(press(KeyCode::Enter));
+    assert!(matches!(
+        default_eff,
+        Some(AppEffect::ProbeLibraryRoot { .. })
+    ));
+    run_effects(&backend, &mut app, default_eff).await;
+    let (t_default_init, _) = render_frame(&app, 120, 40);
+    assert!(t_default_init.contains("Initialize first Device"));
+    assert!(t_default_init.contains("Bootstrap Secret"));
+    assert!(t_default_init.contains("self-hosted lomus-server"));
+
+    // Esc out of [EDIT] -> [NORMAL], then Esc back to Stage 1 Welcome.
+    app.handle_key_event(press(KeyCode::Esc));
+    app.handle_key_event(press(KeyCode::Esc));
+
+    // Verify env prefill helper populates blank fields and respects already-entered values.
+    if let Some(onboarding) = app.onboarding.as_mut() {
+        onboarding.apply_env_prefill(Some("http://127.0.0.1:8080"), Some("env-secret"));
+        assert_eq!(onboarding.server_url, "http://127.0.0.1:8080");
+        assert_eq!(onboarding.bootstrap_secret, "env-secret");
+        onboarding.server_url.clear();
+        onboarding.bootstrap_secret.clear();
+    }
+
+    // Choose "2. Pair with an existing Device" -> opens Stage 2 in Pair mode.
+    app.handle_key_event(press(KeyCode::Char('2')));
     let eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(matches!(eff, Some(AppEffect::ProbeLibraryRoot { .. })));
     run_effects(&backend, &mut app, eff).await;
@@ -340,12 +374,12 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     assert!(t_err.contains("✗ Server URL must start with http:// or https://"));
     assert!(t_err.contains("PAIR-7788"));
 
-    // Esc in [NORMAL] Stage 2 returns to Stage 1 Welcome; selecting Init opens Bootstrap Secret.
+    // Esc in [NORMAL] Stage 2 returns to Stage 1 Welcome; pressing 1 + Enter opens Init.
     app.handle_key_event(press(KeyCode::Esc));
     let (t_back, _) = render_frame(&app, 120, 40);
     assert!(t_back.contains("Your music, bit-exact across every device."));
 
-    app.handle_key_event(press(KeyCode::Char('2')));
+    app.handle_key_event(press(KeyCode::Char('1')));
     let init_eff = app.handle_key_event(press(KeyCode::Enter));
     run_effects(&backend, &mut app, init_eff).await;
     let (t_init_form, _) = render_frame(&app, 120, 40);
@@ -415,8 +449,7 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
     let mut app =
         TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, false, true).unwrap();
 
-    // Choose "2. Initialize first Device" -> opens Stage 2 in Init mode.
-    app.handle_key_event(press(KeyCode::Char('2')));
+    // Default choice 0 ("1. Initialize first Device") -> opens Stage 2 in Init mode directly.
     let enter_form = app.handle_key_event(press(KeyCode::Enter));
     run_effects(&backend, &mut app, enter_form).await;
 
@@ -498,6 +531,8 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
     let (t_ready, _) = render_frame(&app, 120, 40);
     assert!(t_ready.contains("Device ready"));
     assert!(t_ready.contains("Run First Sync / Seed Reconciliation"));
+    assert!(!t_ready.contains("replay"));
+    assert!(!t_ready.contains("[NORMAL]"));
 
     // Press Enter on clean empty Library -> plans + runs first sync without Confirm modal.
     let sync_eff = app.handle_key_event(press(KeyCode::Enter));
@@ -585,7 +620,8 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
         TuiApp::new_with_options(backend2.clone(), Theme::new(false), 120, 40, false, true)
             .unwrap();
 
-    // Enter Stage 2 (Pair mode) -> fill ServerUrl + Pairing Code + LibraryRoot via Ctrl+O.
+    // Choose "2. Pair with an existing Device" -> fill ServerUrl + Pairing Code + LibraryRoot via Ctrl+O.
+    app.handle_key_event(press(KeyCode::Char('2')));
     let enter_form = app.handle_key_event(press(KeyCode::Enter));
     run_effects(&backend2, &mut app, enter_form).await;
     type_str(&mut app, &server_url);

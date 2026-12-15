@@ -45,13 +45,12 @@ pub fn help_lines_with_onboarding(
         match stage {
             OnboardingStage::Welcome => {
                 lines.push(section("ONBOARDING — WELCOME (STAGE 1)"));
-                lines.push(row("1 / 2 / ↑ / ↓", "Choose Pair or Initialize Device"));
+                lines.push(row("1 / 2 / ↑ / ↓", "Choose Initialize or Pair Device"));
                 lines.push(row("Enter", "Open connection form (or skip animation)"));
                 lines.push(row(
                     "Space / Esc",
                     "Skip intro animation (or return to Library)",
                 ));
-                lines.push(row("r", "Replay wordmark reveal animation"));
                 lines.push(row("l", "Return to Library (when launched via --welcome)"));
             }
             OnboardingStage::Form => {
@@ -74,7 +73,6 @@ pub fn help_lines_with_onboarding(
                 lines.push(section("ONBOARDING — DEVICE READY (STAGE 4)"));
                 lines.push(row("Enter", "Plan Seed Reconciliation / run First Sync"));
                 lines.push(row("l", "Open Library View (1)"));
-                lines.push(row("r", "Replay Welcome & Onboarding"));
             }
         }
         lines.push(Line::default());

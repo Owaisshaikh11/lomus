@@ -164,7 +164,7 @@ impl OnboardingState {
         let lib_root_str = lib_root_path.to_string_lossy().into_owned();
         Self {
             stage: OnboardingStage::Welcome,
-            mode: OnboardingMode::Pair,
+            mode: OnboardingMode::Init,
             welcome_choice: 0,
             anim_started_at: (!static_intro).then(Instant::now),
             anim_elapsed_ms: if static_intro { WORDMARK_ANIM_MS } else { 0 },
@@ -201,15 +201,25 @@ impl OnboardingState {
         self.anim_started_at = None;
     }
 
-    pub fn replay_animation(&mut self) {
-        self.inline_error = None;
-        if self.reduced_motion {
-            self.settle_animation();
-        } else {
-            self.anim_settled = false;
-            self.anim_elapsed_ms = 0;
-            self.anim_started_at = Some(Instant::now());
+    /// Pre-fills blank `ServerUrl` and `BootstrapSecret` fields from explicit optional values.
+    pub fn apply_env_prefill(&mut self, server_url: Option<&str>, bootstrap_secret: Option<&str>) {
+        if self.server_url.trim().is_empty()
+            && let Some(url) = server_url.map(str::trim).filter(|s| !s.is_empty())
+        {
+            self.server_url = url.to_string();
         }
+        if self.bootstrap_secret.trim().is_empty()
+            && let Some(secret) = bootstrap_secret.map(str::trim).filter(|s| !s.is_empty())
+        {
+            self.bootstrap_secret = secret.to_string();
+        }
+    }
+
+    /// Pre-fills blank `ServerUrl` and `BootstrapSecret` from `LOMUS_SERVER_URL` / `LOMUS_BOOTSTRAP_SECRET`.
+    pub fn apply_env_defaults(&mut self) {
+        let server_url = std::env::var("LOMUS_SERVER_URL").ok();
+        let bootstrap_secret = std::env::var("LOMUS_BOOTSTRAP_SECRET").ok();
+        self.apply_env_prefill(server_url.as_deref(), bootstrap_secret.as_deref());
     }
 
     pub fn tick(&mut self, now: Instant) {
@@ -718,17 +728,17 @@ fn render_stage_welcome(
         return;
     }
 
-    let col_w = area.width.saturating_sub(4).min(54);
+    let col_w = area.width.saturating_sub(4).min(56);
     let col_x = area.x + area.width.saturating_sub(col_w) / 2;
     let show_desc = area.height >= wm_h + 9;
     let choices = [
         (
-            "Pair with an existing Device",
-            "Scan or enter a one-time pairing code",
+            "1. Initialize first Device",
+            "Set up a new Catalog on your self-hosted server",
         ),
         (
-            "Initialize first Device",
-            "Set up a new Catalog on your server",
+            "2. Pair with an existing Device",
+            "Scan or enter a one-time pairing code",
         ),
     ];
 
@@ -740,8 +750,16 @@ fn render_stage_welcome(
         } else {
             "  ".to_string()
         };
+        let label = if selected {
+            format!(
+                " {} ",
+                truncate_end_graphemes(title, col_w.saturating_sub(4) as usize)
+            )
+        } else {
+            truncate_end_graphemes(title, col_w.saturating_sub(2) as usize)
+        };
         let title_style = if selected {
-            theme.accent_soft
+            theme.focused_row
         } else {
             theme.ink_primary
         };
@@ -752,17 +770,19 @@ fn render_stage_welcome(
         };
         lines.push(Line::from(vec![
             Span::styled(prefix, prefix_style),
-            Span::styled(
-                truncate_end_graphemes(title, col_w.saturating_sub(2) as usize),
-                title_style,
-            ),
+            Span::styled(label, title_style),
         ]));
         if show_desc {
+            let desc_style = if selected {
+                theme.ink_secondary
+            } else {
+                theme.ink_muted
+            };
             lines.push(Line::from(vec![
                 Span::raw("  "),
                 Span::styled(
                     truncate_end_graphemes(desc, col_w.saturating_sub(2) as usize),
-                    theme.ink_muted,
+                    desc_style,
                 ),
             ]));
         }
@@ -934,8 +954,8 @@ fn render_stage_form(
                 let text_budget = val_w.saturating_sub(badge_len);
                 let display_val = if raw_val.is_empty() && !is_editing {
                     let placeholder = match state.mode {
-                        OnboardingMode::Pair => "code or lomus://pair?...",
-                        OnboardingMode::Init => "LOMUS_BOOTSTRAP_SECRET",
+                        OnboardingMode::Pair => "6-char code or lomus://pair?...",
+                        OnboardingMode::Init => "From server LOMUS_BOOTSTRAP_SECRET",
                     };
                     Span::styled(
                         truncate_end_graphemes(placeholder, text_budget),
@@ -1022,7 +1042,9 @@ fn render_stage_form(
                 };
                 let span = if raw_val.is_empty() && !is_editing {
                     let placeholder = match field {
-                        OnboardingFormField::ServerUrl => "https://music.example.com",
+                        OnboardingFormField::ServerUrl => {
+                            "e.g. http://127.0.0.1:8080 or https://music.example.com"
+                        }
                         OnboardingFormField::DeviceName => "hostname",
                         _ => "",
                     };
@@ -1043,6 +1065,10 @@ fn render_stage_form(
         }
     }
 
+    if area.height >= 20 {
+        let hint = truncate_end_graphemes(stage2_field_hint(state), form_w as usize);
+        lines.push(Line::from(Span::styled(hint, theme.ink_muted)));
+    }
     lines.push(Line::default());
 
     let submit_focused = state.focused_field == OnboardingFormField::Submit;
@@ -1105,6 +1131,33 @@ fn render_stage_form(
             height: avail_h,
         },
     );
+}
+
+fn stage2_field_hint(state: &OnboardingState) -> &'static str {
+    match state.focused_field {
+        OnboardingFormField::ServerUrl => {
+            "Address of your self-hosted lomus-server (or set LOMUS_SERVER_URL)"
+        }
+        OnboardingFormField::SecretOrCode => match state.mode {
+            OnboardingMode::Init => {
+                "Admin secret from server LOMUS_BOOTSTRAP_SECRET env (1st device only)"
+            }
+            OnboardingMode::Pair => "Enter 6-char code or paste a full lomus://pair?... URI",
+        },
+        OnboardingFormField::DeviceName => "Friendly name shown in your Catalog Devices list",
+        OnboardingFormField::Platform => "Host OS platform recorded for this Device",
+        OnboardingFormField::LibraryRoot => {
+            "Audio folder on disk (stored independently from --data-dir)"
+        }
+        OnboardingFormField::Submit | OnboardingFormField::Back => match state.mode {
+            OnboardingMode::Init => {
+                "First-time setup registers this Device using your server bootstrap secret"
+            }
+            OnboardingMode::Pair => {
+                "Pair using a one-time code minted from an already-initialized Device"
+            }
+        },
+    }
 }
 
 fn hairline_row(label_w: usize, val_w: usize, focused: bool, theme: Theme) -> Line<'static> {
@@ -1636,13 +1689,18 @@ fn render_onboarding_footer(
     bp: Breakpoint,
     theme: Theme,
 ) {
-    let pill = format!(" {} ", mode.footer_pill());
+    let show_mode_pill = state.stage == OnboardingStage::Form || !matches!(mode, InputMode::Browse);
+    let pill = if show_mode_pill {
+        format!(" {} ", mode.footer_pill())
+    } else {
+        String::new()
+    };
     let (hints, right) = match state.stage {
         OnboardingStage::Welcome => {
             let h = if bp == Breakpoint::Narrow {
-                "1–2 select · Enter go · r replay"
+                "1–2 select · Enter continue"
             } else {
-                "1–2 / ↑↓ select · Enter continue · r replay · q quit"
+                "1–2 / ↑↓ select · Enter continue · q quit"
             };
             let r = if state.replayed_from_initialized {
                 "l Library · ? Help"
@@ -1662,24 +1720,26 @@ fn render_onboarding_footer(
             ),
         },
         OnboardingStage::PostInitGate => ("↑↓ select · Enter confirm · c copy URI", "Esc Back"),
-        OnboardingStage::DeviceReady => (
-            "Enter Seed Reconciliation · l Open Library · r replay",
-            "q Quit",
-        ),
+        OnboardingStage::DeviceReady => ("Enter Seed Reconciliation · l Open Library", "q Quit"),
     };
 
     let right_str = format!(" {right} ");
-    let reserved = display_width(&pill) + display_width(&right_str) + 2;
+    let pill_gap = if pill.is_empty() { 1 } else { 2 };
+    let reserved = display_width(&pill) + display_width(&right_str) + pill_gap;
     let center_budget = (area.width as usize).saturating_sub(reserved);
     let center = truncate_end_graphemes(hints, center_budget);
     let center_pad = center_budget.saturating_sub(display_width(&center));
 
-    let line = Line::from(vec![
-        Span::styled(pill, theme.batch_badge),
-        Span::raw(" "),
-        Span::styled(center, theme.ink_muted),
-        Span::raw(" ".repeat(center_pad)),
-        Span::styled(right_str, theme.keycap),
-    ]);
+    let mut spans = Vec::new();
+    if !pill.is_empty() {
+        spans.push(Span::styled(pill, theme.batch_badge));
+        spans.push(Span::raw(" "));
+    } else {
+        spans.push(Span::raw(" "));
+    }
+    spans.push(Span::styled(center, theme.ink_muted));
+    spans.push(Span::raw(" ".repeat(center_pad)));
+    spans.push(Span::styled(right_str, theme.keycap));
+    let line = Line::from(spans);
     frame.render_widget(Paragraph::new(line), area);
 }

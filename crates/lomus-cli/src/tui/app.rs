@@ -920,11 +920,6 @@ impl TuiApp {
             KeyCode::Char('?') if !is_repeat => {
                 self.open_help_overlay();
             }
-            KeyCode::Char('r') if !is_repeat => {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.replay_animation();
-                }
-            }
             KeyCode::Char('l') | KeyCode::Esc
                 if !is_repeat && onboarding.replayed_from_initialized =>
             {
@@ -947,9 +942,9 @@ impl TuiApp {
                 let lib_path = {
                     let onboarding = self.onboarding.as_mut()?;
                     onboarding.mode = if onboarding.welcome_choice == 0 {
-                        OnboardingMode::Pair
-                    } else {
                         OnboardingMode::Init
+                    } else {
+                        OnboardingMode::Pair
                     };
                     onboarding.stage = OnboardingStage::Form;
                     onboarding.focused_field = OnboardingFormField::ServerUrl;
@@ -1310,13 +1305,6 @@ impl TuiApp {
             }
             KeyCode::Char('l') if !is_repeat => {
                 self.finish_onboarding_to_library();
-                None
-            }
-            KeyCode::Char('r') if !is_repeat => {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.stage = OnboardingStage::Welcome;
-                    onboarding.replay_animation();
-                }
                 None
             }
             KeyCode::Up
@@ -2476,6 +2464,9 @@ pub async fn run_interactive_tui_with_options(
         force_welcome,
         reduced_motion,
     )?;
+    if let Some(onboarding) = app.onboarding.as_mut() {
+        onboarding.apply_env_defaults();
+    }
 
     let mut terminal = ratatui::init();
     let res = run_tui_loop(&mut terminal, &mut app).await;
