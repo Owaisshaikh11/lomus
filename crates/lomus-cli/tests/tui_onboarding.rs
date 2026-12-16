@@ -11,7 +11,6 @@ use lomus_cli::{Cli, Command, DesktopCredentialStore};
 use lomus_core::{
     BatchTrackUpdate, CredentialStore, InitOptions, LocalStore, MemoryCatalogServer,
     MemoryDeviceDiscovery, RealFsOps, SessionAdapters, SyncPhase, SyncProgressEvent, SyncSession,
-    init_device,
 };
 use lomus_server::{ServerConfig, router};
 use ratatui::Terminal;
@@ -599,9 +598,9 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     let creds1: Arc<dyn CredentialStore> = Arc::new(DesktopCredentialStore::file_only(
         tmp1.path().join("creds1.json"),
     ));
-    init_device(
-        &store1,
-        creds1.as_ref(),
+    let (session1, _resp) = SyncSession::init(
+        store1.clone(),
+        creds1,
         InitOptions {
             server_url: &server_url,
             name: "seed-host",
@@ -612,8 +611,6 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     )
     .await
     .unwrap();
-    let session1 =
-        SyncSession::open_with(store1.clone(), creds1, SessionAdapters::default()).unwrap();
     session1.scan_library().unwrap();
     session1.sync().await.unwrap();
 
@@ -624,16 +621,15 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
         .find(|t| t.canonical_filename == "obsolete.flac")
         .expect("obsolete track in Device 1 store")
         .track_id;
-    lomus_core::batch_update_tracks(
-        &store1,
-        &[obsolete_id],
-        &BatchTrackUpdate {
-            tombstone: true,
-            ..BatchTrackUpdate::default()
-        },
-        &RealFsOps,
-    )
-    .unwrap();
+    session1
+        .batch_update_tracks(
+            &[obsolete_id],
+            &BatchTrackUpdate {
+                tombstone: true,
+                ..BatchTrackUpdate::default()
+            },
+        )
+        .unwrap();
     session1.sync().await.unwrap();
 
     let minted = session1.mint_pairing_code(None).await.unwrap();
@@ -967,9 +963,9 @@ async fn stage4_live_progress_streaming_with_spawn_effect_with_progress(pool: Pg
     let creds: Arc<dyn CredentialStore> = Arc::new(DesktopCredentialStore::file_only(
         tmp.path().join("credentials.json"),
     ));
-    let _device_id = init_device(
-        &store,
-        creds.as_ref(),
+    let (_session, _device_id) = SyncSession::init(
+        store.clone(),
+        creds.clone(),
         InitOptions {
             server_url: &server_url,
             name: "stage4-live-pc",
