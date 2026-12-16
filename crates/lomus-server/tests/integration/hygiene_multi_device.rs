@@ -1,16 +1,15 @@
 use lomus_core::{
-    CoverArtData, DuplicateMatchReason, EmbeddedTags, InitOptions, LocalStore,
-    MemoryCredentialStore, MemoryDeviceDiscovery, MissingTagField, MissingTagTier, RealFsOps,
-    ServeOptions, SyncMode, SyncOptions, consolidate_duplicates, ignore_duplicate_pair,
-    init_device, inspect_audio_file, remove_duplicate_ignore, restore_trashed_track,
-    start_serve_session, sync_device_with_options, update_track_tags,
-    write_tags_to_temp_and_verify,
+    CoverArtData, CredentialStore, DeviceDiscovery, DuplicateMatchReason, EmbeddedTags,
+    InitOptions, LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery, MissingTagField,
+    MissingTagTier, RealFsOps, ServeOptions, SessionAdapters, SyncMode, SyncRunOptions,
+    SyncSession, inspect_audio_file, write_tags_to_temp_and_verify,
 };
 use lomus_server::{ServerConfig, router};
 use sha2::Digest;
 use sqlx::PgPool;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -87,13 +86,18 @@ fn write_minimal_flac(path: &Path, md5: [u8; 16], total_samples: u64) {
     fs::write(path, buf).unwrap();
 }
 
-fn test_sync_opts(discovery: &MemoryDeviceDiscovery) -> SyncOptions<'_> {
-    SyncOptions {
-        fs_ops: &RealFsOps,
+fn test_session_adapters(discovery: Arc<dyn DeviceDiscovery>) -> SessionAdapters {
+    SessionAdapters {
         discovery,
         discovery_timeout: Duration::from_millis(50),
+        ..SessionAdapters::default()
+    }
+}
+
+fn local_only_sync_opts() -> SyncRunOptions<'static> {
+    SyncRunOptions {
         sync_mode: Some(SyncMode::LocalOnly),
-        ..SyncOptions::default()
+        ..SyncRunOptions::default()
     }
 }
 
@@ -103,8 +107,8 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
 ) {
     let base_url = spawn_test_server(pool.clone(), "hygiene-secret").await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
 
     let lib_a = tmp.path().join("lib_a");
     let lib_b = tmp.path().join("lib_b");
@@ -117,9 +121,9 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
 
-    init_device(
-        &store_a,
-        &creds,
+    let (session_a, _) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "desktop-a",
@@ -127,12 +131,13 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
             bootstrap_secret: "hygiene-secret",
             library_root: &lib_a,
         },
+        test_session_adapters(Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (session_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "android-b",
@@ -140,12 +145,13 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
             bootstrap_secret: "hygiene-secret",
             library_root: &lib_b,
         },
+        test_session_adapters(Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    let dev_c = init_device(
-        &store_c,
-        &creds,
+    let (session_c, dev_c) = SyncSession::init_with(
+        store_c,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "laptop-c",
@@ -153,6 +159,7 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
             bootstrap_secret: "hygiene-secret",
             library_root: &lib_c,
         },
+        test_session_adapters(Arc::clone(&discovery)),
     )
     .await
     .unwrap();
@@ -195,11 +202,9 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     let same_a_hash = inspect_audio_file(&same_flac_a_path).unwrap().stream_hash;
     let same_b_hash = inspect_audio_file(&same_flac_b_path).unwrap().stream_hash;
 
-    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(local_only_sync_opts()).await.unwrap();
 
-    let tracks_a = store_a.list_tracks().unwrap();
+    let tracks_a = session_a.store().list_tracks().unwrap();
     let find_id = |codec: &str, hash: &str| -> Uuid {
         tracks_a
             .iter()
@@ -215,32 +220,26 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     let same_b_id = find_id("flac", &same_b_hash);
 
     // Add matching (Title, Artist) tags onto the same-format FLAC pair and sync.
-    update_track_tags(
-        &store_a,
-        same_a_id,
-        &[("title", Some("Solar Echo")), ("artist", Some("Orbital"))],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
-    update_track_tags(
-        &store_a,
-        same_b_id,
-        &[("title", Some("solar echo")), ("artist", Some("ORBITAL"))],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
+    session_a
+        .update_track_tags(
+            same_a_id,
+            &[("title", Some("Solar Echo")), ("artist", Some("Orbital"))],
+            None,
+        )
+        .unwrap();
+    session_a
+        .update_track_tags(
+            same_b_id,
+            &[("title", Some("solar echo")), ("artist", Some("ORBITAL"))],
+            None,
+        )
+        .unwrap();
 
-    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(local_only_sync_opts()).await.unwrap();
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
 
     // Both Device A and Device B detect all three near-duplicate pairs.
-    for store in [&store_a, &store_b] {
+    for store in [session_a.store(), session_b.store()] {
         let pairs = store.detect_near_duplicates().unwrap();
         let actual: Vec<(Uuid, Uuid, DuplicateMatchReason)> = pairs
             .iter()
@@ -320,20 +319,19 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     }
 
     // Device A dismisses the cross-format pair via POST /hygiene/duplicate-ignores.
-    let resp = ignore_duplicate_pair(&store_a, &creds, cross_mp3_id, cross_flac_id)
+    let resp = session_a
+        .ignore_duplicate_pair(cross_mp3_id, cross_flac_id)
         .await
         .unwrap();
     assert_eq!(resp.ignore.track_a_id, cross_flac_id.min(cross_mp3_id));
     assert_eq!(resp.ignore.track_b_id, cross_flac_id.max(cross_mp3_id));
 
     // Device A immediately hides the ignored pair.
-    assert_eq!(store_a.detect_near_duplicates().unwrap().len(), 2);
+    assert_eq!(session_a.store().detect_near_duplicates().unwrap().len(), 2);
 
     // Device B syncs via deltas and also hides the ignored pair.
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
-    assert_eq!(store_b.detect_near_duplicates().unwrap().len(), 2);
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
+    assert_eq!(session_b.store().detect_near_duplicates().unwrap().len(), 2);
 
     // Simulate changelog pruning past Device C's cursor so Device C recovers via 410 Gone + snapshot.
     sqlx::query!(
@@ -344,22 +342,19 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     .await
     .unwrap();
     let _ = dev_c.device_id;
-    sync_device_with_options(&store_c, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
-    assert_eq!(store_c.detect_near_duplicates().unwrap().len(), 2);
+    session_c.sync_with(local_only_sync_opts()).await.unwrap();
+    assert_eq!(session_c.store().detect_near_duplicates().unwrap().len(), 2);
 
     // Device B removes the dismissal via DELETE /hygiene/duplicate-ignores -> re-surfaces on A & B.
-    let removed = remove_duplicate_ignore(&store_b, &creds, cross_flac_id, cross_mp3_id)
+    let removed = session_b
+        .remove_duplicate_ignore(cross_flac_id, cross_mp3_id)
         .await
         .unwrap();
     assert!(removed.removed);
-    assert_eq!(store_b.detect_near_duplicates().unwrap().len(), 3);
+    assert_eq!(session_b.store().detect_near_duplicates().unwrap().len(), 3);
 
-    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
-    assert_eq!(store_a.detect_near_duplicates().unwrap().len(), 3);
+    session_a.sync_with(local_only_sync_opts()).await.unwrap();
+    assert_eq!(session_a.store().detect_near_duplicates().unwrap().len(), 3);
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -367,8 +362,8 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     pool: PgPool,
 ) {
     let base_url = spawn_test_server(pool.clone(), "consolidate-secret").await;
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
 
     let tmp_a = TempDir::new().unwrap();
     let lib_a = tmp_a.path().join("lib-a");
@@ -378,9 +373,9 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     let lib_b = tmp_b.path().join("lib-b");
     let store_b = LocalStore::open(tmp_b.path().join("b.db")).unwrap();
 
-    let dev_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, dev_a) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "desktop-a",
@@ -388,12 +383,13 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
             bootstrap_secret: "consolidate-secret",
             library_root: &lib_a,
         },
+        test_session_adapters(Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    let dev_b = init_device(
-        &store_b,
-        &creds,
+    let (session_b, dev_b) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "laptop-b",
@@ -401,6 +397,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
             bootstrap_secret: "consolidate-secret",
             library_root: &lib_b,
         },
+        test_session_adapters(Arc::clone(&discovery)),
     )
     .await
     .unwrap();
@@ -411,12 +408,11 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
         enable_mdns: true,
         register_tailscale_fallback: false,
     };
-    let _serve_a = start_serve_session(&store_a, &creds, &discovery, p2p_opts.clone())
+    let _serve_a = session_a
+        .start_serve_session(p2p_opts.clone())
         .await
         .unwrap();
-    let _serve_b = start_serve_session(&store_b, &creds, &discovery, p2p_opts)
-        .await
-        .unwrap();
+    let _serve_b = session_b.start_serve_session(p2p_opts).await.unwrap();
 
     // Device B creates the MP3 copy first so it has an earlier date_added, with richer tags + cover art.
     let drop_path_b_roadtrip = lib_b.join("Roadtrip").join("Horizon.mp3");
@@ -431,11 +427,10 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     fs::create_dir_all(lib_b.join("Shared")).unwrap();
     fs::copy(&drop_path_b_roadtrip, &drop_path_b_shared).unwrap();
 
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
 
-    let drop_track = store_b
+    let drop_track = session_b
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -450,24 +445,21 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
         mime_type: "image/png".to_string(),
         bytes: art_bytes,
     };
-    update_track_tags(
-        &store_b,
-        drop_id,
-        &[
-            ("album", Some("Sky LP")),
-            ("genre", Some("Ambient")),
-            ("year", Some("2023")),
-            ("cover_art_hash", Some(&cover_art.art_hash)),
-            ("rating", Some("5")),
-            ("notes", Some("MP3 portable copy")),
-        ],
-        Some(&cover_art),
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
+    session_b
+        .update_track_tags(
+            drop_id,
+            &[
+                ("album", Some("Sky LP")),
+                ("genre", Some("Ambient")),
+                ("year", Some("2023")),
+                ("cover_art_hash", Some(&cover_art.art_hash)),
+                ("rating", Some("5")),
+                ("notes", Some("MP3 portable copy")),
+            ],
+            Some(&cover_art),
+        )
         .unwrap();
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
 
     // Device A adds the FLAC copy later (later date_added), missing album/genre/year/cover_art.
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -483,10 +475,9 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     fs::create_dir_all(lib_a.join("Shared")).unwrap();
     fs::copy(&kept_path_a_fav, &kept_path_a_shared).unwrap();
 
-    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
-    let kept_track = store_a
+    session_a.sync_with(local_only_sync_opts()).await.unwrap();
+    let kept_track = session_a
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -495,29 +486,25 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     let kept_id = kept_track.track_id;
     assert!(drop_track.date_added < kept_track.date_added);
 
-    update_track_tags(
-        &store_a,
-        kept_id,
-        &[("rating", Some("3")), ("notes", Some("Lossless master"))],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
+    session_a
+        .update_track_tags(
+            kept_id,
+            &[("rating", Some("3")), ("notes", Some("Lossless master"))],
+            None,
+        )
         .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(local_only_sync_opts()).await.unwrap();
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
 
     // Register P2P endpoints for Phase 5 blob transfer if needed, then verify duplicate group on A.
     let _ = (dev_a.device_id, dev_b.device_id);
-    let summary_a_before = store_a.query_hygiene_summary().unwrap();
+    let summary_a_before = session_a.store().query_hygiene_summary().unwrap();
     assert_eq!(summary_a_before.duplicate_groups.len(), 1);
     assert_eq!(summary_a_before.duplicate_groups[0].tracks.len(), 2);
 
     // Consolidate & Keep Selected (keep FLAC, drop MP3) on Device A.
-    let resp = consolidate_duplicates(&store_a, &creds, kept_id, &[drop_id], &RealFsOps)
+    let resp = session_a
+        .consolidate_duplicates(kept_id, &[drop_id])
         .await
         .unwrap();
     assert_eq!(resp.kept_track.track_id, kept_id);
@@ -542,14 +529,15 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     );
 
     // Verify personal fields & earliest date_added on Device A.
-    let kept_a_after = store_a
+    let kept_a_after = session_a
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.track_id == kept_id)
         .unwrap();
     assert_eq!(kept_a_after.date_added, drop_track.date_added);
-    let tags_a = store_a.list_track_tags(kept_id).unwrap();
+    let tags_a = session_a.store().list_track_tags(kept_id).unwrap();
     let tag_val = |name: &str| {
         tags_a
             .iter()
@@ -565,7 +553,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     // Dropped MP3 is quarantined into Device A's .lomus/trash/ and removed from Playlists.
     assert!(!lib_a.join("Roadtrip").join("Horizon.mp3").exists());
     assert!(!lib_a.join("Shared").join("Horizon.mp3").exists());
-    let summary_a_after = store_a.query_hygiene_summary().unwrap();
+    let summary_a_after = session_a.store().query_hygiene_summary().unwrap();
     assert!(summary_a_after.duplicate_groups.is_empty());
     assert_eq!(summary_a_after.trash_entries.len(), 1);
     assert_eq!(summary_a_after.trash_entries[0].track_id, drop_id);
@@ -576,9 +564,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     );
 
     // Device B syncs and converges: dropped MP3 trashed, kept FLAC placed into Roadtrip with backfilled tags.
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
     assert!(!drop_path_b_roadtrip.exists());
     assert!(!drop_path_b_shared.exists());
     let kept_b_roadtrip = lib_b.join("Roadtrip").join("Horizon.flac");
@@ -588,18 +574,16 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     assert_eq!(inspected_b.tags.genre.as_deref(), Some("Ambient"));
     assert_eq!(inspected_b.tags.year.as_deref(), Some("2023"));
 
-    let summary_b_after = store_b.query_hygiene_summary().unwrap();
+    let summary_b_after = session_b.store().query_hygiene_summary().unwrap();
     assert!(summary_b_after.duplicate_groups.is_empty());
     assert_eq!(summary_b_after.trash_entries.len(), 1);
     assert_eq!(summary_b_after.trash_entries[0].track_id, drop_id);
 
     // Reversibility: Device A restores the dropped track from .lomus/trash/ into ALL its playlists
     // without creating a false unresolved SyncConflict.
-    let restored = restore_trashed_track(&store_a, &creds, drop_id, &RealFsOps)
-        .await
-        .unwrap();
+    let restored = session_a.restore_trashed_track(drop_id).await.unwrap();
     assert!(restored.deleted_at.is_none());
-    let summary_a_restored = store_a.query_hygiene_summary().unwrap();
+    let summary_a_restored = session_a.store().query_hygiene_summary().unwrap();
     assert!(summary_a_restored.trash_entries.is_empty());
     assert!(summary_a_restored.unresolved_conflicts.is_empty());
     assert_eq!(summary_a_restored.duplicate_groups.len(), 1);
@@ -607,21 +591,28 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     assert!(lib_a.join("Shared").join("Horizon.mp3").exists());
 
     // Device B syncs and also restores Horizon.mp3 from its .lomus/trash/.
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
-    assert!(store_b.list_local_trash().unwrap().is_empty());
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
+    assert!(session_b.store().list_local_trash().unwrap().is_empty());
     assert!(drop_path_b_roadtrip.exists() && drop_path_b_shared.exists());
-    assert_eq!(store_b.detect_duplicate_groups().unwrap().len(), 1);
+    assert_eq!(
+        session_b.store().detect_duplicate_groups().unwrap().len(),
+        1
+    );
 
     // Re-consolidate and verify 30-day trash expiry purges the quarantined file cleanly.
-    consolidate_duplicates(&store_a, &creds, kept_id, &[drop_id], &RealFsOps)
+    session_a
+        .consolidate_duplicates(kept_id, &[drop_id])
         .await
         .unwrap();
-    let trash_entry = store_a.get_local_trash_for_track(drop_id).unwrap().unwrap();
+    let trash_entry = session_a
+        .store()
+        .get_local_trash_for_track(drop_id)
+        .unwrap()
+        .unwrap();
     let trash_file_a = lib_a.join(&trash_entry.trash_relative_path);
     assert!(trash_file_a.exists());
-    let purged = store_a
+    let purged = session_a
+        .store()
         .purge_local_trash(
             &lib_a,
             &RealFsOps,
@@ -630,14 +621,14 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
         .unwrap();
     assert_eq!(purged, 1);
     assert!(!trash_file_a.exists());
-    assert!(store_a.list_local_trash().unwrap().is_empty());
+    assert!(session_a.store().list_local_trash().unwrap().is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
 async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_sync(pool: PgPool) {
     let base_url = spawn_test_server(pool.clone(), "audit-secret").await;
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
 
     let tmp_a = TempDir::new().unwrap();
     let lib_a = tmp_a.path().join("lib-a");
@@ -647,9 +638,9 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
     let lib_b = tmp_b.path().join("lib-b");
     let store_b = LocalStore::open(tmp_b.path().join("b.db")).unwrap();
 
-    init_device(
-        &store_a,
-        &creds,
+    let (session_a, _) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "desktop-a",
@@ -657,12 +648,13 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
             bootstrap_secret: "audit-secret",
             library_root: &lib_a,
         },
+        test_session_adapters(Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (session_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "laptop-b",
@@ -670,6 +662,7 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
             bootstrap_secret: "audit-secret",
             library_root: &lib_b,
         },
+        test_session_adapters(Arc::clone(&discovery)),
     )
     .await
     .unwrap();
@@ -680,9 +673,7 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
         enable_mdns: true,
         register_tailscale_fallback: false,
     };
-    let _serve_a = start_serve_session(&store_a, &creds, &discovery, p2p_opts)
-        .await
-        .unwrap();
+    let _serve_a = session_a.start_serve_session(p2p_opts).await.unwrap();
 
     // 1) Missing Core Tags (no title/artist)
     copy_fixture_with_tags(
@@ -709,26 +700,27 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
         Some("Full Artist"),
     );
 
-    let sync_a = sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    let sync_a = session_a.sync_with(local_only_sync_opts()).await.unwrap();
     assert!(sync_a.pushed_mutations > 0);
 
-    let complete_id = store_a
+    let complete_id = session_a
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.canonical_filename == "complete.m4a")
         .unwrap()
         .track_id;
-    let partial_id = store_a
+    let partial_id = session_a
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.canonical_filename == "partial.mp3")
         .unwrap()
         .track_id;
-    let untagged_id = store_a
+    let untagged_id = session_a
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -742,34 +734,29 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
         mime_type: "image/png".to_string(),
         bytes: art_bytes,
     };
-    update_track_tags(
-        &store_a,
-        complete_id,
-        &[
-            ("album", Some("Complete Album")),
-            ("genre", Some("Indie")),
-            ("year", Some("2025")),
-            ("cover_art_hash", Some(&art.art_hash)),
-        ],
-        Some(&art),
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
+    session_a
+        .update_track_tags(
+            complete_id,
+            &[
+                ("album", Some("Complete Album")),
+                ("genre", Some("Indie")),
+                ("year", Some("2025")),
+                ("cover_art_hash", Some(&art.art_hash)),
+            ],
+            Some(&art),
+        )
         .unwrap();
+    session_a.sync_with(local_only_sync_opts()).await.unwrap();
 
     // Device B syncs without ever blocking on missing core tags or incomplete metadata.
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
     assert!(lib_b.join("Inbox").join("untagged.flac").exists());
     assert!(lib_b.join("Inbox").join("partial.mp3").exists());
     assert!(lib_b.join("Inbox").join("complete.m4a").exists());
 
     for summary in [
-        store_a.query_hygiene_summary().unwrap(),
-        store_b.query_hygiene_summary().unwrap(),
+        session_a.store().query_hygiene_summary().unwrap(),
+        session_b.store().query_hygiene_summary().unwrap(),
     ] {
         assert_eq!(summary.missing_tags.missing_core_tags.len(), 1);
         assert_eq!(
@@ -806,35 +793,32 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
     }
 
     // Device B completes metadata on partial.mp3 and syncs -> incomplete_metadata clears on both.
-    update_track_tags(
-        &store_b,
-        partial_id,
-        &[
-            ("album", Some("Filled LP")),
-            ("genre", Some("Pop")),
-            ("year", Some("2024")),
-            ("cover_art_hash", Some(&art.art_hash)),
-        ],
-        Some(&art),
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_opts(&discovery))
-        .await
+    session_b
+        .update_track_tags(
+            partial_id,
+            &[
+                ("album", Some("Filled LP")),
+                ("genre", Some("Pop")),
+                ("year", Some("2024")),
+                ("cover_art_hash", Some(&art.art_hash)),
+            ],
+            Some(&art),
+        )
         .unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_opts(&discovery))
-        .await
-        .unwrap();
+    session_b.sync_with(local_only_sync_opts()).await.unwrap();
+    session_a.sync_with(local_only_sync_opts()).await.unwrap();
 
     assert!(
-        store_a
+        session_a
+            .store()
             .audit_missing_tags()
             .unwrap()
             .incomplete_metadata
             .is_empty()
     );
     assert!(
-        store_b
+        session_b
+            .store()
             .audit_missing_tags()
             .unwrap()
             .incomplete_metadata
