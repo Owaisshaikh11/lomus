@@ -1,10 +1,10 @@
 use chrono::{Duration, Utc};
 use lomus_core::{
     CatalogDeltasResponse, CatalogEntityType, CatalogMutationsRequest, ConflictKind,
-    ConflictResolution, CoverArtBlob, CoverArtData, CoverArtGcResponse, InitOptions, LocalStore,
-    MemoryCredentialStore, MutationItem, MutationOp, Playlist, PruneConflictsResponse, RealFsOps,
-    ResolveConflictRequest, ResolveConflictResponse, SyncConflict, SyncOptions, Track, TrackTag,
-    init_device, sync_device_with_options, update_track_tags,
+    ConflictResolution, CoverArtBlob, CoverArtData, CoverArtGcResponse, CredentialStore, FsOps,
+    InitOptions, LocalStore, MemoryCredentialStore, MutationItem, MutationOp, Playlist,
+    PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse, SessionAdapters,
+    SyncConflict, SyncSession, Track, TrackTag,
 };
 use lomus_server::r2::{R2Client, R2Config, blob_r2_key};
 use lomus_server::{ServerConfig, router};
@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -118,12 +119,12 @@ async fn server_merges_disjoint_fields_clamps_skew_and_logs_lww_conflicts(pool: 
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds_a = MemoryCredentialStore::new();
-    let creds_b = MemoryCredentialStore::new();
+    let creds_a: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let creds_b: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    let init_a = init_device(
-        &store_a,
-        &creds_a,
+    let (_session_a, init_a) = SyncSession::init(
+        store_a,
+        creds_a,
         InitOptions {
             server_url: &base_url,
             name: "device-a",
@@ -135,9 +136,9 @@ async fn server_merges_disjoint_fields_clamps_skew_and_logs_lww_conflicts(pool: 
     .await
     .unwrap();
 
-    let init_b = init_device(
-        &store_b,
-        &creds_b,
+    let (session_b, init_b) = SyncSession::init(
+        store_b,
+        creds_b,
         InitOptions {
             server_url: &base_url,
             name: "device-b",
@@ -574,10 +575,11 @@ async fn server_merges_disjoint_fields_clamps_skew_and_logs_lww_conflicts(pool: 
         .json()
         .await
         .unwrap();
-    store_b
+    session_b
+        .store()
         .apply_deltas_and_advance_seq(&deltas_resp.deltas, deltas_resp.current_seq)
         .unwrap();
-    let local_conflicts = store_b.list_sync_conflicts(false).unwrap();
+    let local_conflicts = session_b.store().list_sync_conflicts(false).unwrap();
     assert_eq!(local_conflicts.len(), 4);
     assert!(
         local_conflicts
@@ -604,12 +606,12 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds_a = MemoryCredentialStore::new();
-    let creds_b = MemoryCredentialStore::new();
+    let creds_a: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let creds_b: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    let init_a = init_device(
-        &store_a,
-        &creds_a,
+    let (session_a, init_a) = SyncSession::init(
+        store_a,
+        creds_a,
         InitOptions {
             server_url: &base_url,
             name: "pc-a",
@@ -620,9 +622,9 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
     )
     .await
     .unwrap();
-    let init_b = init_device(
-        &store_b,
-        &creds_b,
+    let (session_b, init_b) = SyncSession::init(
+        store_b,
+        creds_b,
         InitOptions {
             server_url: &base_url,
             name: "phone-b",
@@ -759,10 +761,11 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
         .json()
         .await
         .unwrap();
-    store_b
+    session_b
+        .store()
         .apply_deltas_and_advance_seq(&deltas_1.deltas, deltas_1.current_seq)
         .unwrap();
-    let unresolved = store_b.list_sync_conflicts(false).unwrap();
+    let unresolved = session_b.store().list_sync_conflicts(false).unwrap();
     assert_eq!(unresolved.len(), 2);
 
     let genre_conflict = unresolved.iter().find(|c| c.field_name == "genre").unwrap();
@@ -830,11 +833,18 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
         .json()
         .await
         .unwrap();
-    store_a
+    session_a
+        .store()
         .apply_deltas_and_advance_seq(&deltas_a.deltas, deltas_a.current_seq)
         .unwrap();
-    assert_eq!(store_a.list_sync_conflicts(false).unwrap().len(), 0);
-    assert_eq!(store_a.list_sync_conflicts(true).unwrap().len(), 2);
+    assert_eq!(
+        session_a.store().list_sync_conflicts(false).unwrap().len(),
+        0
+    );
+    assert_eq!(
+        session_a.store().list_sync_conflicts(true).unwrap().len(),
+        2
+    );
 
     // 3. Backdate one resolved conflict >30 days ago and verify pruning deletes only the >30d row.
     sqlx::query(
@@ -877,11 +887,11 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, init_a) = SyncSession::init(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "pc-art-a",
@@ -892,9 +902,9 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
     )
     .await
     .unwrap();
-    let init_b = init_device(
-        &store_b,
-        &creds,
+    let (session_b, init_b) = SyncSession::init(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "pc-art-b",
@@ -907,14 +917,10 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
     .unwrap();
 
     // Sync initial track from A -> B.
-    sync_device_with_options(&store_a, &creds, SyncOptions::default())
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, SyncOptions::default())
-        .await
-        .unwrap();
+    session_a.sync().await.unwrap();
+    session_b.sync().await.unwrap();
 
-    let track_id = store_a.list_tracks().unwrap()[0].track_id;
+    let track_id = session_a.store().list_tracks().unwrap()[0].track_id;
     let png_win = minimal_png_bytes(0xAA);
     let hash_win = hex::encode(Sha256::digest(&png_win));
     let art_win = CoverArtData {
@@ -932,17 +938,14 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
     };
 
     // Device A sets art_win (newer) and syncs.
-    update_track_tags(
-        &store_a,
-        track_id,
-        &[("cover_art_hash", Some(&hash_win))],
-        Some(&art_win),
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device_with_options(&store_a, &creds, SyncOptions::default())
-        .await
+    session_a
+        .update_track_tags(
+            track_id,
+            &[("cover_art_hash", Some(&hash_win))],
+            Some(&art_win),
+        )
         .unwrap();
+    session_a.sync().await.unwrap();
 
     // Upload losing art to RustFS (simulating staged losing Cover Art before collision/GC).
     let losing_r2_key = blob_r2_key(lomus_core::BlobKind::CoverArt, &hash_lose);
@@ -1042,10 +1045,8 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
 
     // Also verify Device A syncs, downloads/retains losing cover art locally, and local GC protects it.
     let _ = art_lose;
-    sync_device_with_options(&store_a, &creds, SyncOptions::default())
-        .await
-        .unwrap();
-    let conflicts = store_a.list_sync_conflicts(false).unwrap();
+    session_a.sync().await.unwrap();
+    let conflicts = session_a.store().list_sync_conflicts(false).unwrap();
     assert_eq!(conflicts.len(), 1);
     let conflict_id = conflicts[0].conflict_id;
 
@@ -1097,7 +1098,7 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
     use lofty::picture::{MimeType, Picture, PictureType};
     use lofty::probe::Probe;
     use lofty::tag::{Accessor, Tag};
-    use lomus_core::{inspect_audio_file, scan_library, sync_device};
+    use lomus_core::inspect_audio_file;
     use std::time::{Duration as StdDuration, UNIX_EPOCH};
 
     let r2_cfg = load_rustfs_r2_config();
@@ -1111,11 +1112,11 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    init_device(
-        &store_a,
-        &creds,
+    let (session_a, _) = SyncSession::init(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "device-a",
@@ -1126,9 +1127,9 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (session_b, _) = SyncSession::init(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "device-b",
@@ -1209,17 +1210,17 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
         .set_modified(UNIX_EPOCH + StdDuration::from_secs(1_700_002_000))
         .unwrap();
 
-    scan_library(&store_a, &lib_a).unwrap();
+    session_a.scan_library().unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    scan_library(&store_b, &lib_b).unwrap();
+    session_b.scan_library().unwrap();
 
     // Device A syncs first; Device B must remap its local Track UUID cleanly and emit initial_divergence.
-    sync_device(&store_a, &creds).await.unwrap();
-    sync_device(&store_b, &creds).await.unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a.sync().await.unwrap();
+    session_b.sync().await.unwrap();
+    session_a.sync().await.unwrap();
 
-    let tracks_a = store_a.list_tracks().unwrap();
-    let tracks_b = store_b.list_tracks().unwrap();
+    let tracks_a = session_a.store().list_tracks().unwrap();
+    let tracks_b = session_b.store().list_tracks().unwrap();
     assert_eq!(tracks_a.len(), 1);
     assert_eq!(tracks_b.len(), 1);
     let track_id = tracks_a[0].track_id;
@@ -1237,8 +1238,8 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
         );
     }
 
-    let conflicts_a = store_a.list_sync_conflicts(true).unwrap();
-    let conflicts_b = store_b.list_sync_conflicts(true).unwrap();
+    let conflicts_a = session_a.store().list_sync_conflicts(true).unwrap();
+    let conflicts_b = session_b.store().list_sync_conflicts(true).unwrap();
     assert_eq!(conflicts_a.len(), conflicts_b.len());
     assert!(
         conflicts_b
@@ -1258,39 +1259,37 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
     );
 
     // Part B: Concurrent offline update_track_tags (disjoint + LWW collision).
-    update_track_tags(
-        &store_a,
-        track_id,
-        &[
-            ("genre", Some("Electronic")),
-            ("rating", Some("5")),
-            ("title", Some("LWW A")),
-        ],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a
+        .update_track_tags(
+            track_id,
+            &[
+                ("genre", Some("Electronic")),
+                ("rating", Some("5")),
+                ("title", Some("LWW A")),
+            ],
+            None,
+        )
+        .unwrap();
+    session_a.sync().await.unwrap();
 
     // Sleep slightly to guarantee Device B's offline edit is strictly newer than Device A's.
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    update_track_tags(
-        &store_b,
-        track_id,
-        &[
-            ("album", Some("Night Drive")),
-            ("notes", Some("Late mix")),
-            ("title", Some("LWW B")),
-        ],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
+    session_b
+        .update_track_tags(
+            track_id,
+            &[
+                ("album", Some("Night Drive")),
+                ("notes", Some("Late mix")),
+                ("title", Some("LWW B")),
+            ],
+            None,
+        )
+        .unwrap();
 
-    sync_device(&store_b, &creds).await.unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
+    session_b.sync().await.unwrap();
+    session_a.sync().await.unwrap();
 
-    for store in [&store_a, &store_b] {
+    for store in [session_a.store(), session_b.store()] {
         let tags: HashMap<String, Option<String>> = store
             .list_track_tags(track_id)
             .unwrap()
@@ -1344,23 +1343,26 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
         resolution: Some(ConflictResolution::AcceptWinner),
         resolved_by: None,
     };
-    store_b.record_sync_conflict(&stale_conflict).unwrap();
+    session_b
+        .store()
+        .record_sync_conflict(&stale_conflict)
+        .unwrap();
     assert!(
-        store_b
+        session_b
+            .store()
             .get_sync_conflict(stale_conflict.conflict_id)
             .unwrap()
             .is_some()
     );
 
-    update_track_tags(
-        &store_a,
-        track_id,
-        &[("year", Some("2020")), ("artist", Some("Catalog Artist"))],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a
+        .update_track_tags(
+            track_id,
+            &[("year", Some("2020")), ("artist", Some("Catalog Artist"))],
+            None,
+        )
+        .unwrap();
+    session_a.sync().await.unwrap();
 
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     {
@@ -1376,12 +1378,13 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
         tf.save_to_path(&path_b, WriteOptions::default()).unwrap();
     }
 
-    sync_device(&store_b, &creds).await.unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
+    session_b.sync().await.unwrap();
+    session_a.sync().await.unwrap();
 
     // Unscanned external edit won LWW while disjoint `year` merged and stale conflict pruned.
     assert!(
-        store_b
+        session_b
+            .store()
             .get_sync_conflict(stale_conflict.conflict_id)
             .unwrap()
             .is_none()
@@ -1442,8 +1445,6 @@ impl lomus_core::FsOps for PlaylistLockFsOps {
 async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross_playlist_renames(
     pool: PgPool,
 ) {
-    use lomus_core::{sync_device, update_canonical_filename};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let r2_cfg = load_rustfs_r2_config();
@@ -1457,11 +1458,16 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let locked = Arc::new(AtomicBool::new(false));
+    let lock_fs: Arc<dyn FsOps> = Arc::new(PlaylistLockFsOps {
+        locked_substr: "Roadtrip".to_string(),
+        locked: Arc::clone(&locked),
+    });
 
-    init_device(
-        &store_a,
-        &creds,
+    let (session_a, _) = SyncSession::init(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "device-a",
@@ -1472,15 +1478,19 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (session_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "device-b",
             platform: "windows",
             bootstrap_secret: "sync-secret",
             library_root: &lib_b,
+        },
+        SessionAdapters {
+            fs_ops: lock_fs,
+            ..SessionAdapters::default()
         },
     )
     .await
@@ -1489,11 +1499,12 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
     // Seed Track 1 in two Playlists on A.
     copy_sample_flac(&lib_a.join("Favorites").join("Initial.flac"));
     copy_sample_flac(&lib_a.join("Roadtrip").join("Initial.flac"));
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a.sync().await.unwrap();
     // Device B downloads Track 1 into Favorites and Roadtrip.
-    sync_device(&store_b, &creds).await.unwrap();
+    session_b.sync().await.unwrap();
 
-    let t1 = store_a
+    let t1 = session_a
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -1502,53 +1513,34 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
         .track_id;
 
     // 1. Cross-OS sanitization + atomic rename across BOTH Playlists (with sharing violation recovery on B).
-    let sanitized =
-        update_canonical_filename(&store_a, t1, "Live: Part 1?.flac", &RealFsOps).unwrap();
+    let sanitized = session_a
+        .update_canonical_filename(t1, "Live: Part 1?.flac")
+        .unwrap();
     assert_eq!(sanitized, "Live_ Part 1_.flac");
     assert!(lib_a.join("Favorites").join("Live_ Part 1_.flac").exists());
     assert!(lib_a.join("Roadtrip").join("Live_ Part 1_.flac").exists());
     assert!(!lib_a.join("Favorites").join("Initial.flac").exists());
     assert!(!lib_a.join("Roadtrip").join("Initial.flac").exists());
 
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a.sync().await.unwrap();
 
-    let locked = Arc::new(AtomicBool::new(true));
-    let lock_fs = PlaylistLockFsOps {
-        locked_substr: "Roadtrip".to_string(),
-        locked: Arc::clone(&locked),
-    };
-    let sum_b_locked = sync_device_with_options(
-        &store_b,
-        &creds,
-        SyncOptions {
-            fs_ops: &lock_fs,
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
+    locked.store(true, Ordering::SeqCst);
+    let sum_b_locked = session_b.sync().await.unwrap();
     assert_eq!(sum_b_locked.deferred_fs_ops, 1);
     assert!(lib_b.join("Favorites").join("Live_ Part 1_.flac").exists());
     assert!(lib_b.join("Roadtrip").join("Initial.flac").exists());
 
     locked.store(false, Ordering::SeqCst);
-    let sum_b_unlocked = sync_device_with_options(
-        &store_b,
-        &creds,
-        SyncOptions {
-            fs_ops: &lock_fs,
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
+    let sum_b_unlocked = session_b.sync().await.unwrap();
     assert_eq!(sum_b_unlocked.drained_fs_ops, 1);
     assert!(lib_b.join("Roadtrip").join("Live_ Part 1_.flac").exists());
     assert!(!lib_b.join("Roadtrip").join("Initial.flac").exists());
 
     // 2. Concurrent offline 409 case_collision disambiguation:
     // Device B renames t1 offline to "taken.flac" BEFORE knowing Device A concurrently created "Taken.flac" (distinct stream_hash)!
-    update_canonical_filename(&store_b, t1, "taken.flac", &RealFsOps).unwrap();
+    session_b
+        .update_canonical_filename(t1, "taken.flac")
+        .unwrap();
     let flac_fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -1559,9 +1551,9 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
     let mut distinct_flac = std::fs::read(&flac_fixture).unwrap();
     distinct_flac[26] ^= 0xFF;
     std::fs::write(lib_a.join("Favorites").join("Taken.flac"), distinct_flac).unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a.sync().await.unwrap();
 
-    let sum_b_col = sync_device(&store_b, &creds).await.unwrap();
+    let sum_b_col = session_b.sync().await.unwrap();
     assert!(
         sum_b_col
             .warnings
@@ -1570,7 +1562,8 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
         "expected case_collision disambiguation warning: {:?}",
         sum_b_col.warnings
     );
-    let t1_after = store_b
+    let t1_after = session_b
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -1580,14 +1573,16 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
     assert!(lib_b.join("Favorites").join("taken (2).flac").exists());
     assert!(lib_b.join("Roadtrip").join("taken (2).flac").exists());
 
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a.sync().await.unwrap();
     assert!(lib_a.join("Favorites").join("taken (2).flac").exists());
     assert!(lib_a.join("Roadtrip").join("taken (2).flac").exists());
 
     // 3. Case-only rename across all Playlists on both Devices.
-    update_canonical_filename(&store_a, t1, "Taken (2).flac", &RealFsOps).unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
-    sync_device(&store_b, &creds).await.unwrap();
+    session_a
+        .update_canonical_filename(t1, "Taken (2).flac")
+        .unwrap();
+    session_a.sync().await.unwrap();
+    session_b.sync().await.unwrap();
 
     for root in [&lib_a, &lib_b] {
         for playlist in ["Favorites", "Roadtrip"] {
@@ -1603,7 +1598,7 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
         }
     }
 
-    for trk in store_a.list_tracks().unwrap() {
+    for trk in session_a.store().list_tracks().unwrap() {
         let _ = r2_client
             .delete_object(&blob_r2_key(
                 lomus_core::BlobKind::Track,
