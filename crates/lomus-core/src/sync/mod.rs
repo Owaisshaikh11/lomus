@@ -105,7 +105,7 @@ async fn run_scan_step(
     .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))?
 }
 
-pub(super) async fn run_sync_with_context(
+pub(super) async fn run_sync(
     session: &SyncSessionInner,
     opts: SyncRunOptions<'_>,
 ) -> Result<SyncSummary, CoreError> {

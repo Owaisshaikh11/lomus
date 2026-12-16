@@ -6,7 +6,7 @@ use crate::protocol::{ResolveConflictRequest, ResolveConflictResponse};
 use chrono::Utc;
 use uuid::Uuid;
 
-pub(super) async fn resolve_conflict_with_ctx(
+pub(super) async fn resolve_conflict(
     session: &SyncSessionInner,
     conflict_id: Uuid,
     action: ConflictResolution,

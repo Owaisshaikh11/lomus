@@ -1,10 +1,9 @@
-use super::conflicts::resolve_conflict_with_ctx;
+use super::conflicts::resolve_conflict;
 use super::devices::{
     InitOptions, OnboardingOptions, PairOptions, register_device_with, rotate_tls_identity_with,
 };
 use super::hygiene::{
-    consolidate_duplicates_with_ctx, ignore_duplicate_pair_with_ctx,
-    remove_duplicate_ignore_with_ctx, restore_trashed_track_with_ctx,
+    consolidate_duplicates, ignore_duplicate_pair, remove_duplicate_ignore, restore_trashed_track,
 };
 use super::progress::{SyncCancelToken, SyncObserver, SyncReporter};
 use super::push::{update_canonical_filename_with, update_track_tags_with};
@@ -15,7 +14,7 @@ use super::seed_reconcile::{
 };
 use super::{
     LoadedSyncIdentity, SyncDiskContext, SyncSummary, TransferRetryPolicy, load_sync_identity,
-    run_sync_with_context,
+    run_sync,
 };
 use crate::audio::CoverArtData;
 use crate::credentials::CredentialStore;
@@ -298,10 +297,6 @@ impl SyncSession {
         &self.inner.library_root
     }
 
-    fn disk_context(&self) -> SyncDiskContext<'_> {
-        self.inner.disk_context()
-    }
-
     /// Runs a full trigger-first sync session with default [`SyncRunOptions`].
     pub async fn sync(&self) -> Result<SyncSummary, CoreError> {
         self.sync_with(SyncRunOptions::default()).await
@@ -309,7 +304,7 @@ impl SyncSession {
 
     /// Runs a full trigger-first sync session with per-run [`SyncRunOptions`] while preserving session adapters.
     pub async fn sync_with(&self, opts: SyncRunOptions<'_>) -> Result<SyncSummary, CoreError> {
-        run_sync_with_context(&self.inner, opts).await
+        run_sync(&self.inner, opts).await
     }
 
     /// Builds a non-mutating seed reconciliation plan from `GET /catalog/snapshot` and `<Library Root>`.
@@ -377,7 +372,7 @@ impl SyncSession {
         conflict_id: Uuid,
         action: ConflictResolution,
     ) -> Result<ResolveConflictResponse, CoreError> {
-        resolve_conflict_with_ctx(&self.inner, conflict_id, action).await
+        resolve_conflict(&self.inner, conflict_id, action).await
     }
 
     /// Dismisses a near-duplicate **Track** pair and materializes deltas using the session's `FsOps`.
@@ -386,7 +381,7 @@ impl SyncSession {
         track_a_id: Uuid,
         track_b_id: Uuid,
     ) -> Result<DuplicateIgnoreResponse, CoreError> {
-        ignore_duplicate_pair_with_ctx(&self.inner, track_a_id, track_b_id).await
+        ignore_duplicate_pair(&self.inner, track_a_id, track_b_id).await
     }
 
     /// Removes a dismissed near-duplicate **Track** pair and materializes deltas using the session's `FsOps`.
@@ -395,7 +390,7 @@ impl SyncSession {
         track_a_id: Uuid,
         track_b_id: Uuid,
     ) -> Result<DeleteDuplicateIgnoreResponse, CoreError> {
-        remove_duplicate_ignore_with_ctx(&self.inner, track_a_id, track_b_id).await
+        remove_duplicate_ignore(&self.inner, track_a_id, track_b_id).await
     }
 
     /// Consolidates near-duplicate **Tracks** using the session's `FsOps` and `CatalogRemote`.
@@ -404,12 +399,12 @@ impl SyncSession {
         kept_track_id: Uuid,
         dropped_track_ids: &[Uuid],
     ) -> Result<ConsolidateDuplicatesResponse, CoreError> {
-        consolidate_duplicates_with_ctx(&self.inner, kept_track_id, dropped_track_ids).await
+        consolidate_duplicates(&self.inner, kept_track_id, dropped_track_ids).await
     }
 
     /// Reversibly restores a trashed **Track** using the session's `FsOps` and `CatalogRemote`.
     pub async fn restore_trashed_track(&self, track_id: Uuid) -> Result<Track, CoreError> {
-        restore_trashed_track_with_ctx(&self.inner, track_id).await
+        restore_trashed_track(&self.inner, track_id).await
     }
 
     /// Scans `<Library Root>/<Playlist>/<Track>` audio entries using the session's `FsOps`.
@@ -428,7 +423,7 @@ impl SyncSession {
         updates: &[(&str, Option<&str>)],
         cover_art: Option<&CoverArtData>,
     ) -> Result<Vec<String>, CoreError> {
-        let mut ctx = self.disk_context();
+        let mut ctx = self.inner.disk_context();
         update_track_tags_with(&mut ctx, self.inner.device_id, track_id, updates, cover_art)
     }
 
@@ -438,7 +433,7 @@ impl SyncSession {
         track_id: Uuid,
         new_filename: &str,
     ) -> Result<String, CoreError> {
-        let mut ctx = self.disk_context();
+        let mut ctx = self.inner.disk_context();
         update_canonical_filename_with(&mut ctx, self.inner.device_id, track_id, new_filename)
     }
 
@@ -459,7 +454,7 @@ impl SyncSession {
         playlist_id: Uuid,
         raw_new_name: &str,
     ) -> Result<crate::RenamePlaylistResult, CoreError> {
-        let mut ctx = self.disk_context();
+        let mut ctx = self.inner.disk_context();
         super::library::rename_playlist_with(
             &mut ctx,
             self.inner.device_id,
@@ -470,7 +465,7 @@ impl SyncSession {
 
     /// Tombstones an active **Playlist** using the session's `FsOps`, cascading orphaned **Tracks** to trash.
     pub fn tombstone_playlist(&self, playlist_id: Uuid) -> Result<Vec<String>, CoreError> {
-        let mut ctx = self.disk_context();
+        let mut ctx = self.inner.disk_context();
         super::library::tombstone_playlist_with(&mut ctx, self.inner.device_id, playlist_id)
     }
 
@@ -480,7 +475,7 @@ impl SyncSession {
         track_ids: &[Uuid],
         update: &crate::BatchTrackUpdate<'_>,
     ) -> Result<crate::BatchTrackUpdateResult, CoreError> {
-        let mut ctx = self.disk_context();
+        let mut ctx = self.inner.disk_context();
         super::library::batch_update_tracks_with(&mut ctx, self.inner.device_id, track_ids, update)
     }
 

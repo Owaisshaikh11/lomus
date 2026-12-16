@@ -10,7 +10,7 @@ use crate::protocol::{
 use std::collections::HashSet;
 use uuid::Uuid;
 
-async fn pull_and_materialize_with_ctx(session: &SyncSessionInner) -> Result<(), CoreError> {
+async fn pull_and_materialize(session: &SyncSessionInner) -> Result<(), CoreError> {
     let deltas = pull_deltas(&session.store, session.remote.as_ref()).await?;
     let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(&session.store)?;
     let mut disk_ctx = session.disk_context();
@@ -61,7 +61,7 @@ fn place_track_into_playlists_if_local(
     Ok(())
 }
 
-pub(super) async fn ignore_duplicate_pair_with_ctx(
+pub(super) async fn ignore_duplicate_pair(
     session: &SyncSessionInner,
     track_a_id: Uuid,
     track_b_id: Uuid,
@@ -75,11 +75,11 @@ pub(super) async fn ignore_duplicate_pair_with_ctx(
         })
         .await?;
     session.store.record_duplicate_ignore(&body.ignore)?;
-    pull_and_materialize_with_ctx(session).await?;
+    pull_and_materialize(session).await?;
     Ok(body)
 }
 
-pub(super) async fn remove_duplicate_ignore_with_ctx(
+pub(super) async fn remove_duplicate_ignore(
     session: &SyncSessionInner,
     track_a_id: Uuid,
     track_b_id: Uuid,
@@ -93,11 +93,11 @@ pub(super) async fn remove_duplicate_ignore_with_ctx(
         })
         .await?;
     let _ = session.store.remove_duplicate_ignore(a, b)?;
-    pull_and_materialize_with_ctx(session).await?;
+    pull_and_materialize(session).await?;
     Ok(body)
 }
 
-pub(super) async fn consolidate_duplicates_with_ctx(
+pub(super) async fn consolidate_duplicates(
     session: &SyncSessionInner,
     kept_track_id: Uuid,
     dropped_track_ids: &[Uuid],
@@ -133,19 +133,19 @@ pub(super) async fn consolidate_duplicates_with_ctx(
         })
         .await?;
 
-    pull_and_materialize_with_ctx(session).await?;
+    pull_and_materialize(session).await?;
     place_track_into_playlists_if_local(session, &body.kept_track, &body.merged_playlist_ids)?;
 
     Ok(body)
 }
 
-pub(super) async fn restore_trashed_track_with_ctx(
+pub(super) async fn restore_trashed_track(
     session: &SyncSessionInner,
     track_id: Uuid,
 ) -> Result<Track, CoreError> {
     let body = session.remote.restore_trashed_track(track_id).await?;
 
-    pull_and_materialize_with_ctx(session).await?;
+    pull_and_materialize(session).await?;
     place_track_into_playlists_if_local(session, &body.track, &body.restored_playlist_ids)?;
 
     session
