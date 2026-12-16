@@ -120,12 +120,7 @@ pub fn generate_pairing_code() -> String {
     format!("{first}-{second}")
 }
 
-pub fn normalize_pairing_code(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
-}
+pub use lomus_core::normalize_pairing_code;
 
 pub fn hash_pairing_code(raw: &str) -> String {
     hash_token(&normalize_pairing_code(raw))

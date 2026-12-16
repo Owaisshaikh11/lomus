@@ -58,10 +58,11 @@ pub use protocol::{
     PruneCatalogResponse, PruneConflictsResponse, ResolveConflictRequest, ResolveConflictResponse,
     RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest,
     StageCompleteRequest, StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
+    normalize_pairing_code,
 };
 pub use remote::{
-    BoxFuture, CatalogDeltasFetch, CatalogRemote, HttpCatalogRemote, HttpRetryPolicy,
-    PushMutationsOutcome,
+    BoxFuture, CatalogDeltasFetch, CatalogRemote, DeviceRegistration, HttpCatalogRemote,
+    HttpDeviceRegistration, HttpRetryPolicy, PushMutationsOutcome,
 };
 pub use remote_memory::{MemoryCatalogRemote, MemoryCatalogServer, RemoteFault, RemoteMethod};
 pub use sanitize::{

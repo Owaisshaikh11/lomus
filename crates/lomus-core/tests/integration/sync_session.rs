@@ -5,21 +5,22 @@ use lomus_core::{
     CatalogRemote, CatalogSnapshotResponse, ConflictKind, ConflictResolution,
     ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse, CoreError,
     CreatePairingCodeRequest, CreatePairingCodeResponse, CredentialStore,
-    DeleteDuplicateIgnoreResponse, DevicesListResponse, DuplicateIgnore, DuplicateIgnoreRequest,
-    DuplicateIgnoreResponse, FsOps, LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery,
-    MutationOp, PendingBlobsResponse, Playlist, PlaylistMembership, PresignBlobRequest,
-    PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus, PushMutationsOutcome,
-    RealFsOps, ResolveConflictRequest, ResolveConflictResponse, RestoreTrashedTrackResponse,
-    RevokeDeviceResponse, RotateTlsFingerprintRequest, ServeOptions, SessionAdapters,
-    StageCompleteRequest, StageCompleteResponse, SyncConflict, SyncMode, SyncOptions,
-    SyncRunOptions, SyncSession, Track, TransferRetryPolicy, UpdateDeviceEndpointRequest,
-    inspect_audio_file, sync_device_with_options,
+    DeleteDuplicateIgnoreResponse, DeviceRegistration, DevicesListResponse, DuplicateIgnore,
+    DuplicateIgnoreRequest, DuplicateIgnoreResponse, FsOps, InitDeviceRequest, InitDeviceResponse,
+    InitOptions, LocalStore, MemoryCatalogServer, MemoryCredentialStore, MemoryDeviceDiscovery,
+    MutationOp, PairDeviceRequest, PairOptions, PendingBlobsResponse, Playlist, PlaylistMembership,
+    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus,
+    PushMutationsOutcome, RealFsOps, ResolveConflictRequest, ResolveConflictResponse,
+    RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest, ServeOptions,
+    SessionAdapters, StageCompleteRequest, StageCompleteResponse, SyncConflict, SyncMode,
+    SyncOptions, SyncRunOptions, SyncSession, TlsIdentity, Track, TransferRetryPolicy,
+    UpdateDeviceEndpointRequest, inspect_audio_file, sync_device_with_options,
 };
 use std::collections::VecDeque;
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
@@ -48,6 +49,8 @@ struct RecordingFsOps {
     rename_file_calls: AtomicUsize,
     rename_dir_calls: AtomicUsize,
     remove_file_calls: AtomicUsize,
+    create_dir_all_calls: AtomicUsize,
+    fail_create_dir_all: AtomicBool,
 }
 
 impl FsOps for RecordingFsOps {
@@ -64,6 +67,17 @@ impl FsOps for RecordingFsOps {
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         self.remove_file_calls.fetch_add(1, Ordering::SeqCst);
         RealFsOps.remove_file(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        self.create_dir_all_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_create_dir_all.load(Ordering::SeqCst) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "injected create_dir_all failure",
+            ));
+        }
+        RealFsOps.create_dir_all(path)
     }
 }
 
@@ -395,6 +409,7 @@ fn open_test_session(
             discovery,
             discovery_timeout: Duration::from_millis(50),
             retry_policy: TransferRetryPolicy::default(),
+            ..SessionAdapters::default()
         },
     )
     .unwrap();
@@ -1384,4 +1399,362 @@ async fn seed_reconcile_progress_and_cancel_work_at_session_seam() {
     assert!(recorded.iter().any(|e| {
         e.phase == SyncPhase::ApplyingSeed && e.items_total == Some(1) && e.phase_completed
     }));
+}
+
+struct SpyCredentialStore {
+    inner: MemoryCredentialStore,
+    load_token_calls: AtomicUsize,
+}
+
+impl SpyCredentialStore {
+    fn new() -> Self {
+        Self {
+            inner: MemoryCredentialStore::new(),
+            load_token_calls: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl CredentialStore for SpyCredentialStore {
+    fn save_token(&self, device_id: Uuid, token: &str) -> Result<(), CoreError> {
+        self.inner.save_token(device_id, token)
+    }
+
+    fn load_token(&self, device_id: Uuid) -> Result<Option<String>, CoreError> {
+        self.load_token_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.load_token(device_id)
+    }
+
+    fn save_tls_identity(&self, device_id: Uuid, identity: &TlsIdentity) -> Result<(), CoreError> {
+        self.inner.save_tls_identity(device_id, identity)
+    }
+
+    fn load_tls_identity(&self, device_id: Uuid) -> Result<Option<TlsIdentity>, CoreError> {
+        self.inner.load_tls_identity(device_id)
+    }
+}
+
+#[derive(Default)]
+struct SpyRegistrationState {
+    init_calls: Vec<(String, InitDeviceRequest)>,
+    pair_calls: Vec<(String, PairDeviceRequest)>,
+}
+
+#[derive(Clone)]
+struct SpyDeviceRegistration {
+    state: Arc<Mutex<SpyRegistrationState>>,
+    device_id: Uuid,
+    bearer_token: String,
+}
+
+impl DeviceRegistration for SpyDeviceRegistration {
+    fn init_device<'a>(
+        &'a self,
+        server_url: &'a str,
+        req: &'a InitDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>> {
+        let server_url = server_url.to_string();
+        let req = req.clone();
+        Box::pin(async move {
+            self.state
+                .lock()
+                .unwrap()
+                .init_calls
+                .push((server_url, req));
+            Ok(InitDeviceResponse {
+                device_id: self.device_id,
+                bearer_token: self.bearer_token.clone(),
+                catalog_seq: 0,
+            })
+        })
+    }
+
+    fn pair_device<'a>(
+        &'a self,
+        server_url: &'a str,
+        req: &'a PairDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>> {
+        let server_url = server_url.to_string();
+        let req = req.clone();
+        Box::pin(async move {
+            self.state
+                .lock()
+                .unwrap()
+                .pair_calls
+                .push((server_url, req));
+            Ok(InitDeviceResponse {
+                device_id: self.device_id,
+                bearer_token: self.bearer_token.clone(),
+                catalog_seq: 3,
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn sync_session_init_with_and_pair_with_run_offline_against_memory_server() {
+    let tmp = TempDir::new().unwrap();
+    let server = Arc::new(MemoryCatalogServer::new());
+    server.set_bootstrap_secret("top-secret");
+
+    let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
+    let creds_a = Arc::new(SpyCredentialStore::new());
+    let lib_a = tmp.path().join("lib-a");
+    fs::create_dir_all(&lib_a).unwrap();
+
+    let bad_err = SyncSession::init_with(
+        store_a.clone(),
+        creds_a.clone(),
+        InitOptions {
+            server_url: "https://catalog.example.test/",
+            name: "Linux PC",
+            platform: "linux",
+            bootstrap_secret: "wrong-secret",
+            library_root: &lib_a,
+        },
+        SessionAdapters {
+            registration: Some(server.clone()),
+            discovery: Arc::new(MemoryDeviceDiscovery::default()),
+            ..SessionAdapters::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(bad_err, CoreError::ServerError { status: 401, .. }),
+        "expected 401 on wrong bootstrap secret, got {bad_err:?}"
+    );
+    assert_eq!(store_a.get_device_id().unwrap(), None);
+
+    let (session_a, resp_a) = SyncSession::init_with(
+        store_a.clone(),
+        creds_a.clone(),
+        InitOptions {
+            server_url: "https://catalog.example.test/",
+            name: "Linux PC",
+            platform: "linux",
+            bootstrap_secret: "top-secret",
+            library_root: &lib_a,
+        },
+        SessionAdapters {
+            registration: Some(server.clone()),
+            discovery: Arc::new(MemoryDeviceDiscovery::default()),
+            ..SessionAdapters::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        creds_a.load_token_calls.load(Ordering::SeqCst),
+        0,
+        "init_with must construct SyncSession directly without re-reading credentials"
+    );
+    assert_eq!(session_a.device_id(), resp_a.device_id);
+    assert_eq!(session_a.server_url(), "https://catalog.example.test");
+    assert_eq!(session_a.library_root(), lib_a);
+    assert_eq!(store_a.get_device_id().unwrap(), Some(resp_a.device_id));
+    assert_eq!(
+        creds_a
+            .inner
+            .load_token(resp_a.device_id)
+            .unwrap()
+            .as_deref(),
+        Some(resp_a.bearer_token.as_str())
+    );
+    assert!(
+        creds_a
+            .inner
+            .load_tls_identity(resp_a.device_id)
+            .unwrap()
+            .is_some()
+    );
+
+    let pairing = session_a.mint_pairing_code(Some(120)).await.unwrap();
+
+    let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
+    let creds_b = Arc::new(SpyCredentialStore::new());
+    let lib_b = tmp.path().join("lib-b");
+    fs::create_dir_all(&lib_b).unwrap();
+
+    let (session_b, resp_b) = SyncSession::pair_with(
+        store_b.clone(),
+        creds_b.clone(),
+        PairOptions {
+            server_url: "https://catalog.example.test",
+            code: &pairing.code,
+            name: "Android Phone",
+            platform: "android",
+            library_root: &lib_b,
+        },
+        SessionAdapters {
+            registration: Some(server.clone()),
+            discovery: Arc::new(MemoryDeviceDiscovery::default()),
+            ..SessionAdapters::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        creds_b.load_token_calls.load(Ordering::SeqCst),
+        0,
+        "pair_with must construct SyncSession directly without re-reading credentials"
+    );
+    assert_ne!(resp_b.device_id, resp_a.device_id);
+    assert_eq!(session_b.device_id(), resp_b.device_id);
+
+    // Single-use pairing code cannot be redeemed a second time.
+    let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
+    let creds_c = Arc::new(MemoryCredentialStore::new());
+    let reuse_err = SyncSession::pair_with(
+        store_c,
+        creds_c,
+        PairOptions {
+            server_url: "https://catalog.example.test",
+            code: &pairing.code,
+            name: "Laptop",
+            platform: "windows",
+            library_root: tmp.path(),
+        },
+        SessionAdapters {
+            registration: Some(server.clone()),
+            ..SessionAdapters::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(reuse_err, CoreError::ServerError { status: 410, .. }),
+        "expected 410 on reused pairing code, got {reuse_err:?}"
+    );
+
+    let devices = session_a.list_devices().await.unwrap();
+    assert_eq!(devices.len(), 2);
+    assert!(devices.iter().all(|d| d.tls_fingerprint.is_some()));
+
+    session_a.create_playlist("Warmup").unwrap();
+    session_a.sync().await.unwrap();
+    session_b.sync().await.unwrap();
+    let playlists_b = store_b.list_playlists().unwrap();
+    assert!(playlists_b.iter().any(|p| p.name == "Warmup"));
+}
+
+#[tokio::test]
+async fn sync_session_init_with_and_pair_with_honor_custom_registration_and_remote_adapters() {
+    let tmp = TempDir::new().unwrap();
+    let lib_a = tmp.path().join("lib-a");
+    let lib_b = tmp.path().join("lib-b");
+    fs::create_dir_all(&lib_a).unwrap();
+    fs::create_dir_all(&lib_b).unwrap();
+
+    let spy_reg_a = Arc::new(SpyDeviceRegistration {
+        state: Arc::new(Mutex::new(SpyRegistrationState::default())),
+        device_id: Uuid::new_v4(),
+        bearer_token: "tok-init".to_string(),
+    });
+    let spy_remote_a = Arc::new(SpyCatalogRemote::default());
+    let store_a = LocalStore::open(tmp.path().join("init.db")).unwrap();
+    let creds_a = Arc::new(SpyCredentialStore::new());
+
+    let (session_a, resp_a) = SyncSession::init_with(
+        store_a,
+        creds_a.clone(),
+        InitOptions {
+            server_url: "https://custom.example.test/",
+            name: "Workstation",
+            platform: "linux",
+            bootstrap_secret: "boot",
+            library_root: &lib_a,
+        },
+        SessionAdapters {
+            remote: Some(spy_remote_a.clone()),
+            registration: Some(spy_reg_a.clone()),
+            ..SessionAdapters::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(resp_a.device_id, spy_reg_a.device_id);
+    assert_eq!(creds_a.load_token_calls.load(Ordering::SeqCst), 0);
+    {
+        let recorded = spy_reg_a.state.lock().unwrap();
+        assert_eq!(recorded.init_calls.len(), 1);
+        assert_eq!(recorded.init_calls[0].0, "https://custom.example.test");
+        assert!(recorded.init_calls[0].1.tls_fingerprint.is_some());
+    }
+    session_a.list_devices().await.unwrap();
+    assert_eq!(
+        spy_remote_a.state.lock().unwrap().calls,
+        vec!["list_devices"]
+    );
+
+    let spy_reg_b = Arc::new(SpyDeviceRegistration {
+        state: Arc::new(Mutex::new(SpyRegistrationState::default())),
+        device_id: Uuid::new_v4(),
+        bearer_token: "tok-pair".to_string(),
+    });
+    let spy_remote_b = Arc::new(SpyCatalogRemote::default());
+    let store_b = LocalStore::open(tmp.path().join("pair.db")).unwrap();
+    let creds_b = Arc::new(SpyCredentialStore::new());
+
+    let (session_b, resp_b) = SyncSession::pair_with(
+        store_b,
+        creds_b.clone(),
+        PairOptions {
+            server_url: "https://custom.example.test/",
+            code: "ABCD-1234",
+            name: "Phone",
+            platform: "android",
+            library_root: &lib_b,
+        },
+        SessionAdapters {
+            remote: Some(spy_remote_b.clone()),
+            registration: Some(spy_reg_b.clone()),
+            ..SessionAdapters::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(resp_b.device_id, spy_reg_b.device_id);
+    assert_eq!(creds_b.load_token_calls.load(Ordering::SeqCst), 0);
+    {
+        let recorded = spy_reg_b.state.lock().unwrap();
+        assert_eq!(recorded.pair_calls.len(), 1);
+        assert_eq!(recorded.pair_calls[0].1.code, "ABCD-1234");
+        assert!(recorded.pair_calls[0].1.tls_fingerprint.is_some());
+    }
+    session_b.list_devices().await.unwrap();
+    assert_eq!(
+        spy_remote_b.state.lock().unwrap().calls,
+        vec!["list_devices"]
+    );
+}
+
+#[test]
+fn sync_session_create_playlist_routes_directory_creation_through_fs_ops() {
+    let tmp = TempDir::new().unwrap();
+    let fs_ops = Arc::new(RecordingFsOps::default());
+    let remote = Arc::new(SpyCatalogRemote::default());
+    let discovery = Arc::new(MemoryDeviceDiscovery::default());
+    let (session, store, _creds, _device_id, lib_root) =
+        open_test_session(&tmp, remote, fs_ops.clone(), discovery);
+
+    let created = session.create_playlist("Late Night").unwrap();
+    assert_eq!(created.name, "Late Night");
+    assert_eq!(fs_ops.create_dir_all_calls.load(Ordering::SeqCst), 1);
+    assert!(lib_root.join("Late Night").is_dir());
+    assert_eq!(store.pending_outbox().unwrap().len(), 1);
+
+    fs_ops.fail_create_dir_all.store(true, Ordering::SeqCst);
+    let err = session.create_playlist("Blocked Folder").unwrap_err();
+    assert!(matches!(
+        err,
+        CoreError::Io(ref io_err) if io_err.kind() == io::ErrorKind::PermissionDenied
+    ));
+    assert_eq!(fs_ops.create_dir_all_calls.load(Ordering::SeqCst), 2);
+    assert!(!lib_root.join("Blocked Folder").exists());
+    assert_eq!(store.pending_outbox().unwrap().len(), 1);
 }

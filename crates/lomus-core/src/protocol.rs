@@ -47,6 +47,14 @@ pub struct PairDeviceRequest {
     pub tls_fingerprint: Option<String>,
 }
 
+/// Normalizes a user-entered pairing code by stripping whitespace/hyphens and uppercasing.
+pub fn normalize_pairing_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
 /// Single mutation inside `POST /catalog/mutations`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MutationItem {

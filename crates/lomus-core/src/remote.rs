@@ -4,8 +4,9 @@ use crate::protocol::{
     CatalogMutationsRequest, CatalogMutationsResponse, CatalogSnapshotResponse,
     CollisionErrorDetails, ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse,
     CreatePairingCodeRequest, CreatePairingCodeResponse, DeleteDuplicateIgnoreResponse, DeviceInfo,
-    DevicesListResponse, DuplicateIgnoreRequest, DuplicateIgnoreResponse, PendingBlobsResponse,
-    PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse, ResolveConflictRequest,
+    DevicesListResponse, DuplicateIgnoreRequest, DuplicateIgnoreResponse, InitDeviceRequest,
+    InitDeviceResponse, PairDeviceRequest, PendingBlobsResponse, PresignBlobRequest,
+    PresignDownloadResponse, PresignUploadResponse, ResolveConflictRequest,
     ResolveConflictResponse, RestoreTrashedTrackResponse, RevokeDeviceResponse,
     RotateTlsFingerprintRequest, StageCompleteRequest, StageCompleteResponse,
     UpdateDeviceEndpointRequest,
@@ -16,6 +17,7 @@ use serde::de::DeserializeOwned;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -189,12 +191,7 @@ impl HttpCatalogRemote {
     /// Creates an [`HttpCatalogRemote`] with a fresh pooled `reqwest::Client` configured for
     /// PaaS cold starts and bounded transient retries.
     pub fn new(server_url: impl Into<String>, bearer_token: impl Into<String>) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Self::DEFAULT_CONNECT_TIMEOUT)
-            .timeout(Self::DEFAULT_REQUEST_TIMEOUT)
-            .build()
-            .expect("default reqwest client");
-        Self::with_client(http, server_url, bearer_token)
+        Self::with_client(default_http_client(), server_url, bearer_token)
     }
 
     /// Creates an [`HttpCatalogRemote`] using a caller-supplied `reqwest::Client`.
@@ -507,6 +504,119 @@ impl CatalogRemote for HttpCatalogRemote {
         req: &'a BlobsAckRequest,
     ) -> BoxFuture<'a, Result<BlobsAckResponse, CoreError>> {
         Box::pin(async move { self.post_json("/blobs/ack", req).await })
+    }
+}
+
+/// Dyn-compatible port for unauthenticated **Device** onboarding (`POST /devices/init` and `POST /devices/pair`).
+pub trait DeviceRegistration: Send + Sync {
+    fn init_device<'a>(
+        &'a self,
+        server_url: &'a str,
+        req: &'a InitDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>>;
+
+    fn pair_device<'a>(
+        &'a self,
+        server_url: &'a str,
+        req: &'a PairDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>>;
+
+    /// Optional [`CatalogRemote`] factory for the newly registered **Device**.
+    /// Defaults to `None`, falling back to [`HttpCatalogRemote`].
+    fn connect_remote(
+        &self,
+        _server_url: &str,
+        _resp: &InitDeviceResponse,
+    ) -> Option<Arc<dyn CatalogRemote>> {
+        None
+    }
+
+    /// Optional shared HTTP transport to reuse for [`HttpCatalogRemote`] and R2 transfers.
+    fn http_client(&self) -> Option<&reqwest::Client> {
+        None
+    }
+}
+
+fn default_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(HttpCatalogRemote::DEFAULT_CONNECT_TIMEOUT)
+        .timeout(HttpCatalogRemote::DEFAULT_REQUEST_TIMEOUT)
+        .build()
+        .expect("default reqwest client")
+}
+
+/// Production HTTP adapter implementing [`DeviceRegistration`] against `lomus-server`.
+#[derive(Clone)]
+pub struct HttpDeviceRegistration {
+    http: reqwest::Client,
+}
+
+impl Default for HttpDeviceRegistration {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Debug for HttpDeviceRegistration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpDeviceRegistration")
+            .finish_non_exhaustive()
+    }
+}
+
+impl HttpDeviceRegistration {
+    /// Creates an [`HttpDeviceRegistration`] with a pooled `reqwest::Client` sized for PaaS cold starts.
+    pub fn new() -> Self {
+        Self::with_client(default_http_client())
+    }
+
+    /// Creates an [`HttpDeviceRegistration`] using a caller-supplied `reqwest::Client`.
+    pub fn with_client(http: reqwest::Client) -> Self {
+        Self { http }
+    }
+
+    async fn post_registration<B: Serialize>(
+        &self,
+        server_url: &str,
+        endpoint_path: &str,
+        req: &B,
+    ) -> Result<InitDeviceResponse, CoreError> {
+        let base_url = server_url.trim_end_matches('/');
+        let resp = self
+            .http
+            .post(format!("{base_url}{endpoint_path}"))
+            .json(req)
+            .send()
+            .await?;
+        decode_json_response(resp).await
+    }
+}
+
+impl DeviceRegistration for HttpDeviceRegistration {
+    fn init_device<'a>(
+        &'a self,
+        server_url: &'a str,
+        req: &'a InitDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>> {
+        Box::pin(async move {
+            self.post_registration(server_url, "/devices/init", req)
+                .await
+        })
+    }
+
+    fn pair_device<'a>(
+        &'a self,
+        server_url: &'a str,
+        req: &'a PairDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>> {
+        Box::pin(async move {
+            self.post_registration(server_url, "/devices/pair", req)
+                .await
+        })
+    }
+
+    fn http_client(&self) -> Option<&reqwest::Client> {
+        Some(&self.http)
     }
 }
 

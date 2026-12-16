@@ -1,6 +1,6 @@
 use super::conflicts::resolve_conflict_with_ctx;
 use super::devices::{
-    InitOptions, PairOptions, init_device, pair_device, rotate_tls_identity_with,
+    InitOptions, OnboardingOptions, PairOptions, register_device_with, rotate_tls_identity_with,
 };
 use super::hygiene::{
     consolidate_duplicates_with_ctx, ignore_duplicate_pair_with_ctx,
@@ -14,8 +14,8 @@ use super::seed_reconcile::{
     reconcile_seed_library_with,
 };
 use super::{
-    SyncContext, SyncDiskContext, SyncSummary, TransferRetryPolicy, load_sync_identity,
-    run_sync_with_context,
+    LoadedSyncIdentity, SyncContext, SyncDiskContext, SyncSummary, TransferRetryPolicy,
+    load_sync_identity, run_sync_with_context,
 };
 use crate::audio::CoverArtData;
 use crate::credentials::CredentialStore;
@@ -31,7 +31,7 @@ use crate::protocol::{
     DeleteDuplicateIgnoreResponse, DeviceInfo, DuplicateIgnoreResponse, InitDeviceResponse,
     ResolveConflictResponse, RevokeDeviceResponse,
 };
-use crate::remote::{CatalogRemote, HttpCatalogRemote};
+use crate::remote::{CatalogRemote, DeviceRegistration, HttpCatalogRemote, HttpDeviceRegistration};
 use crate::scanner::scan_library_with_fs;
 use crate::store::LocalStore;
 use std::fmt;
@@ -44,6 +44,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct SessionAdapters {
     pub remote: Option<Arc<dyn CatalogRemote>>,
+    pub registration: Option<Arc<dyn DeviceRegistration>>,
     pub fs_ops: Arc<dyn FsOps>,
     pub discovery: Arc<dyn DeviceDiscovery>,
     pub discovery_timeout: Duration,
@@ -54,6 +55,7 @@ impl Default for SessionAdapters {
     fn default() -> Self {
         Self {
             remote: None,
+            registration: None,
             fs_ops: Arc::new(RealFsOps),
             discovery: Arc::new(MdnsDeviceDiscovery),
             discovery_timeout: Duration::from_millis(500),
@@ -66,6 +68,7 @@ impl fmt::Debug for SessionAdapters {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SessionAdapters")
             .field("has_custom_remote", &self.remote.is_some())
+            .field("has_custom_registration", &self.registration.is_some())
             .field("discovery_timeout", &self.discovery_timeout)
             .field("retry_policy", &self.retry_policy)
             .finish_non_exhaustive()
@@ -143,18 +146,43 @@ impl SyncSession {
         adapters: SessionAdapters,
     ) -> Result<Self, CoreError> {
         let identity = load_sync_identity(&store, credentials.as_ref())?;
+        Ok(Self::from_resolved(
+            store,
+            credentials,
+            identity,
+            None,
+            adapters,
+        ))
+    }
 
+    fn from_resolved(
+        store: LocalStore,
+        credentials: Arc<dyn CredentialStore>,
+        identity: LoadedSyncIdentity,
+        shared_http: Option<reqwest::Client>,
+        adapters: SessionAdapters,
+    ) -> Self {
         let (remote, r2_http): (Arc<dyn CatalogRemote>, reqwest::Client) = match adapters.remote {
-            Some(custom_remote) => (custom_remote, reqwest::Client::new()),
-            None => {
-                let http_remote =
-                    HttpCatalogRemote::new(identity.server_url.clone(), identity.token);
-                let r2_http = http_remote.http_client().clone();
-                (Arc::new(http_remote), r2_http)
-            }
+            Some(custom_remote) => (custom_remote, shared_http.unwrap_or_default()),
+            None => match shared_http {
+                Some(http) => {
+                    let http_remote = HttpCatalogRemote::with_client(
+                        http.clone(),
+                        identity.server_url.clone(),
+                        identity.token,
+                    );
+                    (Arc::new(http_remote), http)
+                }
+                None => {
+                    let http_remote =
+                        HttpCatalogRemote::new(identity.server_url.clone(), identity.token);
+                    let r2_http = http_remote.http_client().clone();
+                    (Arc::new(http_remote), r2_http)
+                }
+            },
         };
 
-        Ok(Self {
+        Self {
             inner: Arc::new(SyncSessionInner {
                 store,
                 credentials,
@@ -168,7 +196,7 @@ impl SyncSession {
                 discovery_timeout: adapters.discovery_timeout,
                 retry_policy: adapters.retry_policy,
             }),
-        })
+        }
     }
 
     /// Registers a **Device** via `POST /devices/init` and opens a [`SyncSession`] for it.
@@ -177,9 +205,18 @@ impl SyncSession {
         credentials: Arc<dyn CredentialStore>,
         opts: InitOptions<'_>,
     ) -> Result<(Self, InitDeviceResponse), CoreError> {
-        let resp = init_device(&store, credentials.as_ref(), opts).await?;
-        let session = Self::open(store, credentials)?;
-        Ok((session, resp))
+        Self::init_with(store, credentials, opts, SessionAdapters::default()).await
+    }
+
+    /// Registers a **Device** via `POST /devices/init` using caller-supplied [`SessionAdapters`]
+    /// and constructs a [`SyncSession`] directly without re-reading SQLite or credentials.
+    pub async fn init_with(
+        store: LocalStore,
+        credentials: Arc<dyn CredentialStore>,
+        opts: InitOptions<'_>,
+        adapters: SessionAdapters,
+    ) -> Result<(Self, InitDeviceResponse), CoreError> {
+        Self::onboard_with(store, credentials, OnboardingOptions::Init(opts), adapters).await
     }
 
     /// Redeems a pairing code via `POST /devices/pair` and opens a [`SyncSession`] for the **Device**.
@@ -188,8 +225,52 @@ impl SyncSession {
         credentials: Arc<dyn CredentialStore>,
         opts: PairOptions<'_>,
     ) -> Result<(Self, InitDeviceResponse), CoreError> {
-        let resp = pair_device(&store, credentials.as_ref(), opts).await?;
-        let session = Self::open(store, credentials)?;
+        Self::pair_with(store, credentials, opts, SessionAdapters::default()).await
+    }
+
+    /// Redeems a pairing code via `POST /devices/pair` using caller-supplied [`SessionAdapters`]
+    /// and constructs a [`SyncSession`] directly without re-reading SQLite or credentials.
+    pub async fn pair_with(
+        store: LocalStore,
+        credentials: Arc<dyn CredentialStore>,
+        opts: PairOptions<'_>,
+        adapters: SessionAdapters,
+    ) -> Result<(Self, InitDeviceResponse), CoreError> {
+        Self::onboard_with(store, credentials, OnboardingOptions::Pair(opts), adapters).await
+    }
+
+    async fn onboard_with(
+        store: LocalStore,
+        credentials: Arc<dyn CredentialStore>,
+        opts: OnboardingOptions<'_>,
+        mut adapters: SessionAdapters,
+    ) -> Result<(Self, InitDeviceResponse), CoreError> {
+        let library_root = opts.library_root().to_path_buf();
+        let registration = adapters
+            .registration
+            .take()
+            .unwrap_or_else(|| Arc::new(HttpDeviceRegistration::new()));
+
+        let (base_url, resp) =
+            register_device_with(&store, credentials.as_ref(), registration.as_ref(), opts).await?;
+
+        if adapters.remote.is_none() {
+            adapters.remote = registration.connect_remote(&base_url, &resp);
+        }
+
+        let session = Self::from_resolved(
+            store,
+            credentials,
+            LoadedSyncIdentity {
+                device_id: resp.device_id,
+                server_url: base_url,
+                library_root,
+                token: resp.bearer_token.clone(),
+            },
+            registration.http_client().cloned(),
+            adapters,
+        );
+
         Ok((session, resp))
     }
 
@@ -387,12 +468,13 @@ impl SyncSession {
         update_canonical_filename_with(&mut ctx, self.inner.device_id, track_id, new_filename)
     }
 
-    /// Creates a new **Playlist** using the session's workspace and queues sync outbox.
+    /// Creates a new **Playlist** using the session's `FsOps` and queues sync outbox.
     pub fn create_playlist(&self, raw_name: &str) -> Result<crate::Playlist, CoreError> {
         super::library::create_playlist_with(
             &self.inner.store,
             self.inner.device_id,
             &self.inner.library_root,
+            self.inner.fs_ops.as_ref(),
             raw_name,
         )
     }

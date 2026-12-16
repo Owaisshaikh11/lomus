@@ -25,13 +25,14 @@ use uuid::Uuid;
 pub fn create_playlist(store: &LocalStore, raw_name: &str) -> Result<Playlist, CoreError> {
     let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
     let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    create_playlist_with(store, device_id, &library_root, raw_name)
+    create_playlist_with(store, device_id, &library_root, &RealFsOps, raw_name)
 }
 
 pub(super) fn create_playlist_with(
     store: &LocalStore,
     device_id: Uuid,
     library_root: &Path,
+    fs_ops: &dyn FsOps,
     raw_name: &str,
 ) -> Result<Playlist, CoreError> {
     let clean_name = validate_playlist_input(raw_name)?;
@@ -58,7 +59,7 @@ pub(super) fn create_playlist_with(
         deleted_by: None,
     };
 
-    fs::create_dir_all(library_root.join(&playlist.name))?;
+    fs_ops.create_dir_all(&library_root.join(&playlist.name))?;
 
     store.with_tx(|conn| {
         upsert_or_coalesce_outbox(
@@ -168,7 +169,7 @@ pub(super) fn rename_playlist_with(
             Err(err) => return Err(err.into()),
         }
     } else if !to_dir.exists() {
-        fs::create_dir_all(&to_dir)?;
+        ctx.fs_ops.create_dir_all(&to_dir)?;
     }
 
     ctx.store.with_tx(|conn| {
@@ -495,7 +496,7 @@ fn rename_dir_with_retry(
         .join("tmp")
         .join(format!("dir_rename_{}", Uuid::new_v4()));
     if let Some(parent) = tmp_dir.parent()
-        && let Err(err) = fs::create_dir_all(parent)
+        && let Err(err) = fs_ops.create_dir_all(parent)
     {
         return (Err(err), 1);
     }
