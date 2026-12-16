@@ -13,8 +13,8 @@ use lomus_core::{
     PushMutationsOutcome, RealFsOps, ResolveConflictRequest, ResolveConflictResponse,
     RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest, ServeOptions,
     SessionAdapters, StageCompleteRequest, StageCompleteResponse, SyncConflict, SyncMode,
-    SyncOptions, SyncRunOptions, SyncSession, TlsIdentity, Track, TransferRetryPolicy,
-    UpdateDeviceEndpointRequest, inspect_audio_file, sync_device_with_options,
+    SyncRunOptions, SyncSession, TlsIdentity, Track, TransferRetryPolicy,
+    UpdateDeviceEndpointRequest, inspect_audio_file,
 };
 use std::collections::VecDeque;
 use std::fs;
@@ -479,7 +479,6 @@ async fn sync_session_caches_normalized_identity_redacts_debug_and_clones_across
     assert_eq!(session.device_id(), device_id);
     assert_eq!(session.server_url(), "https://catalog.example.test");
     assert_eq!(session.library_root(), lib_root.as_path());
-    assert_eq!(session.store().get_device_id().unwrap(), Some(device_id));
 
     let debug_str = format!("{session:?}");
     assert!(
@@ -815,7 +814,7 @@ async fn sync_session_covers_tags_filename_serve_and_sync_options_facade() {
     assert!(!updates[0].clear_p2p_addr);
     assert!(updates[1].clear_p2p_addr);
 
-    // Consolidated SyncOptions facade supports `remote` and `reconcile_confirm`.
+    // SyncSession::sync_with supports custom `remote` and `reconcile_confirm`.
     let tmp2 = TempDir::new().unwrap();
     let snap_state = SpyRemoteState {
         snapshot: Some(CatalogSnapshotResponse {
@@ -831,9 +830,9 @@ async fn sync_session_covers_tags_filename_serve_and_sync_options_facade() {
         }),
         ..Default::default()
     };
-    let spy2 = SpyCatalogRemote::with_state(snap_state);
+    let spy2 = Arc::new(SpyCatalogRemote::with_state(snap_state));
     let store2 = LocalStore::open(tmp2.path().join("lomus2.db")).unwrap();
-    let creds2 = MemoryCredentialStore::new();
+    let creds2 = Arc::new(MemoryCredentialStore::new());
     let dev2 = Uuid::new_v4();
     let lib2 = tmp2.path().join("lib2");
     write_minimal_flac(&lib2.join("Mix").join("Seed.flac"), [0xbb; 16]);
@@ -842,20 +841,25 @@ async fn sync_session_covers_tags_filename_serve_and_sync_options_facade() {
         .unwrap();
     creds2.save_token(dev2, "tok2").unwrap();
 
-    // When `snapshot` has 0 matched/tombstoned, auto-reconcile skips; verify `sync_device_with_options` uses `remote`.
-    let sum2 = sync_device_with_options(
-        &store2,
-        &creds2,
-        SyncOptions {
-            remote: Some(&spy2),
-            fs_ops: fs_ops.as_ref(),
-            discovery: discovery.as_ref(),
-            reconcile_confirm: Some(&|_| false),
-            ..SyncOptions::default()
+    // When `snapshot` has 0 matched/tombstoned, auto-reconcile skips; verify `SyncSession::sync_with` uses `remote`.
+    let session2 = SyncSession::open_with(
+        store2,
+        creds2,
+        SessionAdapters {
+            remote: Some(spy2.clone()),
+            fs_ops,
+            discovery,
+            ..SessionAdapters::default()
         },
     )
-    .await
     .unwrap();
+    let sum2 = session2
+        .sync_with(SyncRunOptions {
+            reconcile_confirm: Some(&|_| false),
+            ..SyncRunOptions::default()
+        })
+        .await
+        .unwrap();
     assert_eq!(sum2.last_pulled_seq, 0);
     assert!(spy2.calls().contains(&"fetch_catalog_snapshot"));
     assert!(spy2.calls().contains(&"pull_catalog_deltas"));

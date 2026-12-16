@@ -5,8 +5,8 @@ use lomus_core::{
     CoreError, CredentialStore, LocalStore, MemoryCatalogRemote, MemoryCatalogServer,
     MemoryCredentialStore, MemoryDeviceDiscovery, MutationItem, MutationOp, Playlist,
     PresignBlobRequest, PresignUploadStatus, PushMutationsOutcome, RemoteFault, RemoteMethod,
-    ServeOptions, SessionAdapters, StageCompleteRequest, SyncMode, SyncOptions, SyncRunOptions,
-    SyncSession, inspect_audio_file, sync_device_with_options,
+    ServeOptions, SessionAdapters, StageCompleteRequest, SyncMode, SyncRunOptions, SyncSession,
+    inspect_audio_file,
 };
 use std::fs;
 use std::path::Path;
@@ -35,7 +35,6 @@ struct TestDevice {
     device_id: Uuid,
     lib_root: std::path::PathBuf,
     store: LocalStore,
-    creds: Arc<MemoryCredentialStore>,
     remote: MemoryCatalogRemote,
     session: SyncSession,
 }
@@ -80,7 +79,6 @@ impl TestDevice {
             device_id,
             lib_root,
             store,
-            creds,
             remote,
             session,
         }
@@ -450,26 +448,7 @@ async fn seed_reconciliation_confirm_hook_accept_and_decline() {
     assert!(seed_file.is_file());
     assert_eq!(dev_b.store.get_last_pulled_seq().unwrap(), 0);
 
-    // 2. Declining via consolidated SyncOptions facade also returns ReconcileAborted.
-    let err_opts = sync_device_with_options(
-        &dev_b.store,
-        dev_b.creds.as_ref(),
-        SyncOptions {
-            remote: Some(&dev_b.remote),
-            discovery: discovery.as_ref(),
-            reconcile_confirm: Some(&|summary| {
-                assert_eq!(summary.matched_tracks, 1);
-                false
-            }),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(err_opts, CoreError::ReconcileAborted));
-    assert!(seed_file.is_file());
-
-    // 3. Accepting via SyncRunOptions aligns the file, advances seq, and acks delivery on server.
+    // 2. Accepting via SyncRunOptions aligns the file, advances seq, and acks delivery on server.
     let summary = dev_b
         .session
         .sync_with(SyncRunOptions {
