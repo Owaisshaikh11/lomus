@@ -11,7 +11,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use lomus_core::{
     CoreError, CredentialStore, InitOptions, LocalStore, MdnsDeviceDiscovery, PairOptions,
     SeedReconcileSummary, ServeOptions, SessionAdapters, SyncMode, SyncRunOptions, SyncSession,
-    build_pairing_uri, init_device, pair_device,
+    build_pairing_uri,
 };
 use std::ffi::OsString;
 use std::fs;
@@ -301,9 +301,9 @@ async fn run_with_confirm_opt(
             fs::create_dir_all(&library_root).with_context(|| {
                 format!("failed to ensure library root {}", library_root.display())
             })?;
-            let resp = init_device(
-                &store,
-                credentials.as_ref(),
+            let (_session, resp) = SyncSession::init(
+                store,
+                credentials,
                 InitOptions {
                     server_url: &server_url,
                     name: &name,
@@ -338,9 +338,9 @@ async fn run_with_confirm_opt(
                 fs::create_dir_all(&library_root).with_context(|| {
                     format!("failed to ensure library root {}", library_root.display())
                 })?;
-                let resp = pair_device(
-                    &store,
-                    credentials.as_ref(),
+                let (_session, resp) = SyncSession::pair(
+                    store,
+                    credentials,
                     PairOptions {
                         server_url: &server_url,
                         code: &code,

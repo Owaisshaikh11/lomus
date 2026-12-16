@@ -22,7 +22,7 @@ use lomus_core::{
     BatchTrackUpdate, CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps,
     InitOptions, LocalStore, PairOptions, RealFsOps, SeedReconcilePlan, SessionAdapters,
     SyncCancelToken, SyncMode, SyncObserver, SyncPhase, SyncProgressEvent, SyncRunOptions,
-    SyncSession, build_pairing_uri, init_device, pair_device, validate_track_tag_field,
+    SyncSession, build_pairing_uri, validate_track_tag_field,
 };
 use ratatui::Frame;
 use std::collections::HashSet;
@@ -181,8 +181,8 @@ impl TuiBackend {
         }))
     }
 
-    fn open_session(&self) -> Result<SyncSession, CoreError> {
-        let adapters = SessionAdapters {
+    fn session_adapters(&self) -> SessionAdapters {
+        SessionAdapters {
             remote: self.remote_override.clone(),
             fs_ops: self.fs_ops.clone(),
             discovery: self
@@ -190,8 +190,15 @@ impl TuiBackend {
                 .clone()
                 .unwrap_or_else(|| SessionAdapters::default().discovery),
             ..SessionAdapters::default()
-        };
-        SyncSession::open_with(self.store.clone(), self.credentials.clone(), adapters)
+        }
+    }
+
+    pub fn open_session(&self) -> Result<SyncSession, CoreError> {
+        SyncSession::open_with(
+            self.store.clone(),
+            self.credentials.clone(),
+            self.session_adapters(),
+        )
     }
 
     pub async fn run_sync(&self) -> Result<String, CoreError> {
@@ -2156,7 +2163,11 @@ impl TuiApp {
                             InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error });
                         return None;
                     }
-                    match lomus_core::create_playlist(&self.backend.store, &input.value) {
+                    match self
+                        .backend
+                        .open_session()
+                        .and_then(|session| session.create_playlist(&input.value))
+                    {
                         Ok(created) => {
                             self.selected_playlist_id = Some(created.playlist_id);
                             self.mode = InputMode::Browse;
@@ -2201,12 +2212,11 @@ impl TuiApp {
                         });
                         return None;
                     }
-                    match lomus_core::rename_playlist(
-                        &self.backend.store,
-                        playlist_id,
-                        &input.value,
-                        self.backend.fs_ops.as_ref(),
-                    ) {
+                    match self
+                        .backend
+                        .open_session()
+                        .and_then(|session| session.rename_playlist(playlist_id, &input.value))
+                    {
                         Ok(res) => {
                             self.mode = InputMode::Browse;
                             self.reload_now();
@@ -2265,11 +2275,11 @@ impl TuiApp {
                         self.mode = InputMode::Browse;
                         return None;
                     }
-                    match lomus_core::tombstone_playlist(
-                        &self.backend.store,
-                        playlist_id,
-                        self.backend.fs_ops.as_ref(),
-                    ) {
+                    match self
+                        .backend
+                        .open_session()
+                        .and_then(|session| session.tombstone_playlist(playlist_id))
+                    {
                         Ok(warnings) => {
                             self.selected_playlist_id = None;
                             self.playlist_cursor = 0;
@@ -2308,15 +2318,15 @@ impl TuiApp {
                         self.mode = InputMode::Browse;
                         return None;
                     }
-                    match lomus_core::batch_update_tracks(
-                        &self.backend.store,
-                        &track_ids,
-                        &BatchTrackUpdate {
-                            tombstone: true,
-                            ..BatchTrackUpdate::default()
-                        },
-                        self.backend.fs_ops.as_ref(),
-                    ) {
+                    match self.backend.open_session().and_then(|session| {
+                        session.batch_update_tracks(
+                            &track_ids,
+                            &BatchTrackUpdate {
+                                tombstone: true,
+                                ..BatchTrackUpdate::default()
+                            },
+                        )
+                    }) {
                         Ok(res) => {
                             self.selected_track_ids.clear();
                             self.batch_panel_active = false;
@@ -2691,12 +2701,11 @@ impl TuiApp {
             }
         };
 
-        match lomus_core::batch_update_tracks(
-            &self.backend.store,
-            &[track_id],
-            &update,
-            self.backend.fs_ops.as_ref(),
-        ) {
+        match self
+            .backend
+            .open_session()
+            .and_then(|session| session.batch_update_tracks(&[track_id], &update))
+        {
             Ok(res) => {
                 self.reload_now();
                 let ok_msg = if currently_member {
@@ -2795,12 +2804,11 @@ impl TuiApp {
             tombstone: false,
         };
 
-        match lomus_core::batch_update_tracks(
-            &self.backend.store,
-            &track_ids,
-            &update,
-            self.backend.fs_ops.as_ref(),
-        ) {
+        match self
+            .backend
+            .open_session()
+            .and_then(|session| session.batch_update_tracks(&track_ids, &update))
+        {
             Ok(res) => {
                 self.batch_editor.reset();
                 if matches!(self.mode, InputMode::ModalOverlay(ModalKind::DetailDrawer)) {
@@ -3086,9 +3094,10 @@ pub fn spawn_effect_with_progress(
                     OnboardingMode::Init,
                     lib_root,
                     async move {
-                        init_device(
-                            &auth_backend.store,
-                            auth_backend.credentials.as_ref(),
+                        let adapters = auth_backend.session_adapters();
+                        SyncSession::init_with(
+                            auth_backend.store,
+                            auth_backend.credentials,
                             InitOptions {
                                 server_url: &params.server_url,
                                 name: &params.device_name,
@@ -3096,9 +3105,10 @@ pub fn spawn_effect_with_progress(
                                 bootstrap_secret: &params.bootstrap_secret,
                                 library_root: &params.library_root,
                             },
+                            adapters,
                         )
                         .await
-                        .map(|resp| resp.catalog_seq)
+                        .map(|(_session, resp)| resp.catalog_seq)
                         .map_err(|e| e.to_string())
                     },
                 )
@@ -3114,9 +3124,10 @@ pub fn spawn_effect_with_progress(
                     OnboardingMode::Pair,
                     lib_root,
                     async move {
-                        pair_device(
-                            &auth_backend.store,
-                            auth_backend.credentials.as_ref(),
+                        let adapters = auth_backend.session_adapters();
+                        SyncSession::pair_with(
+                            auth_backend.store,
+                            auth_backend.credentials,
                             PairOptions {
                                 server_url: &params.server_url,
                                 code: &params.code,
@@ -3124,9 +3135,10 @@ pub fn spawn_effect_with_progress(
                                 platform: &params.platform,
                                 library_root: &params.library_root,
                             },
+                            adapters,
                         )
                         .await
-                        .map(|resp| resp.catalog_seq)
+                        .map(|(_session, resp)| resp.catalog_seq)
                         .map_err(|e| e.to_string())
                     },
                 )
