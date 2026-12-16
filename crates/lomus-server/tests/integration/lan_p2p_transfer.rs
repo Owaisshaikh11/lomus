@@ -1,9 +1,8 @@
 use lomus_core::{
     BlobAckItem, BlobDeliveryState, BlobKind, BlobsAckRequest, CoverArtData, CredentialStore,
     DeviceAnnouncement, DeviceDiscovery, InitOptions, LocalStore, MemoryCredentialStore,
-    MemoryDeviceDiscovery, RealFsOps, ServeOptions, SyncOptions, build_rustls_server_config,
-    init_device, inspect_audio_file, start_serve_session, sync_device_with_options,
-    update_track_tags,
+    MemoryDeviceDiscovery, ServeOptions, SessionAdapters, SyncSession, build_rustls_server_config,
+    inspect_audio_file,
 };
 use lomus_server::{ServerConfig, router};
 use reqwest::StatusCode;
@@ -12,6 +11,7 @@ use sqlx::PgPool;
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -69,11 +69,17 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let adapters = SessionAdapters {
+        discovery,
+        discovery_timeout: Duration::from_millis(200),
+        ..SessionAdapters::default()
+    };
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (dev_a, init_a) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -81,12 +87,13 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
             bootstrap_secret: "p2p-secret",
             library_root: &lib_a,
         },
+        adapters.clone(),
     )
     .await
     .unwrap();
-    let init_b = init_device(
-        &store_b,
-        &creds,
+    let (dev_b, init_b) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "android-phone",
@@ -94,6 +101,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
             bootstrap_secret: "p2p-secret",
             library_root: &lib_b,
         },
+        adapters,
     )
     .await
     .unwrap();
@@ -112,22 +120,16 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     fs::copy(&flac_fixture, lib_a.join("Favorites").join("Horizon.flac")).unwrap();
     fs::copy(&flac_fixture, lib_a.join("Roadtrip").join("Horizon.flac")).unwrap();
 
-    let discovery = MemoryDeviceDiscovery::new();
-    let summary_a1 = sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(50),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    let summary_a1 = dev_a.sync().await.unwrap();
     assert_eq!(summary_a1.pushed_mutations, 5);
 
-    let track_a = store_a.list_tracks().unwrap().into_iter().next().unwrap();
+    let track_a = dev_a
+        .store()
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
     let png = minimal_png_bytes();
     let art_hash = hex::encode(Sha256::digest(&png));
     let art = CoverArtData {
@@ -135,30 +137,18 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
         mime_type: "image/png".to_string(),
         bytes: png,
     };
-    update_track_tags(
-        &store_a,
-        track_a.track_id,
-        &[
-            ("title", Some("Horizon")),
-            ("cover_art_hash", Some(&art_hash)),
-        ],
-        Some(&art),
-        &RealFsOps,
-    )
-    .unwrap();
+    dev_a
+        .update_track_tags(
+            track_a.track_id,
+            &[
+                ("title", Some("Horizon")),
+                ("cover_art_hash", Some(&art_hash)),
+            ],
+            Some(&art),
+        )
+        .unwrap();
 
-    let summary_a2 = sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(50),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    let summary_a2 = dev_a.sync().await.unwrap();
     assert!(summary_a2.pushed_mutations >= 3);
 
     // Before Device B syncs, Postgres blob_deliveries must show 'pending' for Device B.
@@ -178,39 +168,24 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     );
 
     // Device A starts trigger-first LAN HTTPS serving registered with DeviceDiscovery.
-    let session_a = start_serve_session(
-        &store_a,
-        &creds,
-        &discovery,
-        ServeOptions {
+    let serve_a = dev_a
+        .start_serve_session(ServeOptions {
             bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             advertise_addr: None,
             enable_mdns: true,
             register_tailscale_fallback: false,
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
 
     // Device B syncs -> discovers Device A, verifies TLS fingerprint, downloads Cover Art & Track,
     // places into BOTH Playlists atomically, and acks delivery via POST /blobs/ack.
-    let summary_b = sync_device_with_options(
-        &store_b,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(200),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    let summary_b = dev_b.sync().await.unwrap();
 
     assert_eq!(summary_b.downloaded_cover_arts, 1);
     assert_eq!(summary_b.downloaded_tracks, 1);
     assert_eq!(summary_b.acked_blobs, 2);
-    assert!(store_b.list_pending_downloads().unwrap().is_empty());
+    assert!(dev_b.store().list_pending_downloads().unwrap().is_empty());
 
     let fav_b = lib_b.join("Favorites").join("Horizon.flac");
     let road_b = lib_b.join("Roadtrip").join("Horizon.flac");
@@ -255,7 +230,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
             .unwrap();
     assert_eq!(track_blob_state, "delivered");
 
-    session_a.shutdown().await;
+    serve_a.shutdown().await;
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -269,11 +244,17 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let adapters = SessionAdapters {
+        discovery,
+        discovery_timeout: Duration::from_millis(100),
+        ..SessionAdapters::default()
+    };
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (dev_a, init_a) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -281,12 +262,13 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
             bootstrap_secret: "tls-secret",
             library_root: &lib_a,
         },
+        adapters.clone(),
     )
     .await
     .unwrap();
-    let init_b = init_device(
-        &store_b,
-        &creds,
+    let (dev_b, init_b) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "windows-laptop",
@@ -294,6 +276,7 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
             bootstrap_secret: "tls-secret",
             library_root: &lib_b,
         },
+        adapters,
     )
     .await
     .unwrap();
@@ -303,33 +286,17 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
         lib_a.join("Favorites").join("Pinned.flac"),
     )
     .unwrap();
-    let discovery = MemoryDeviceDiscovery::new();
-    sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(50),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    dev_a.sync().await.unwrap();
 
-    let session_a = start_serve_session(
-        &store_a,
-        &creds,
-        &discovery,
-        ServeOptions {
+    let serve_a = dev_a
+        .start_serve_session(ServeOptions {
             bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             advertise_addr: None,
             enable_mdns: true,
             register_tailscale_fallback: false,
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
 
     // Corrupt Device A's registered TLS fingerprint in Postgres (simulating MITM / cert swap).
     sqlx::query("UPDATE devices SET tls_fingerprint = $2 WHERE device_id = $1")
@@ -339,18 +306,7 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
         .await
         .unwrap();
 
-    let err = sync_device_with_options(
-        &store_b,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(100),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap_err();
+    let err = dev_b.sync().await.unwrap_err();
     assert!(matches!(err, lomus_core::CoreError::Http(_)));
     assert!(!lib_b.join("Favorites").join("Pinned.flac").exists());
 
@@ -363,7 +319,7 @@ async fn p2p_rejects_tls_fingerprint_mismatch_without_manual_prompts(pool: PgPoo
     .unwrap();
     assert_eq!(state_b, "pending");
 
-    session_a.shutdown().await;
+    serve_a.shutdown().await;
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -378,11 +334,17 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let adapters = SessionAdapters {
+        discovery: Arc::clone(&discovery),
+        discovery_timeout: Duration::from_millis(100),
+        ..SessionAdapters::default()
+    };
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (dev_a, init_a) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -390,12 +352,13 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
             bootstrap_secret: "resume-secret",
             library_root: &lib_a,
         },
+        adapters.clone(),
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (dev_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "android-phone",
@@ -403,6 +366,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
             bootstrap_secret: "resume-secret",
             library_root: &lib_b,
         },
+        adapters,
     )
     .await
     .unwrap();
@@ -412,20 +376,14 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     fs::write(lib_a.join("Favorites").join("Resume.flac"), &flac_bytes).unwrap();
     fs::write(lib_a.join("Chill").join("Resume.flac"), &flac_bytes).unwrap();
 
-    let discovery = MemoryDeviceDiscovery::new();
-    sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(50),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
-    let track_a = store_a.list_tracks().unwrap().into_iter().next().unwrap();
+    dev_a.sync().await.unwrap();
+    let track_a = dev_a
+        .store()
+        .list_tracks()
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
 
     // Spin up a mock TLS server using Device A's real TlsIdentity that drops mid-transfer after 1024 bytes.
     let identity_a = creds.load_tls_identity(init_a.device_id).unwrap().unwrap();
@@ -462,18 +420,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
         .unwrap();
 
     // First sync attempt fails mid-transfer and leaves a 1024-byte .part tracked in pending_downloads.
-    let first_err = sync_device_with_options(
-        &store_b,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(100),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap_err();
+    let first_err = dev_b.sync().await.unwrap_err();
     assert!(matches!(
         first_err,
         lomus_core::CoreError::Http(_) | lomus_core::CoreError::P2p(_)
@@ -486,7 +433,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     assert!(part_file.is_file());
     assert_eq!(fs::metadata(&part_file).unwrap().len(), 1024);
 
-    let pending = store_b.list_pending_downloads().unwrap();
+    let pending = dev_b.store().list_pending_downloads().unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].downloaded_bytes, 1024);
     assert!(pending[0].last_error.is_some());
@@ -496,37 +443,22 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     let _ = drop_task.await;
 
     // Now start Device A's real P2P HTTPS server and re-run sync on Device B -> Range resume!
-    let session_a = start_serve_session(
-        &store_a,
-        &creds,
-        &discovery,
-        ServeOptions {
+    let serve_a = dev_a
+        .start_serve_session(ServeOptions {
             bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             advertise_addr: None,
             enable_mdns: true,
             register_tailscale_fallback: false,
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
 
-    let resumed_summary = sync_device_with_options(
-        &store_b,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &discovery,
-            discovery_timeout: Duration::from_millis(100),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    let resumed_summary = dev_b.sync().await.unwrap();
 
     assert_eq!(resumed_summary.resumed_downloads, 1);
     assert_eq!(resumed_summary.downloaded_tracks, 1);
     assert_eq!(resumed_summary.acked_blobs, 1);
-    assert!(store_b.list_pending_downloads().unwrap().is_empty());
+    assert!(dev_b.store().list_pending_downloads().unwrap().is_empty());
     assert!(!part_file.exists());
 
     let fav_b = lib_b.join("Favorites").join("Resume.flac");
@@ -534,7 +466,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     assert_eq!(fs::read(&fav_b).unwrap(), flac_bytes);
     assert_eq!(fs::read(&chill_b).unwrap(), flac_bytes);
 
-    session_a.shutdown().await;
+    serve_a.shutdown().await;
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -548,11 +480,17 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let empty_discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let adapters = SessionAdapters {
+        discovery: empty_discovery,
+        discovery_timeout: Duration::from_millis(20),
+        ..SessionAdapters::default()
+    };
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (dev_a, init_a) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -560,12 +498,13 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
             bootstrap_secret: "ts-secret",
             library_root: &lib_a,
         },
+        adapters.clone(),
     )
     .await
     .unwrap();
-    let init_b = init_device(
-        &store_b,
-        &creds,
+    let (dev_b, init_b) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "windows-laptop",
@@ -573,6 +512,7 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
             bootstrap_secret: "ts-secret",
             library_root: &lib_b,
         },
+        adapters,
     )
     .await
     .unwrap();
@@ -582,57 +522,30 @@ async fn p2p_tailscale_p2p_addr_fallback_and_blobs_ack_validation(pool: PgPool) 
         lib_a.join("Mix").join("Track.mp3"),
     )
     .unwrap();
-    let empty_discovery = MemoryDeviceDiscovery::new();
-    sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &empty_discovery,
-            discovery_timeout: Duration::from_millis(20),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    dev_a.sync().await.unwrap();
 
     // Start server on a dedicated port with mDNS disabled, advertising reachable Tailscale/endpoint addr.
     let probe_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let bind_addr = probe_listener.local_addr().unwrap();
     drop(probe_listener);
 
-    let session_a = start_serve_session(
-        &store_a,
-        &creds,
-        &empty_discovery,
-        ServeOptions {
+    let serve_a = dev_a
+        .start_serve_session(ServeOptions {
             bind_addr,
             advertise_addr: Some(bind_addr),
             enable_mdns: false,
             register_tailscale_fallback: false,
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
 
     // Device B has empty discovery (no mDNS), so it falls back to `p2p_addr` from `GET /devices`.
-    let summary_b = sync_device_with_options(
-        &store_b,
-        &creds,
-        SyncOptions {
-            fs_ops: &RealFsOps,
-            discovery: &empty_discovery,
-            discovery_timeout: Duration::from_millis(20),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+    let summary_b = dev_b.sync().await.unwrap();
     assert_eq!(summary_b.downloaded_tracks, 1);
     assert!(lib_b.join("Mix").join("Track.mp3").is_file());
 
     // Shutdown clears `p2p_addr` on the server.
-    session_a.shutdown().await;
+    serve_a.shutdown().await;
     let cleared: Option<String> =
         sqlx::query_scalar("SELECT p2p_addr FROM device_sync_state WHERE device_id = $1")
             .bind(init_a.device_id)

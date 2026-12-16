@@ -1,6 +1,6 @@
 use lomus_core::{
     CoreError, CredentialStore, InitOptions, LocalStore, MemoryCredentialStore, PairOptions,
-    init_device, mint_pairing_code, pair_device, sync_device,
+    SyncSession,
 };
 use lomus_server::{ServerConfig, router};
 use sqlx::PgPool;
@@ -27,15 +27,15 @@ async fn spawn_test_server(pool: PgPool, bootstrap_secret: &str) -> String {
 async fn pairing_code_mint_redemption_single_use_and_expiry(pool: PgPool) {
     let base_url = spawn_test_server(pool.clone(), "pair-secret").await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let lib_a = tmp.path().join("lib_a");
     std::fs::create_dir_all(&lib_a).unwrap();
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, init_a) = SyncSession::init(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -48,9 +48,7 @@ async fn pairing_code_mint_redemption_single_use_and_expiry(pool: PgPool) {
     .unwrap();
 
     // Device A mints a short-lived single-use pairing code.
-    let minted = mint_pairing_code(&store_a, &creds, Some(300))
-        .await
-        .unwrap();
+    let minted = session_a.mint_pairing_code(Some(300)).await.unwrap();
     assert!(!minted.code.is_empty());
     assert_eq!(minted.ttl_secs, 300);
 
@@ -78,9 +76,9 @@ async fn pairing_code_mint_redemption_single_use_and_expiry(pool: PgPool) {
     std::fs::create_dir_all(&lib_b).unwrap();
 
     let relaxed_code = minted.code.replace('-', "").to_ascii_lowercase();
-    let paired_b = pair_device(
-        &store_b,
-        &creds,
+    let (session_b, paired_b) = SyncSession::pair(
+        store_b,
+        Arc::clone(&creds),
         PairOptions {
             server_url: &base_url,
             code: &relaxed_code,
@@ -115,16 +113,16 @@ async fn pairing_code_mint_redemption_single_use_and_expiry(pool: PgPool) {
     assert_eq!(sync_seq, 0);
 
     // Paired Device B can immediately sync.
-    let summary_b = sync_device(&store_b, &creds).await.unwrap();
+    let summary_b = session_b.sync().await.unwrap();
     assert_eq!(summary_b.last_pulled_seq, 0);
 
     // Reusing the same pairing code fails (single-use).
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
     let lib_c = tmp.path().join("lib_c");
     std::fs::create_dir_all(&lib_c).unwrap();
-    let reuse_err = pair_device(
-        &store_c,
-        &creds,
+    let reuse_err = SyncSession::pair(
+        store_c,
+        Arc::clone(&creds),
         PairOptions {
             server_url: &base_url,
             code: &minted.code,
@@ -141,16 +139,17 @@ async fn pairing_code_mint_redemption_single_use_and_expiry(pool: PgPool) {
     );
 
     // Expired pairing code is rejected.
-    let minted_exp = mint_pairing_code(&store_a, &creds, Some(60)).await.unwrap();
+    let minted_exp = session_a.mint_pairing_code(Some(60)).await.unwrap();
     sqlx::query(
         "UPDATE pairing_codes SET expires_at = now() - interval '1 minute' WHERE used_at IS NULL",
     )
     .execute(&pool)
     .await
     .unwrap();
-    let exp_err = pair_device(
-        &store_c,
-        &creds,
+    let store_c2 = LocalStore::open(tmp.path().join("c2.db")).unwrap();
+    let exp_err = SyncSession::pair(
+        store_c2,
+        Arc::clone(&creds),
         PairOptions {
             server_url: &base_url,
             code: &minted_exp.code,
@@ -174,8 +173,7 @@ use axum::http::StatusCode;
 use axum::routing::{delete as axum_delete, head as axum_head, put as axum_put};
 use lomus_core::{
     MemoryDeviceDiscovery, PruneCatalogResponse, RotateTlsFingerprintRequest, ServeOptions,
-    SyncMode, SyncOptions, build_pinned_https_client, list_devices, revoke_device,
-    rotate_tls_identity, start_serve_session, sync_device_with_options,
+    SessionAdapters, SyncMode, SyncRunOptions, build_pinned_https_client,
 };
 use lomus_server::r2::R2Config;
 use std::collections::HashMap;
@@ -297,16 +295,17 @@ async fn spawn_server_with_connect_info(
 async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
     let base_url = spawn_server_with_connect_info(pool.clone(), "fleet-secret", None).await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery = Arc::new(MemoryDeviceDiscovery::new());
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let lib_a = tmp.path().join("lib_a");
     std::fs::create_dir_all(&lib_a).unwrap();
     write_minimal_flac(&lib_a.join("Jazz").join("Blue.flac"), [0x11; 16]);
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, init_a) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -314,17 +313,21 @@ async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
             bootstrap_secret: "fleet-secret",
             library_root: &lib_a,
         },
+        SessionAdapters {
+            discovery,
+            ..SessionAdapters::default()
+        },
     )
     .await
     .unwrap();
 
-    let minted = mint_pairing_code(&store_a, &creds, None).await.unwrap();
+    let minted = session_a.mint_pairing_code(None).await.unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
     let lib_b = tmp.path().join("lib_b");
     std::fs::create_dir_all(&lib_b).unwrap();
-    let dev_b = pair_device(
-        &store_b,
-        &creds,
+    let (_, dev_b) = SyncSession::pair(
+        store_b,
+        Arc::clone(&creds),
         PairOptions {
             server_url: &base_url,
             code: &minted.code,
@@ -338,10 +341,10 @@ async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
 
     // Device A syncs its track (first sync pushes seq 3; follow-up sync acknowledges last_pulled_seq=3 to server).
     // Device B stays offline.
-    sync_device(&store_a, &creds).await.unwrap();
-    sync_device(&store_a, &creds).await.unwrap();
+    session_a.sync().await.unwrap();
+    session_a.sync().await.unwrap();
 
-    let fleet = list_devices(&store_a, &creds).await.unwrap();
+    let fleet = session_a.list_devices().await.unwrap();
     assert_eq!(fleet.len(), 2);
     let info_a = fleet
         .iter()
@@ -383,7 +386,7 @@ async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
         .unwrap()
         .unwrap()
         .fingerprint;
-    let rotated = rotate_tls_identity(&store_a, &creds).await.unwrap();
+    let rotated = session_a.rotate_tls_identity().await.unwrap();
     let new_fp = creds
         .load_tls_identity(init_a.device_id)
         .unwrap()
@@ -392,25 +395,23 @@ async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
     assert_ne!(new_fp, old_fp);
     assert_eq!(rotated.tls_fingerprint.as_deref(), Some(new_fp.as_str()));
 
-    let discovery = MemoryDeviceDiscovery::new();
-    let session = start_serve_session(
-        &store_a,
-        &creds,
-        &discovery,
-        ServeOptions {
+    let serve_session = session_a
+        .start_serve_session(ServeOptions {
             bind_addr: "127.0.0.1:0".parse().unwrap(),
             advertise_addr: None,
             enable_mdns: false,
             register_tailscale_fallback: false,
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(session.fingerprint, new_fp);
+        })
+        .await
+        .unwrap();
+    assert_eq!(serve_session.fingerprint, new_fp);
 
     let new_client = build_pinned_https_client(&new_fp).unwrap();
     let ok_p2p = new_client
-        .get(format!("https://{}/p2p/v1/health", session.local_addr))
+        .get(format!(
+            "https://{}/p2p/v1/health",
+            serve_session.local_addr
+        ))
         .send()
         .await
         .unwrap();
@@ -418,14 +419,17 @@ async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
 
     let stale_client = build_pinned_https_client(&old_fp).unwrap();
     let stale_err = stale_client
-        .get(format!("https://{}/p2p/v1/health", session.local_addr))
+        .get(format!(
+            "https://{}/p2p/v1/health",
+            serve_session.local_addr
+        ))
         .send()
         .await;
     assert!(
         stale_err.is_err(),
         "stale TLS fingerprint must fail pinning"
     );
-    session.shutdown().await;
+    serve_session.shutdown().await;
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -434,7 +438,7 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
     let base_url =
         spawn_server_with_connect_info(pool.clone(), "revoke-secret", Some(r2_cfg)).await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let lib_a = tmp.path().join("lib_a");
@@ -442,9 +446,9 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
     write_minimal_flac(&lib_a.join("Mix").join("Keep.flac"), [0x22; 16]);
     write_minimal_flac(&lib_a.join("Mix").join("DeleteMe.flac"), [0x33; 16]);
 
-    let _dev_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, _) = SyncSession::init(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -456,13 +460,13 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
     .await
     .unwrap();
 
-    let minted = mint_pairing_code(&store_a, &creds, None).await.unwrap();
+    let minted = session_a.mint_pairing_code(None).await.unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
     let lib_b = tmp.path().join("lib_b");
     std::fs::create_dir_all(&lib_b).unwrap();
-    let dev_b = pair_device(
-        &store_b,
-        &creds,
+    let (session_b, dev_b) = SyncSession::pair(
+        store_b,
+        Arc::clone(&creds),
         PairOptions {
             server_url: &base_url,
             code: &minted.code,
@@ -475,41 +479,32 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
     .unwrap();
 
     // Device A syncs in CloudOnly mode so both tracks stage in R2 while Device B is pending.
-    let sync1 = sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
+    let sync1 = session_a
+        .sync_with(SyncRunOptions {
             sync_mode: Some(SyncMode::CloudOnly),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+            ..SyncRunOptions::default()
+        })
+        .await
+        .unwrap();
     assert_eq!(sync1.staged_blobs, 2);
     assert_eq!(r2_state.objects.lock().unwrap().len(), 2);
 
     // Delete DeleteMe.flac on Device A and sync (+ ack local seq to server) -> Tombstone created, blocked by Device B.
     std::fs::remove_file(lib_a.join("Mix").join("DeleteMe.flac")).unwrap();
-    sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
+    session_a
+        .sync_with(SyncRunOptions {
             sync_mode: Some(SyncMode::LocalOnly),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
-    sync_device_with_options(
-        &store_a,
-        &creds,
-        SyncOptions {
+            ..SyncRunOptions::default()
+        })
+        .await
+        .unwrap();
+    session_a
+        .sync_with(SyncRunOptions {
             sync_mode: Some(SyncMode::LocalOnly),
-            ..SyncOptions::default()
-        },
-    )
-    .await
-    .unwrap();
+            ..SyncRunOptions::default()
+        })
+        .await
+        .unwrap();
 
     // Age tombstone > 30 days so only Device B's unpulled cursor blocks pruning.
     sqlx::query(
@@ -524,10 +519,7 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
         .unwrap();
 
     let http = reqwest::Client::new();
-    let token_a = creds
-        .load_token(store_a.get_device_id().unwrap().unwrap())
-        .unwrap()
-        .unwrap();
+    let token_a = creds.load_token(session_a.device_id()).unwrap().unwrap();
     let blocked_prune: PruneCatalogResponse = http
         .post(format!("{base_url}/catalog/prune"))
         .bearer_auth(&token_a)
@@ -540,9 +532,7 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
     assert_eq!(blocked_prune.pruned_tombstones, 0);
 
     // Revoke Device B: cleans its device_sync_state + blob_deliveries and deletes now-unneeded R2 objects.
-    let revoke_resp = revoke_device(&store_a, &creds, dev_b.device_id)
-        .await
-        .unwrap();
+    let revoke_resp = session_a.revoke_device(dev_b.device_id).await.unwrap();
     assert_eq!(revoke_resp.device_id, dev_b.device_id);
     assert!(revoke_resp.cleaned_blob_deliveries >= 1);
     assert!(revoke_resp.cleaned_r2_objects >= 1);
@@ -566,7 +556,7 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
     assert_eq!(pending_delivery_count, 0);
 
     // Device B's token is immediately rejected.
-    let revoked_err = list_devices(&store_b, &creds).await.unwrap_err();
+    let revoked_err = session_b.list_devices().await.unwrap_err();
     assert!(matches!(
         revoked_err,
         CoreError::ServerError { status: 401, .. }
@@ -585,13 +575,13 @@ async fn device_revocation_cleans_state_and_unblocks_r2_and_tombstones(pool: PgP
     assert!(unblocked_prune.pruned_tombstones >= 1);
 
     // Replacement Device can reuse the revoked Device's name ("windows-laptop") on re-pair.
-    let minted2 = mint_pairing_code(&store_a, &creds, None).await.unwrap();
+    let minted2 = session_a.mint_pairing_code(None).await.unwrap();
     let store_b2 = LocalStore::open(tmp.path().join("b2.db")).unwrap();
     let lib_b2 = tmp.path().join("lib_b2");
     std::fs::create_dir_all(&lib_b2).unwrap();
-    let dev_b2 = pair_device(
-        &store_b2,
-        &creds,
+    let (_, dev_b2) = SyncSession::pair(
+        store_b2,
+        Arc::clone(&creds),
         PairOptions {
             server_url: &base_url,
             code: &minted2.code,
