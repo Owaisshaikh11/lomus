@@ -19,36 +19,13 @@ use crate::scanner::{
     coalesce_track_tag_outbox, enqueue_outbox, update_local_files_for_dir_rename,
 };
 use crate::store::{
-    LocalStore, enqueue_pending_fs_op_tx, parse_dt, read_pending_outbox, upsert_local_cover_art,
+    enqueue_pending_fs_op_tx, parse_dt, read_pending_outbox, upsert_local_cover_art,
 };
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use uuid::Uuid;
-
-/// Updates embedded tags and/or **Catalog**-only fields (`rating`, `notes`) for a **Track**.
-///
-/// Embedded tag changes are written atomically via `<Library Root>/.lomus/tmp/` with stream-hash
-/// verification and sharing-violation deferral; `rating` and `notes` never mutate audio files.
-pub fn update_track_tags(
-    store: &LocalStore,
-    track_id: Uuid,
-    updates: &[(&str, Option<&str>)],
-    cover_art: Option<&CoverArtData>,
-    fs_ops: &dyn FsOps,
-) -> Result<Vec<String>, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
-    update_track_tags_with(&mut ctx, device_id, track_id, updates, cover_art)
-}
 
 pub(super) fn update_track_tags_with(
     ctx: &mut SyncDiskContext<'_>,
@@ -175,26 +152,6 @@ pub(super) fn update_track_tags_with(
         materialize_track_tags_on_disk(ctx, track_id)?;
     }
     Ok(std::mem::take(&mut ctx.warnings))
-}
-
-/// Updates a **Track**'s **Canonical Filename** (with cross-OS sanitization + LWW timestamp),
-/// queues the mutation in `sync_outbox`, and atomically renames every local **Playlist** copy.
-pub fn update_canonical_filename(
-    store: &LocalStore,
-    track_id: Uuid,
-    new_filename: &str,
-    fs_ops: &dyn FsOps,
-) -> Result<String, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
-    update_canonical_filename_with(&mut ctx, device_id, track_id, new_filename)
 }
 
 pub(super) fn update_canonical_filename_with(

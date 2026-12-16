@@ -815,7 +815,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
     };
 
     let (session_a, _) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -829,7 +829,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -859,13 +859,7 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
     assert_eq!(s3.total_objects(), 0);
 
     // Attach Cover Art and run Auto sync on Device A while Device B is offline -> stages Track + Cover Art to R2.
-    let track = session_a
-        .store()
-        .list_tracks()
-        .unwrap()
-        .into_iter()
-        .next()
-        .unwrap();
+    let track = store_a.list_tracks().unwrap().into_iter().next().unwrap();
     let png_bytes = minimal_png_bytes();
     let cover_art = CoverArtData {
         art_hash: hex::encode(Sha256::digest(&png_bytes)),
@@ -1048,7 +1042,7 @@ async fn presign_rejects_tombstoned_tracks_and_restages_after_eviction(pool: PgP
     };
 
     let (session_a, init_a) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1100,7 +1094,7 @@ async fn presign_rejects_tombstoned_tracks_and_restages_after_eviction(pool: PgP
     assert_eq!(s3.total_objects(), 1);
 
     // Tombstoned Track must be rejected by presign endpoints.
-    let tracks_a = session_a.store().list_tracks().unwrap();
+    let tracks_a = store_a.list_tracks().unwrap();
     let evicted_track = tracks_a
         .iter()
         .find(|t| !s3.contains("lomus-test", &format!("tracks/{}", t.track_id)))
@@ -1172,7 +1166,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
     };
 
     let (session_a, init_a) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1186,7 +1180,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
     .await
     .unwrap();
     let (session_b, init_b) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1212,13 +1206,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
     let sum_a = session_a.sync_with(cloud_only()).await.unwrap();
     assert_eq!(sum_a.staged_blobs, 1);
 
-    let track = session_a
-        .store()
-        .list_tracks()
-        .unwrap()
-        .into_iter()
-        .next()
-        .unwrap();
+    let track = store_a.list_tracks().unwrap().into_iter().next().unwrap();
     let key = format!("tracks/{}", track.track_id);
     assert!(s3.contains("lomus-test", &key));
 
@@ -1256,8 +1244,7 @@ async fn ttl_eviction_and_core_phase5_not_needed_clean_r2_objects(pool: PgPool) 
     let mut tomb_track = track.clone();
     tomb_track.deleted_at = Some(Utc::now());
     tomb_track.deleted_by = Some(init_a.device_id);
-    session_b
-        .store()
+    store_b
         .apply_deltas_and_advance_seq(
             &[CatalogDeltaEntry {
                 seq: 10,
@@ -1318,6 +1305,7 @@ struct SyncModeHarness {
     s3: TestS3Double,
     _tmp: TempDir,
     sessions: Vec<SyncSession>,
+    stores: Vec<LocalStore>,
     libs: Vec<PathBuf>,
     device_ids: Vec<Uuid>,
 }
@@ -1334,6 +1322,7 @@ async fn setup_sync_mode_harness(
     let tmp = TempDir::new().unwrap();
     let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
     let mut sessions = Vec::with_capacity(device_specs.len());
+    let mut stores = Vec::with_capacity(device_specs.len());
     let mut libs = Vec::with_capacity(device_specs.len());
     let mut device_ids = Vec::with_capacity(device_specs.len());
 
@@ -1342,7 +1331,7 @@ async fn setup_sync_mode_harness(
         fs::create_dir_all(&lib).unwrap();
         let store = LocalStore::open(tmp.path().join(format!("dev_{idx}.db"))).unwrap();
         let (session, init) = SyncSession::init_with(
-            store,
+            store.clone(),
             Arc::clone(&creds),
             InitOptions {
                 server_url: &base_url,
@@ -1355,8 +1344,9 @@ async fn setup_sync_mode_harness(
         )
         .await
         .unwrap();
-        assert_eq!(session.store().get_sync_mode().unwrap(), SyncMode::Auto);
+        assert_eq!(store.get_sync_mode().unwrap(), SyncMode::Auto);
         sessions.push(session);
+        stores.push(store);
         libs.push(lib);
         device_ids.push(init.device_id);
     }
@@ -1365,6 +1355,7 @@ async fn setup_sync_mode_harness(
         s3,
         _tmp: tmp,
         sessions,
+        stores,
         libs,
         device_ids,
     }
@@ -1427,8 +1418,7 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
     let sum_a1 = dev_a.sync().await.unwrap();
     assert_eq!(sum_a1.staged_blobs, 1);
 
-    let track = dev_a
-        .store()
+    let track = h.stores[0]
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -1545,8 +1535,8 @@ async fn local_only_mode_syncs_catalog_immediately_skips_r2_and_transfers_on_lan
     let (dev_a, dev_b) = (&h.sessions[0], &h.sessions[1]);
     let (lib_a, lib_b) = (&h.libs[0], &h.libs[1]);
 
-    dev_a.store().set_sync_mode(SyncMode::LocalOnly).unwrap();
-    dev_b.store().set_sync_mode(SyncMode::LocalOnly).unwrap();
+    h.stores[0].set_sync_mode(SyncMode::LocalOnly).unwrap();
+    h.stores[1].set_sync_mode(SyncMode::LocalOnly).unwrap();
 
     fs::create_dir_all(lib_a.join("Mix")).unwrap();
     fs::copy(
@@ -1568,7 +1558,7 @@ async fn local_only_mode_syncs_catalog_immediately_skips_r2_and_transfers_on_lan
     assert_eq!(sum_b1.sync_mode, SyncMode::LocalOnly);
     assert_eq!(sum_b1.pulled_deltas, 3);
     assert_eq!(sum_b1.downloaded_tracks, 0);
-    assert_eq!(dev_b.store().list_tracks().unwrap().len(), 1);
+    assert_eq!(h.stores[1].list_tracks().unwrap().len(), 1);
     assert!(!lib_b.join("Mix").join("LocalBeat.mp3").exists());
 
     // Even if Device A temporarily overrides `--mode cloud-only` and stages to R2,
@@ -1622,8 +1612,8 @@ async fn cloud_only_mode_bypasses_lan_p2p_discovery_and_transfers_exclusively_vi
     let (dev_a, dev_b) = (&h.sessions[0], &h.sessions[1]);
     let (lib_a, lib_b) = (&h.libs[0], &h.libs[1]);
 
-    dev_a.store().set_sync_mode(SyncMode::CloudOnly).unwrap();
-    dev_b.store().set_sync_mode(SyncMode::CloudOnly).unwrap();
+    h.stores[0].set_sync_mode(SyncMode::CloudOnly).unwrap();
+    h.stores[1].set_sync_mode(SyncMode::CloudOnly).unwrap();
 
     fs::create_dir_all(lib_a.join("Cloud")).unwrap();
     fs::copy(
@@ -1634,8 +1624,7 @@ async fn cloud_only_mode_bypasses_lan_p2p_discovery_and_transfers_exclusively_vi
     let sum_a1 = dev_a.sync().await.unwrap();
     assert_eq!(sum_a1.staged_blobs, 1);
 
-    let track = dev_a
-        .store()
+    let track = h.stores[0]
         .list_tracks()
         .unwrap()
         .into_iter()

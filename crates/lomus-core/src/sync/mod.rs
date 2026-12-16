@@ -10,32 +10,20 @@ mod reconcile;
 mod seed_reconcile;
 mod session;
 
-pub use conflicts::resolve_conflict;
-pub use devices::{
-    InitOptions, PairOptions, build_pairing_uri, init_device, list_devices, mint_pairing_code,
-    pair_device, revoke_device, rotate_tls_identity,
-};
+pub use devices::{InitOptions, PairOptions, build_pairing_uri};
 pub(crate) use fs_align::materialize_track_tags_on_disk;
-pub use hygiene::{
-    consolidate_duplicates, ignore_duplicate_pair, remove_duplicate_ignore, restore_trashed_track,
-};
-pub use library::{batch_update_tracks, create_playlist, rename_playlist, tombstone_playlist};
 pub(crate) use progress::SyncReporter;
 pub use progress::{SyncCancelToken, SyncObserver, SyncPhase, SyncProgressEvent};
-pub use push::{update_canonical_filename, update_track_tags};
-pub use seed_reconcile::{
-    SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary, apply_seed_reconciliation,
-    plan_seed_reconciliation, reconcile_seed_library,
-};
+pub use seed_reconcile::{SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary};
+pub(crate) use session::SyncSessionInner;
 pub use session::{SessionAdapters, SyncRunOptions, SyncSession};
 
-use crate::blob_transfer::{BlobTransferContext, transfer_missing_blobs};
+use crate::blob_transfer::transfer_missing_blobs;
 use crate::credentials::CredentialStore;
 use crate::domain::{ScanSummary, SyncMode};
 use crate::error::CoreError;
-use crate::fs_ops::{FsOps, RealFsOps};
-use crate::p2p::{DeviceDiscovery, MdnsDeviceDiscovery};
-use crate::remote::{CatalogRemote, HttpCatalogRemote};
+use crate::fs_ops::FsOps;
+use crate::remote::CatalogRemote;
 use crate::scanner::scan_library_internal_with_progress;
 use crate::store::LocalStore;
 use chrono::Utc;
@@ -48,7 +36,6 @@ use push::push_outbox_batches_with_progress;
 use reconcile::reconcile_outbox_with_catalog;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -76,35 +63,7 @@ impl TransferRetryPolicy {
     }
 }
 
-/// Optional OS/network edge adapters and per-run options for [`sync_device_with_options`].
-pub struct SyncOptions<'a> {
-    pub remote: Option<&'a dyn CatalogRemote>,
-    pub fs_ops: &'a dyn FsOps,
-    pub discovery: &'a dyn DeviceDiscovery,
-    pub discovery_timeout: Duration,
-    /// Optional per-run **Sync Mode** override; `None` uses the persisted value from SQLite `local_state`.
-    pub sync_mode: Option<SyncMode>,
-    pub retry_policy: TransferRetryPolicy,
-    pub reconcile_confirm: Option<&'a (dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
-}
-
-impl Default for SyncOptions<'static> {
-    fn default() -> Self {
-        static DEFAULT_FS: RealFsOps = RealFsOps;
-        static DEFAULT_MDNS: MdnsDeviceDiscovery = MdnsDeviceDiscovery;
-        Self {
-            remote: None,
-            fs_ops: &DEFAULT_FS,
-            discovery: &DEFAULT_MDNS,
-            discovery_timeout: Duration::from_millis(500),
-            sync_mode: None,
-            retry_policy: TransferRetryPolicy::default(),
-            reconcile_confirm: None,
-        }
-    }
-}
-
-/// Summary returned by [`sync_device`].
+/// Summary returned by [`SyncSession::sync`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SyncSummary {
     pub sync_mode: SyncMode,
@@ -131,135 +90,23 @@ pub(crate) struct SyncDiskContext<'a> {
     pub warnings: Vec<String>,
 }
 
-pub(crate) struct SyncContext<'a> {
-    pub store: &'a LocalStore,
-    pub credentials: &'a dyn CredentialStore,
-    pub device_id: Uuid,
-    pub library_root: &'a Path,
-    pub remote: &'a dyn CatalogRemote,
-    pub r2_http: &'a reqwest::Client,
-    pub fs_ops: &'a dyn FsOps,
-    pub fs_ops_arc: Option<Arc<dyn FsOps>>,
-    pub discovery: &'a dyn DeviceDiscovery,
-    pub discovery_arc: Option<Arc<dyn DeviceDiscovery>>,
-    pub discovery_timeout: Duration,
-    pub retry_policy: TransferRetryPolicy,
-}
-
-impl<'a> SyncContext<'a> {
-    pub(crate) fn from_loaded(
-        store: &'a LocalStore,
-        credentials: &'a dyn CredentialStore,
-        loaded: &'a LoadedSyncRemote,
-        fs_ops: &'a dyn FsOps,
-    ) -> Self {
-        static DEFAULT_MDNS: MdnsDeviceDiscovery = MdnsDeviceDiscovery;
-        Self {
-            store,
-            credentials,
-            device_id: loaded.device_id,
-            library_root: &loaded.library_root,
-            remote: &loaded.remote,
-            r2_http: loaded.remote.http_client(),
-            fs_ops,
-            fs_ops_arc: None,
-            discovery: &DEFAULT_MDNS,
-            discovery_arc: None,
-            discovery_timeout: Duration::from_millis(500),
-            retry_policy: TransferRetryPolicy::default(),
-        }
-    }
-
-    pub(crate) fn disk_context(&self) -> SyncDiskContext<'a> {
-        SyncDiskContext {
-            store: self.store,
-            library_root: self.library_root,
-            fs_ops: self.fs_ops,
-            deferred_count: 0,
-            warnings: Vec::new(),
-        }
-    }
-}
-
-/// Pulls monotonic `catalog_seq` deltas, scans local audio files, pushes `sync_outbox`,
-/// and executes Phase 5 resumable LAN P2P blob transfers.
-pub async fn sync_device(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-) -> Result<SyncSummary, CoreError> {
-    sync_device_with_options(store, credentials, SyncOptions::default()).await
-}
-
-/// Runs [`sync_device`] with custom [`SyncOptions`] (adapters, sync mode, and seed-reconciliation hook).
-pub async fn sync_device_with_options(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    opts: SyncOptions<'_>,
-) -> Result<SyncSummary, CoreError> {
-    let run_opts = SyncRunOptions {
-        sync_mode: opts.sync_mode,
-        reconcile_confirm: opts.reconcile_confirm,
-        progress: None,
-        cancel: None,
-    };
-
-    if let Some(custom_remote) = opts.remote {
-        let identity = load_sync_identity(store, credentials)?;
-        let fallback_http = reqwest::Client::new();
-        let ctx = SyncContext {
-            store,
-            credentials,
-            device_id: identity.device_id,
-            library_root: &identity.library_root,
-            remote: custom_remote,
-            r2_http: &fallback_http,
-            fs_ops: opts.fs_ops,
-            fs_ops_arc: None,
-            discovery: opts.discovery,
-            discovery_arc: None,
-            discovery_timeout: opts.discovery_timeout,
-            retry_policy: opts.retry_policy,
-        };
-        return run_sync_with_context(&ctx, run_opts).await;
-    }
-
-    let loaded = load_sync_remote(store, credentials)?;
-    let ctx = SyncContext {
-        store,
-        credentials,
-        device_id: loaded.device_id,
-        library_root: &loaded.library_root,
-        remote: &loaded.remote,
-        r2_http: loaded.remote.http_client(),
-        fs_ops: opts.fs_ops,
-        fs_ops_arc: None,
-        discovery: opts.discovery,
-        discovery_arc: None,
-        discovery_timeout: opts.discovery_timeout,
-        retry_policy: opts.retry_policy,
-    };
-    run_sync_with_context(&ctx, run_opts).await
-}
-
 async fn run_scan_step(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     reporter: &SyncReporter,
 ) -> Result<(ScanSummary, Vec<Uuid>, Vec<Uuid>), CoreError> {
-    if let Some(fs_ops_arc) = ctx.fs_ops_arc.clone() {
-        let store = ctx.store.clone();
-        let root = ctx.library_root.to_path_buf();
-        let rep = reporter.clone();
-        return tokio::task::spawn_blocking(move || {
-            scan_library_internal_with_progress(&store, &root, fs_ops_arc.as_ref(), Some(&rep))
-        })
-        .await
-        .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))?;
-    }
-    scan_library_internal_with_progress(ctx.store, ctx.library_root, ctx.fs_ops, Some(reporter))
+    let store = session.store.clone();
+    let root = session.library_root.clone();
+    let fs_ops = session.fs_ops.clone();
+    let rep = reporter.clone();
+    tokio::task::spawn_blocking(move || {
+        scan_library_internal_with_progress(&store, &root, fs_ops.as_ref(), Some(&rep))
+    })
+    .await
+    .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))?
 }
 
 pub(super) async fn run_sync_with_context(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     opts: SyncRunOptions<'_>,
 ) -> Result<SyncSummary, CoreError> {
     let reporter = SyncReporter::new(opts.progress, opts.cancel);
@@ -267,10 +114,10 @@ pub(super) async fn run_sync_with_context(
 
     let sync_mode = match opts.sync_mode {
         Some(mode) => mode,
-        None => ctx.store.get_sync_mode()?,
+        None => session.store.get_sync_mode()?,
     };
 
-    let mut disk_ctx = ctx.disk_context();
+    let mut disk_ctx = session.disk_context();
 
     // 0. Drain deferred sharing-violation operations before scanning new diffs.
     let drained_fs_ops = drain_pending_fs_ops(&mut disk_ctx)?;
@@ -279,8 +126,8 @@ pub(super) async fn run_sync_with_context(
     // disjoint remote fields cannot look like local tag deletions during scan comparison.
     let mut pre_pull_tracks_needing_tags = Vec::new();
     let mut pre_scan_summary = None;
-    if !tracks_with_unscanned_disk_edits(ctx.store, ctx.library_root)?.is_empty() {
-        let (pre_scan, pre_tracks, _) = run_scan_step(ctx, &reporter).await?;
+    if !tracks_with_unscanned_disk_edits(&session.store, &session.library_root)?.is_empty() {
+        let (pre_scan, pre_tracks, _) = run_scan_step(session, &reporter).await?;
         disk_ctx.deferred_count += pre_scan.deferred_fs_ops;
         disk_ctx.warnings.extend(pre_scan.warnings.clone());
         pre_pull_tracks_needing_tags = pre_tracks;
@@ -289,16 +136,20 @@ pub(super) async fn run_sync_with_context(
 
     reporter.check_cancelled()?;
     let (scan, pushed_mutations, pulled_deltas, seed_reconcile) = if let Some(outcome) =
-        maybe_auto_seed_reconcile(&mut disk_ctx, ctx.remote, opts.reconcile_confirm, &reporter)
-            .await?
+        maybe_auto_seed_reconcile(
+            &mut disk_ctx,
+            session.remote.as_ref(),
+            opts.reconcile_confirm,
+            &reporter,
+        )
+        .await?
     {
         let pulled = outcome.pulled_entries;
         (ScanSummary::default(), 0, pulled, Some(outcome))
     } else {
         let (scan, pushed, pulled) = run_standard_sync_phases(
-            ctx,
+            session,
             &mut disk_ctx,
-            ctx.remote,
             pre_scan_summary,
             pre_pull_tracks_needing_tags,
             &reporter,
@@ -310,32 +161,19 @@ pub(super) async fn run_sync_with_context(
     reporter.check_cancelled()?;
     // 5. Stage pending blobs to R2 (when enabled), download missing audio and Cover Art blobs
     //    via LAN P2P or R2 presigned fallback, verify hashes, place into Playlists, and ack.
-    let phase5 = transfer_missing_blobs(
-        &mut disk_ctx,
-        &BlobTransferContext {
-            remote: ctx.remote,
-            r2_http: ctx.r2_http,
-            credentials: ctx.credentials,
-            device_id: ctx.device_id,
-            discovery: ctx.discovery,
-            discovery_arc: ctx.discovery_arc.clone(),
-            discovery_timeout: ctx.discovery_timeout,
-            sync_mode,
-            retry_policy: ctx.retry_policy,
-            progress: &reporter,
-        },
-    )
-    .await?;
+    let phase5 = transfer_missing_blobs(&mut disk_ctx, session, sync_mode, &reporter).await?;
 
     reporter.phase_start(SyncPhase::CleaningUp, None, None, None);
-    let _ = ctx.store.prune_resolved_conflicts(Utc::now())?;
-    let _ = ctx.store.gc_local_cover_art(ctx.library_root)?;
-    let _ = ctx
-        .store
-        .purge_local_trash(ctx.library_root, ctx.fs_ops, Utc::now())?;
+    let _ = session.store.prune_resolved_conflicts(Utc::now())?;
+    let _ = session.store.gc_local_cover_art(&session.library_root)?;
+    let _ = session.store.purge_local_trash(
+        &session.library_root,
+        session.fs_ops.as_ref(),
+        Utc::now(),
+    )?;
     reporter.phase_done(SyncPhase::CleaningUp, 1, Some(1), 0, None);
 
-    let last_pulled_seq = ctx.store.get_last_pulled_seq()?;
+    let last_pulled_seq = session.store.get_last_pulled_seq()?;
     Ok(SyncSummary {
         sync_mode,
         scan,
@@ -411,13 +249,13 @@ async fn maybe_auto_seed_reconcile(
 }
 
 async fn run_standard_sync_phases(
-    sync_ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     ctx: &mut SyncDiskContext<'_>,
-    remote: &dyn CatalogRemote,
     pre_scan_summary: Option<ScanSummary>,
     pre_pull_tracks_needing_tags: Vec<Uuid>,
     reporter: &SyncReporter,
 ) -> Result<(ScanSummary, usize, usize), CoreError> {
+    let remote = session.remote.as_ref();
     // 1. Pull Catalog deltas before scanning newly added files so they match Catalog identities,
     //    deferring disk writes for entities with pending local outbox edits until after push.
     reporter.check_cancelled()?;
@@ -446,7 +284,7 @@ async fn run_standard_sync_phases(
 
     // 2. Scan <Library Root>/<Playlist>/<Track> and enqueue pending mutations.
     reporter.check_cancelled()?;
-    let (mut scan, mut tracks_needing_catalog_tags, _) = run_scan_step(sync_ctx, reporter).await?;
+    let (mut scan, mut tracks_needing_catalog_tags, _) = run_scan_step(session, reporter).await?;
     if let Some(pre) = pre_scan_summary {
         scan.hashed_files += pre.hashed_files;
         scan.enqueued_mutations += pre.enqueued_mutations;
@@ -522,24 +360,6 @@ pub(crate) struct LoadedSyncIdentity {
     pub token: String,
 }
 
-pub(crate) struct LoadedSyncRemote {
-    pub device_id: Uuid,
-    pub library_root: PathBuf,
-    pub remote: HttpCatalogRemote,
-}
-
-pub(crate) fn load_auth_remote(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-) -> Result<(Uuid, HttpCatalogRemote), CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let server_url = store.get_server_url()?.ok_or(CoreError::NotInitialized)?;
-    let token = credentials
-        .load_token(device_id)?
-        .ok_or(CoreError::NotInitialized)?;
-    Ok((device_id, HttpCatalogRemote::new(server_url, token)))
-}
-
 pub(crate) fn load_sync_identity(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
@@ -562,17 +382,5 @@ pub(crate) fn load_sync_identity(
         server_url,
         library_root,
         token,
-    })
-}
-
-pub(crate) fn load_sync_remote(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-) -> Result<LoadedSyncRemote, CoreError> {
-    let identity = load_sync_identity(store, credentials)?;
-    Ok(LoadedSyncRemote {
-        device_id: identity.device_id,
-        library_root: identity.library_root,
-        remote: HttpCatalogRemote::new(identity.server_url, identity.token),
     })
 }

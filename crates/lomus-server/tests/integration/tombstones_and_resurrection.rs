@@ -1189,7 +1189,7 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
 
     let (session_a, _) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1203,7 +1203,7 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1229,16 +1229,14 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
     assert!(lib_b.join("Mix").join("alpha.flac").exists());
     assert!(lib_b.join("Mix").join("beta.flac").exists());
 
-    let alpha_id = session_b
-        .store()
+    let alpha_id = store_b
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.canonical_filename == "alpha.flac")
         .unwrap()
         .track_id;
-    let beta_id = session_b
-        .store()
+    let beta_id = store_b
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -1268,14 +1266,14 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
 
     assert!(lib_b.join("Mix").join("alpha.flac").exists());
     assert!(lib_b.join("Roadtrip").join("beta.flac").exists());
-    assert!(session_b.store().list_local_trash().unwrap().is_empty());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
 
     // Device A syncs and receives the resurrected tracks + visible Resurrection conflict notices.
     session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     assert!(lib_a.join("Mix").join("alpha.flac").exists());
     assert!(lib_a.join("Roadtrip").join("beta.flac").exists());
-    let conflicts_a = session_a.store().list_sync_conflicts(false).unwrap();
+    let conflicts_a = store_a.list_sync_conflicts(false).unwrap();
     assert!(
         conflicts_a
             .iter()
@@ -1324,7 +1322,7 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1360,7 +1358,7 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
 
     assert!(!lib_b.join("Bollywood").join("shared.flac").exists());
     assert!(lib_b.join("Rock").join("shared.flac").exists());
-    assert!(session_b.store().list_local_trash().unwrap().is_empty());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
 
     // 2. Remove last membership (Rock) while Device B's file is locked by player:
     //    defers to pending_fs_ops, then moves to .lomus/trash/ on unlock.
@@ -1371,16 +1369,16 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
     let locked_summary = session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(locked_summary.deferred_fs_ops >= 1);
     assert!(lib_b.join("Rock").join("shared.flac").exists());
-    assert!(!session_b.store().list_pending_fs_ops().unwrap().is_empty());
+    assert!(!store_b.list_pending_fs_ops().unwrap().is_empty());
 
     // Unlock and sync again: file moves to .lomus/trash/ and Local Scan ignores it.
     locked.store(false, Ordering::SeqCst);
     let unlocked_summary = session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(unlocked_summary.drained_fs_ops >= 1);
     assert!(!lib_b.join("Rock").join("shared.flac").exists());
-    assert!(session_b.store().list_pending_fs_ops().unwrap().is_empty());
+    assert!(store_b.list_pending_fs_ops().unwrap().is_empty());
 
-    let trash_entries = session_b.store().list_local_trash().unwrap();
+    let trash_entries = store_b.list_local_trash().unwrap();
     assert_eq!(trash_entries.len(), 1);
     let trash_abs = lib_b.join(&trash_entries[0].trash_relative_path);
     assert!(trash_abs.exists());
@@ -1392,8 +1390,7 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
     // 30-day purge lifecycle: retained before 30 days, purged after 30 days.
     let future_early = trash_entries[0].trashed_at + chrono::Duration::days(20);
     assert_eq!(
-        session_b
-            .store()
+        store_b
             .purge_local_trash(&lib_b, &RealFsOps, future_early)
             .unwrap(),
         0
@@ -1402,14 +1399,13 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
 
     let future_expired = trash_entries[0].trashed_at + chrono::Duration::days(31);
     assert_eq!(
-        session_b
-            .store()
+        store_b
             .purge_local_trash(&lib_b, &RealFsOps, future_expired)
             .unwrap(),
         1
     );
     assert!(!trash_abs.exists());
-    assert!(session_b.store().list_local_trash().unwrap().is_empty());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -1459,7 +1455,7 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     .await
     .unwrap();
     let (session_c, init_c) = SyncSession::init_with(
-        store_c,
+        store_c.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1551,7 +1547,7 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     assert!(!lib_c.join("Mix").join("drop.flac").exists());
     assert!(lib_c.join("Mix").join("added_while_away.flac").exists());
     assert!(lib_c.join("Mix").join("offline_c.flac").exists());
-    assert_eq!(session_c.store().list_local_trash().unwrap().len(), 1);
+    assert_eq!(store_c.list_local_trash().unwrap().len(), 1);
 
     // Device A syncs and receives Device C's offline_c.flac.
     session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
@@ -2263,7 +2259,7 @@ async fn same_value_concurrent_edits_and_lww_resurrection_conflicts_and_indirect
     .await
     .unwrap();
     let (session_d, _) = SyncSession::init_with(
-        store_d,
+        store_d.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -2280,8 +2276,7 @@ async fn same_value_concurrent_edits_and_lww_resurrection_conflicts_and_indirect
     session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
     session_d.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    let t_orig_id = session_d
-        .store()
+    let t_orig_id = store_d
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -2327,7 +2322,7 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
 
     let (session_a, _) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -2341,7 +2336,7 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -2359,8 +2354,7 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
     session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
     session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    let phoenix_id = session_a
-        .store()
+    let phoenix_id = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -2372,12 +2366,11 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
     fs::remove_file(lib_a.join("Mix").join("phoenix.flac")).unwrap();
     session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
     session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
-    assert_eq!(session_b.store().list_local_trash().unwrap().len(), 1);
-    session_b
-        .store()
+    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
+    store_b
         .purge_local_trash(&lib_b, &RealFsOps, Utc::now() + chrono::Duration::days(31))
         .unwrap();
-    assert!(session_b.store().list_local_trash().unwrap().is_empty());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
 
     // Device C joins WHILE phoenix.flac is tombstoned (missed init_device 'pending' rows!).
     let lib_c = tmp.path().join("lib_c");
@@ -2432,7 +2425,7 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
     assert!(lib_b.join("Mix").join("phoenix.flac").exists());
     assert!(!lib_b.join("Extras").join("phoenix.flac").exists());
     assert_eq!(
-        session_b.store().list_local_trash().unwrap().len(),
+        store_b.list_local_trash().unwrap().len(),
         1,
         "unlocked second copy must move to .lomus/trash/ instead of being deleted when first copy is locked"
     );
@@ -2442,7 +2435,7 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
     let b_unlocked_sync = session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(b_unlocked_sync.drained_fs_ops >= 1);
     assert!(!lib_b.join("Mix").join("phoenix.flac").exists());
-    assert_eq!(session_b.store().list_local_trash().unwrap().len(), 1);
+    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
     let _ = phoenix_id;
 }
 
@@ -2471,7 +2464,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
 
     let (session_a, _) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -2485,7 +2478,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -2499,7 +2492,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
     .await
     .unwrap();
     let (session_c, _) = SyncSession::init_with(
-        store_c,
+        store_c.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -2574,11 +2567,10 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .join("01 - Loi - Blinding Lights.flac")
             .exists()
     );
-    assert!(session_b.store().list_local_trash().unwrap().is_empty());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
 
     // Edit-wins-over-delete resurrection on blink-182 track:
-    let blink_id = session_b
-        .store()
+    let blink_id = store_b
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -2605,8 +2597,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .exists()
     );
     assert!(
-        session_a
-            .store()
+        store_a
             .list_sync_conflicts(false)
             .unwrap()
             .iter()
@@ -2620,7 +2611,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
     session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
     session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    assert_eq!(session_b.store().list_local_trash().unwrap().len(), 1);
+    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
     assert!(
         !lib_b
             .join("Bollywood stuff")
@@ -2675,7 +2666,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .join("Anuv Jain - Husn.flac")
             .exists()
     );
-    assert_eq!(session_c.store().list_local_trash().unwrap().len(), 1);
+    assert_eq!(store_c.list_local_trash().unwrap().len(), 1);
     assert!(
         lib_c
             .join("Rock and Metal")

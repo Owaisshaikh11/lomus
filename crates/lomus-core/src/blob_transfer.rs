@@ -7,8 +7,8 @@ use crate::domain::{
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, retry_on_sharing_violation};
 use crate::p2p::{
-    DeviceDiscovery, DiscoveredDevice, DiscoverySource, build_pinned_https_client,
-    device_https_base_url, ensure_tls_identity,
+    DiscoveredDevice, DiscoverySource, build_pinned_https_client, device_https_base_url,
+    ensure_tls_identity,
 };
 use crate::protocol::{
     BlobAckItem, BlobsAckRequest, DeviceInfo, PendingBlobSource, PresignBlobRequest,
@@ -18,7 +18,7 @@ use crate::protocol::{
 use crate::remote::CatalogRemote;
 use crate::store::LocalStore;
 use crate::sync::{
-    SyncDiskContext, SyncPhase, SyncReporter, TransferRetryPolicy, materialize_track_tags_on_disk,
+    SyncDiskContext, SyncPhase, SyncReporter, SyncSessionInner, materialize_track_tags_on_disk,
 };
 use chrono::Utc;
 use reqwest::StatusCode;
@@ -29,7 +29,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -55,6 +54,10 @@ struct BlobDownloadSpec<'a> {
     expected_hash: &'a str,
     codec: Option<&'a str>,
     part_path: &'a Path,
+    candidates: &'a [DeviceEndpoint],
+    staged_in_r2: bool,
+    sync_mode: SyncMode,
+    progress: &'a SyncReporter,
 }
 
 #[derive(Clone, Copy)]
@@ -70,19 +73,6 @@ impl TransferSource {
             Self::R2 => CoreError::R2Transfer(message),
         }
     }
-}
-
-pub(crate) struct BlobTransferContext<'a> {
-    pub remote: &'a dyn CatalogRemote,
-    pub r2_http: &'a reqwest::Client,
-    pub credentials: &'a dyn CredentialStore,
-    pub device_id: Uuid,
-    pub discovery: &'a dyn DeviceDiscovery,
-    pub discovery_arc: Option<Arc<dyn DeviceDiscovery>>,
-    pub discovery_timeout: Duration,
-    pub sync_mode: SyncMode,
-    pub retry_policy: TransferRetryPolicy,
-    pub progress: &'a SyncReporter,
 }
 
 #[derive(Clone, Copy)]
@@ -114,14 +104,15 @@ fn queue_ack(
 
 pub(crate) async fn transfer_missing_blobs(
     ctx: &mut SyncDiskContext<'_>,
-    net: &BlobTransferContext<'_>,
+    session: &SyncSessionInner,
+    sync_mode: SyncMode,
+    progress: &SyncReporter,
 ) -> Result<BlobTransferStats, CoreError> {
     let mut stats = BlobTransferStats::default();
-    let remote = net.remote;
-    let credentials = net.credentials;
-    let device_id = net.device_id;
-    let discovery = net.discovery;
-    let discovery_timeout = net.discovery_timeout;
+    let remote = session.remote.as_ref();
+    let credentials = session.credentials.as_ref();
+    let device_id = session.device_id;
+    let discovery_timeout = session.discovery_timeout;
 
     ensure_registered_tls_identity(remote, credentials, device_id).await?;
 
@@ -344,38 +335,35 @@ pub(crate) async fn transfer_missing_blobs(
     let had_early_delivered = acks_to_send
         .iter()
         .any(|a| a.state == BlobDeliveryState::Delivered);
-    let uploads_needed =
-        if had_early_delivered && r2_enabled && net.sync_mode != SyncMode::LocalOnly {
-            flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
-            let refreshed = remote.fetch_pending_blobs().await?;
-            refreshed.uploads_needed
-        } else {
-            initial_uploads_needed
-        };
+    let uploads_needed = if had_early_delivered && r2_enabled && sync_mode != SyncMode::LocalOnly {
+        flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
+        let refreshed = remote.fetch_pending_blobs().await?;
+        refreshed.uploads_needed
+    } else {
+        initial_uploads_needed
+    };
 
-    if r2_enabled && net.sync_mode != SyncMode::LocalOnly && !uploads_needed.is_empty() {
-        net.progress.check_cancelled()?;
-        stage_needed_blobs_to_r2(ctx, net, &uploads_needed, &mut stats).await?;
+    if r2_enabled && sync_mode != SyncMode::LocalOnly && !uploads_needed.is_empty() {
+        progress.check_cancelled()?;
+        stage_needed_blobs_to_r2(ctx, session, progress, &uploads_needed, &mut stats).await?;
     }
 
-    let needs_p2p_discovery = net.sync_mode != SyncMode::CloudOnly
+    let needs_p2p_discovery = sync_mode != SyncMode::CloudOnly
         && (!missing_cover_arts.is_empty() || !tracks_needing_download.is_empty());
     let discovered_devices = if needs_p2p_discovery {
-        net.progress.check_cancelled()?;
-        net.progress.phase_start(
+        progress.check_cancelled()?;
+        progress.phase_start(
             SyncPhase::DiscoveringDevices,
             None,
             None,
             Some("Scanning LAN via mDNS…".to_string()),
         );
-        let devices = if let Some(disc_arc) = net.discovery_arc.clone() {
+        let disc_arc = session.discovery.clone();
+        let devices =
             tokio::task::spawn_blocking(move || disc_arc.discover(device_id, discovery_timeout))
                 .await
-                .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))??
-        } else {
-            discovery.discover(device_id, discovery_timeout)?
-        };
-        net.progress.phase_done(
+                .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))??;
+        progress.phase_done(
             SyncPhase::DiscoveringDevices,
             devices.len(),
             Some(devices.len()),
@@ -391,7 +379,7 @@ pub(crate) async fn transfer_missing_blobs(
     let mut cover_done = 0usize;
     let mut cover_bytes_done = 0u64;
     if cover_total > 0 {
-        net.progress.phase_start(
+        progress.phase_start(
             SyncPhase::DownloadingCoverArt,
             Some(cover_total),
             None,
@@ -400,12 +388,12 @@ pub(crate) async fn transfer_missing_blobs(
     }
 
     for (art_hash, (mime_type, referencing_tracks)) in missing_cover_arts {
-        if let Err(err) = net.progress.check_cancelled() {
+        if let Err(err) = progress.check_cancelled() {
             flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
             return Err(err);
         }
         let short_label = format!("Cover Art {}", &art_hash[..art_hash.len().min(12)]);
-        net.progress.phase_progress(
+        progress.phase_progress(
             SyncPhase::DownloadingCoverArt,
             cover_done,
             Some(cover_total),
@@ -414,7 +402,7 @@ pub(crate) async fn transfer_missing_blobs(
             Some(short_label.clone()),
         );
         let dl_prog = DownloadProgressCtx {
-            reporter: net.progress,
+            reporter: progress,
             phase: SyncPhase::DownloadingCoverArt,
             item_index: cover_done,
             item_total: cover_total,
@@ -427,7 +415,7 @@ pub(crate) async fn transfer_missing_blobs(
             BlobKind::CoverArt,
             &art_hash,
             r2_enabled,
-            net.sync_mode,
+            sync_mode,
             &remote_devices,
             &discovered_devices,
         );
@@ -443,30 +431,26 @@ pub(crate) async fn transfer_missing_blobs(
             expected_hash: &art_hash,
             codec: None,
             part_path: &part_path,
+            candidates: &candidates,
+            staged_in_r2,
+            sync_mode,
+            progress,
         };
 
         let expected_hash = art_hash.clone();
         let art_id = art_hash.clone();
-        let outcome = download_p2p_or_r2_verified(
-            ctx,
-            net,
-            &spec,
-            &candidates,
-            staged_in_r2,
-            Some(dl_prog),
-            |path| {
-                let actual_hash = sha256_file_hex(path)?;
-                if actual_hash != expected_hash {
-                    return Err(CoreError::BlobHashMismatch {
-                        blob_kind: BlobKind::CoverArt,
-                        blob_id: art_id.clone(),
-                        expected: expected_hash.clone(),
-                        actual: actual_hash,
-                    });
-                }
-                Ok(())
-            },
-        )
+        let outcome = download_p2p_or_r2_verified(ctx, session, &spec, Some(dl_prog), |path| {
+            let actual_hash = sha256_file_hex(path)?;
+            if actual_hash != expected_hash {
+                return Err(CoreError::BlobHashMismatch {
+                    blob_kind: BlobKind::CoverArt,
+                    blob_id: art_id.clone(),
+                    expected: expected_hash.clone(),
+                    actual: actual_hash,
+                });
+            }
+            Ok(())
+        })
         .await;
 
         let resumed = match outcome {
@@ -515,7 +499,7 @@ pub(crate) async fn transfer_missing_blobs(
         }
     }
     if cover_total > 0 {
-        net.progress.phase_done(
+        progress.phase_done(
             SyncPhase::DownloadingCoverArt,
             cover_done,
             Some(cover_total),
@@ -532,7 +516,7 @@ pub(crate) async fn transfer_missing_blobs(
     let mut track_done = 0usize;
     let mut track_bytes_done = 0u64;
     if track_total > 0 {
-        net.progress.phase_start(
+        progress.phase_start(
             SyncPhase::DownloadingTracks,
             Some(track_total),
             Some(track_bytes_total),
@@ -541,12 +525,12 @@ pub(crate) async fn transfer_missing_blobs(
     }
 
     for (track, target_playlists) in tracks_needing_download {
-        if let Err(err) = net.progress.check_cancelled() {
+        if let Err(err) = progress.check_cancelled() {
             flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
             return Err(err);
         }
         let track_id_str = track.track_id.to_string();
-        net.progress.phase_progress(
+        progress.phase_progress(
             SyncPhase::DownloadingTracks,
             track_done,
             Some(track_total),
@@ -555,7 +539,7 @@ pub(crate) async fn transfer_missing_blobs(
             Some(track.canonical_filename.clone()),
         );
         let dl_prog = DownloadProgressCtx {
-            reporter: net.progress,
+            reporter: progress,
             phase: SyncPhase::DownloadingTracks,
             item_index: track_done,
             item_total: track_total,
@@ -568,7 +552,7 @@ pub(crate) async fn transfer_missing_blobs(
             BlobKind::Track,
             &track_id_str,
             r2_enabled,
-            net.sync_mode,
+            sync_mode,
             &remote_devices,
             &discovered_devices,
         );
@@ -584,6 +568,10 @@ pub(crate) async fn transfer_missing_blobs(
             expected_hash: &track.stream_hash,
             codec: Some(&track.codec),
             part_path: &part_path,
+            candidates: &candidates,
+            staged_in_r2,
+            sync_mode,
+            progress,
         };
 
         let ext_hint = Path::new(&track.canonical_filename)
@@ -597,10 +585,8 @@ pub(crate) async fn transfer_missing_blobs(
 
         let outcome = download_p2p_or_r2_verified(
             ctx,
-            net,
+            session,
             &spec,
-            &candidates,
-            staged_in_r2,
             Some(dl_prog),
             |path| -> Result<AudioInspection, CoreError> {
                 let inspected = inspect_audio_file_with_ext(path, Some(&ext_hint))?;
@@ -660,7 +646,7 @@ pub(crate) async fn transfer_missing_blobs(
         );
     }
     if track_total > 0 {
-        net.progress.phase_done(
+        progress.phase_done(
             SyncPhase::DownloadingTracks,
             track_done,
             Some(track_total),
@@ -681,11 +667,12 @@ pub(crate) async fn transfer_missing_blobs(
 
 async fn stage_needed_blobs_to_r2(
     ctx: &mut SyncDiskContext<'_>,
-    net: &BlobTransferContext<'_>,
+    session: &SyncSessionInner,
+    progress: &SyncReporter,
     uploads_needed: &[StagingNeededBlob],
     stats: &mut BlobTransferStats,
 ) -> Result<(), CoreError> {
-    let max_attempts = net.retry_policy.max_attempts.max(1);
+    let max_attempts = session.retry_policy.max_attempts.max(1);
     let total_items = uploads_needed.len();
     let total_bytes: u64 = uploads_needed
         .iter()
@@ -693,7 +680,7 @@ async fn stage_needed_blobs_to_r2(
         .sum();
     let mut bytes_done = 0u64;
     let mut staged_done = 0usize;
-    net.progress.phase_start(
+    progress.phase_start(
         SyncPhase::StagingBlobs,
         Some(total_items),
         Some(total_bytes),
@@ -701,7 +688,7 @@ async fn stage_needed_blobs_to_r2(
     );
 
     for (idx, item) in uploads_needed.iter().enumerate() {
-        net.progress.check_cancelled()?;
+        progress.check_cancelled()?;
         let local_path = match item.blob_kind {
             BlobKind::Track => ctx
                 .store
@@ -725,7 +712,7 @@ async fn stage_needed_blobs_to_r2(
             .and_then(|n| n.to_str())
             .unwrap_or(&item.blob_id)
             .to_string();
-        net.progress.phase_progress(
+        progress.phase_progress(
             SyncPhase::StagingBlobs,
             idx,
             Some(total_items),
@@ -738,7 +725,7 @@ async fn stage_needed_blobs_to_r2(
         let mut staged_ok = false;
 
         for attempt in 0..max_attempts {
-            let presign: PresignUploadResponse = match net
+            let presign: PresignUploadResponse = match session
                 .remote
                 .presign_blob_upload(&PresignBlobRequest {
                     blob_kind: item.blob_kind,
@@ -775,9 +762,9 @@ async fn stage_needed_blobs_to_r2(
                 ));
             };
 
-            match upload_file_to_presigned_url(net.r2_http, &upload_url, &local_path).await {
+            match upload_file_to_presigned_url(&session.r2_http, &upload_url, &local_path).await {
                 Ok(()) => {
-                    let complete: StageCompleteResponse = net
+                    let complete: StageCompleteResponse = session
                         .remote
                         .complete_blob_stage(&StageCompleteRequest {
                             blob_kind: item.blob_kind,
@@ -794,7 +781,7 @@ async fn stage_needed_blobs_to_r2(
                 Err(err) => {
                     last_err = Some(err);
                     if attempt + 1 < max_attempts {
-                        tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                        tokio::time::sleep(session.retry_policy.backoff_for_retry(attempt)).await;
                     }
                 }
             }
@@ -813,7 +800,7 @@ async fn stage_needed_blobs_to_r2(
         bytes_done += item.byte_size.max(0) as u64;
     }
 
-    net.progress.phase_done(
+    progress.phase_done(
         SyncPhase::StagingBlobs,
         staged_done,
         Some(total_items),
@@ -849,10 +836,8 @@ async fn upload_file_to_presigned_url(
 
 async fn download_p2p_or_r2_verified<T, F>(
     ctx: &mut SyncDiskContext<'_>,
-    net: &BlobTransferContext<'_>,
+    session: &SyncSessionInner,
     spec: &BlobDownloadSpec<'_>,
-    candidates: &[DeviceEndpoint],
-    staged_in_r2: bool,
     dl_prog: Option<DownloadProgressCtx<'_>>,
     mut verify: F,
 ) -> Result<Option<(bool, T)>, CoreError>
@@ -864,9 +849,9 @@ where
     }
 
     let mut last_p2p_err: Option<CoreError> = None;
-    if !candidates.is_empty() {
+    if !spec.candidates.is_empty() {
         for attempt in 0..2 {
-            match download_with_candidates(ctx, spec, candidates, dl_prog).await {
+            match download_with_candidates(ctx, spec, dl_prog).await {
                 Ok(resumed) => match verify(spec.part_path) {
                     Ok(verified) => return Ok(Some((resumed, verified))),
                     Err(err) => {
@@ -898,20 +883,20 @@ where
         }
     }
 
-    if net.sync_mode == SyncMode::LocalOnly || !staged_in_r2 {
+    if spec.sync_mode == SyncMode::LocalOnly || !spec.staged_in_r2 {
         if let Some(err) = last_p2p_err {
             return Err(err);
         }
         return Ok(None);
     }
 
-    let res = download_and_verify_from_r2(ctx, net, spec, dl_prog, &mut verify).await?;
+    let res = download_and_verify_from_r2(ctx, session, spec, dl_prog, &mut verify).await?;
     Ok(Some(res))
 }
 
 async fn download_and_verify_from_r2<T, F>(
     ctx: &mut SyncDiskContext<'_>,
-    net: &BlobTransferContext<'_>,
+    session: &SyncSessionInner,
     spec: &BlobDownloadSpec<'_>,
     dl_prog: Option<DownloadProgressCtx<'_>>,
     verify: &mut F,
@@ -919,12 +904,12 @@ async fn download_and_verify_from_r2<T, F>(
 where
     F: FnMut(&Path) -> Result<T, CoreError>,
 {
-    let max_attempts = net.retry_policy.max_attempts.max(1);
+    let max_attempts = session.retry_policy.max_attempts.max(1);
     let mut last_err: Option<CoreError> = None;
 
     for attempt in 0..max_attempts {
-        net.progress.check_cancelled()?;
-        let presign: PresignDownloadResponse = match net
+        spec.progress.check_cancelled()?;
+        let presign: PresignDownloadResponse = match session
             .remote
             .presign_blob_download(&PresignBlobRequest {
                 blob_kind: spec.kind,
@@ -937,7 +922,7 @@ where
             Err(err) => {
                 last_err = Some(err);
                 if attempt + 1 < max_attempts {
-                    tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                    tokio::time::sleep(session.retry_policy.backoff_for_retry(attempt)).await;
                     continue;
                 }
                 break;
@@ -947,7 +932,7 @@ where
         match download_url_resumable(
             ctx,
             spec,
-            net.r2_http,
+            &session.r2_http,
             &presign.download_url,
             TransferSource::R2,
             dl_prog,
@@ -961,7 +946,7 @@ where
                     let _ = ctx.store.remove_pending_download(spec.kind, spec.id);
                     last_err = Some(err);
                     if attempt + 1 < max_attempts {
-                        tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                        tokio::time::sleep(session.retry_policy.backoff_for_retry(attempt)).await;
                         continue;
                     }
                     break;
@@ -972,7 +957,7 @@ where
             Err(err) => {
                 last_err = Some(err);
                 if attempt + 1 < max_attempts {
-                    tokio::time::sleep(net.retry_policy.backoff_for_retry(attempt)).await;
+                    tokio::time::sleep(session.retry_policy.backoff_for_retry(attempt)).await;
                 }
             }
         }
@@ -1108,11 +1093,10 @@ fn build_device_endpoints(
 async fn download_with_candidates(
     ctx: &mut SyncDiskContext<'_>,
     spec: &BlobDownloadSpec<'_>,
-    candidates: &[DeviceEndpoint],
     dl_prog: Option<DownloadProgressCtx<'_>>,
 ) -> Result<bool, CoreError> {
     let mut last_err: Option<CoreError> = None;
-    for candidate in candidates {
+    for candidate in spec.candidates {
         if let Some(p) = dl_prog {
             p.reporter.check_cancelled()?;
         }

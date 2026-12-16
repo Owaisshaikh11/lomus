@@ -20,14 +20,6 @@ use std::fs;
 use std::path::Path;
 use uuid::Uuid;
 
-/// Creates a new **Playlist** directory on disk (with cross-OS sanitization) and queues
-/// an outbox mutation for sync.
-pub fn create_playlist(store: &LocalStore, raw_name: &str) -> Result<Playlist, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    create_playlist_with(store, device_id, &library_root, &RealFsOps, raw_name)
-}
-
 pub(super) fn create_playlist_with(
     store: &LocalStore,
     device_id: Uuid,
@@ -74,26 +66,6 @@ pub(super) fn create_playlist_with(
     })?;
 
     Ok(playlist)
-}
-
-/// Renames an active **Playlist** (with cross-OS sanitization + LWW timestamp), updates the
-/// local folder (deferring to `pending_fs_ops` on sharing violations), and queues sync outbox.
-pub fn rename_playlist(
-    store: &LocalStore,
-    playlist_id: Uuid,
-    raw_new_name: &str,
-    fs_ops: &dyn FsOps,
-) -> Result<RenamePlaylistResult, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
-    rename_playlist_with(&mut ctx, device_id, playlist_id, raw_new_name)
 }
 
 pub(super) fn rename_playlist_with(
@@ -209,26 +181,6 @@ pub(super) fn rename_playlist_with(
     })
 }
 
-/// Tombstones an active **Playlist** and cascades **Playlist Membership** removals,
-/// preserving shared **Tracks** that remain in another **Playlist** while moving newly
-/// orphaned **Tracks** into `<Library Root>/.lomus/trash/`.
-pub fn tombstone_playlist(
-    store: &LocalStore,
-    playlist_id: Uuid,
-    fs_ops: &dyn FsOps,
-) -> Result<Vec<String>, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
-    tombstone_playlist_with(&mut ctx, device_id, playlist_id)
-}
-
 pub(super) fn tombstone_playlist_with(
     ctx: &mut SyncDiskContext<'_>,
     device_id: Uuid,
@@ -294,26 +246,6 @@ pub(super) fn tombstone_playlist_with(
     let _ = fs::remove_dir(ctx.library_root.join(&playlist.name));
 
     Ok(std::mem::take(&mut ctx.warnings))
-}
-
-/// Applies a uniform [`BatchTrackUpdate`] (Playlist Memberships, Tags/Ratings, and/or Tombstone)
-/// across the selected `track_ids`.
-pub fn batch_update_tracks(
-    store: &LocalStore,
-    track_ids: &[Uuid],
-    update: &BatchTrackUpdate<'_>,
-    fs_ops: &dyn FsOps,
-) -> Result<BatchTrackUpdateResult, CoreError> {
-    let device_id = store.get_device_id()?.ok_or(CoreError::NotInitialized)?;
-    let library_root = store.get_library_root()?.ok_or(CoreError::NotInitialized)?;
-    let mut ctx = SyncDiskContext {
-        store,
-        library_root: &library_root,
-        fs_ops,
-        deferred_count: 0,
-        warnings: Vec::new(),
-    };
-    batch_update_tracks_with(&mut ctx, device_id, track_ids, update)
 }
 
 pub(super) fn batch_update_tracks_with(

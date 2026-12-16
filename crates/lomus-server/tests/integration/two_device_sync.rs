@@ -61,7 +61,7 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let (session_a, init_a) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -75,7 +75,7 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     .unwrap();
 
     let (session_b, init_b) = SyncSession::init(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -102,7 +102,7 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     assert_eq!(summary_a.pushed_mutations, 5);
     assert_eq!(summary_a.pulled_deltas, 5);
     assert_eq!(summary_a.last_pulled_seq, 5);
-    assert!(session_a.store().pending_outbox().unwrap().is_empty());
+    assert!(store_a.pending_outbox().unwrap().is_empty());
 
     // Device B syncs and receives the exact Track, Playlists, and Playlist Memberships.
     let summary_b = session_b.sync().await.unwrap();
@@ -110,9 +110,9 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     assert_eq!(summary_b.pulled_deltas, 5);
     assert_eq!(summary_b.last_pulled_seq, 5);
 
-    let b_tracks = session_b.store().list_tracks().unwrap();
-    let b_playlists = session_b.store().list_playlists().unwrap();
-    let b_memberships = session_b.store().list_playlist_memberships().unwrap();
+    let b_tracks = store_b.list_tracks().unwrap();
+    let b_playlists = store_b.list_playlists().unwrap();
+    let b_memberships = store_b.list_playlist_memberships().unwrap();
 
     assert_eq!(b_tracks.len(), 1);
     assert_eq!(b_tracks[0].stream_hash, "aabbccdd11223344556677889900eeff");
@@ -141,12 +141,9 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     assert_eq!(summary_a_pull.pushed_mutations, 0);
     assert_eq!(summary_a_pull.pulled_deltas, 3);
     assert_eq!(summary_a_pull.last_pulled_seq, 8);
-    assert_eq!(session_a.store().list_tracks().unwrap().len(), 2);
-    assert_eq!(session_a.store().list_playlists().unwrap().len(), 3);
-    assert_eq!(
-        session_a.store().list_playlist_memberships().unwrap().len(),
-        3
-    );
+    assert_eq!(store_a.list_tracks().unwrap().len(), 2);
+    assert_eq!(store_a.list_playlists().unwrap().len(), 3);
+    assert_eq!(store_a.list_playlist_memberships().unwrap().len(), 3);
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -163,7 +160,7 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
     let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let (session_a, init_a) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -176,7 +173,7 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -196,7 +193,7 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
     // Scan first track and simulate a server commit whose HTTP response dropped before outbox cleanup.
     let first_scan = session_a.scan_library().unwrap();
     assert_eq!(first_scan.enqueued_mutations, 3);
-    let initial_outbox = session_a.store().pending_outbox().unwrap();
+    let initial_outbox = store_a.pending_outbox().unwrap();
     let dropped_resp_req = CatalogMutationsRequest {
         idempotency_key: initial_outbox[0].idempotency_key,
         mutations: initial_outbox
@@ -225,7 +222,7 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
     // 3 retired via idempotency_key + 3 new mutations pushed = 6 total outbox items retired.
     assert_eq!(summary_a.pushed_mutations, 6);
     assert_eq!(summary_a.last_pulled_seq, 6);
-    assert!(session_a.store().pending_outbox().unwrap().is_empty());
+    assert!(store_a.pending_outbox().unwrap().is_empty());
 
     // Device B also already has One.flac on disk in Favorites before its first sync:
     // pulling first prevents duplicate Track/Playlist creation conflicts.
@@ -233,8 +230,8 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
     let summary_b = session_b.sync().await.unwrap();
     assert_eq!(summary_b.pushed_mutations, 0);
     assert_eq!(summary_b.pulled_deltas, 6);
-    assert_eq!(session_b.store().list_tracks().unwrap().len(), 2);
-    assert_eq!(session_b.store().list_playlists().unwrap().len(), 2);
+    assert_eq!(store_b.list_tracks().unwrap().len(), 2);
+    assert_eq!(store_b.list_playlists().unwrap().len(), 2);
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]

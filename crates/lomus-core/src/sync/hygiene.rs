@@ -1,22 +1,19 @@
+use super::SyncSessionInner;
 use super::pull::{materialize_pulled_deltas_filtering, pending_outbox_entity_sets, pull_deltas};
-use super::{SyncContext, load_sync_remote};
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
-use crate::credentials::CredentialStore;
 use crate::domain::{DuplicateIgnore, Track};
 use crate::error::CoreError;
-use crate::fs_ops::{FsOps, RealFsOps};
 use crate::protocol::{
     ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse, DeleteDuplicateIgnoreResponse,
     DuplicateIgnoreRequest, DuplicateIgnoreResponse,
 };
-use crate::store::LocalStore;
 use std::collections::HashSet;
 use uuid::Uuid;
 
-async fn pull_and_materialize_with_ctx(ctx: &SyncContext<'_>) -> Result<(), CoreError> {
-    let deltas = pull_deltas(ctx.store, ctx.remote).await?;
-    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(ctx.store)?;
-    let mut disk_ctx = ctx.disk_context();
+async fn pull_and_materialize_with_ctx(session: &SyncSessionInner) -> Result<(), CoreError> {
+    let deltas = pull_deltas(&session.store, session.remote.as_ref()).await?;
+    let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(&session.store)?;
+    let mut disk_ctx = session.disk_context();
     let _ = materialize_pulled_deltas_filtering(
         &mut disk_ctx,
         &deltas,
@@ -27,7 +24,7 @@ async fn pull_and_materialize_with_ctx(ctx: &SyncContext<'_>) -> Result<(), Core
 }
 
 fn place_track_into_playlists_if_local(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     track: &Track,
     playlist_ids: &[Uuid],
 ) -> Result<(), CoreError> {
@@ -35,7 +32,7 @@ fn place_track_into_playlists_if_local(
         return Ok(());
     }
     let id_set: HashSet<Uuid> = playlist_ids.iter().copied().collect();
-    let target_names: Vec<String> = ctx
+    let target_names: Vec<String> = session
         .store
         .list_playlists()?
         .into_iter()
@@ -45,14 +42,14 @@ fn place_track_into_playlists_if_local(
     if target_names.is_empty() {
         return Ok(());
     }
-    let existing_local = ctx.store.list_local_files()?.into_iter().find(|lf| {
+    let existing_local = session.store.list_local_files()?.into_iter().find(|lf| {
         lf.track_id == Some(track.track_id)
             || (lf.codec == track.codec && lf.stream_hash == track.stream_hash)
     });
     if let Some(lf) = existing_local {
-        let existing_abs = ctx.library_root.join(&lf.relative_path);
+        let existing_abs = session.library_root.join(&lf.relative_path);
         if existing_abs.exists() {
-            let mut disk_ctx = ctx.disk_context();
+            let mut disk_ctx = session.disk_context();
             place_existing_track_into_missing_playlists(
                 &mut disk_ctx,
                 track,
@@ -64,85 +61,44 @@ fn place_track_into_playlists_if_local(
     Ok(())
 }
 
-/// Dismisses a near-duplicate **Track** pair via `POST /hygiene/duplicate-ignores`,
-/// persists it in local SQLite, and pulls pending **Catalog** deltas.
-pub async fn ignore_duplicate_pair(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    track_a_id: Uuid,
-    track_b_id: Uuid,
-) -> Result<DuplicateIgnoreResponse, CoreError> {
-    let loaded = load_sync_remote(store, credentials)?;
-    let ctx = SyncContext::from_loaded(store, credentials, &loaded, &RealFsOps);
-    ignore_duplicate_pair_with_ctx(&ctx, track_a_id, track_b_id).await
-}
-
 pub(super) async fn ignore_duplicate_pair_with_ctx(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     track_a_id: Uuid,
     track_b_id: Uuid,
 ) -> Result<DuplicateIgnoreResponse, CoreError> {
     let (a, b) = DuplicateIgnore::canonical_pair(track_a_id, track_b_id)?;
-    let body = ctx
+    let body = session
         .remote
         .ignore_duplicate_pair(&DuplicateIgnoreRequest {
             track_a_id: a,
             track_b_id: b,
         })
         .await?;
-    ctx.store.record_duplicate_ignore(&body.ignore)?;
-    pull_and_materialize_with_ctx(ctx).await?;
+    session.store.record_duplicate_ignore(&body.ignore)?;
+    pull_and_materialize_with_ctx(session).await?;
     Ok(body)
 }
 
-/// Removes a dismissed near-duplicate **Track** pair via `DELETE /hygiene/duplicate-ignores`,
-/// deletes it from local SQLite, and pulls pending **Catalog** deltas.
-pub async fn remove_duplicate_ignore(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    track_a_id: Uuid,
-    track_b_id: Uuid,
-) -> Result<DeleteDuplicateIgnoreResponse, CoreError> {
-    let loaded = load_sync_remote(store, credentials)?;
-    let ctx = SyncContext::from_loaded(store, credentials, &loaded, &RealFsOps);
-    remove_duplicate_ignore_with_ctx(&ctx, track_a_id, track_b_id).await
-}
-
 pub(super) async fn remove_duplicate_ignore_with_ctx(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     track_a_id: Uuid,
     track_b_id: Uuid,
 ) -> Result<DeleteDuplicateIgnoreResponse, CoreError> {
     let (a, b) = DuplicateIgnore::canonical_pair(track_a_id, track_b_id)?;
-    let body = ctx
+    let body = session
         .remote
         .remove_duplicate_ignore(&DuplicateIgnoreRequest {
             track_a_id: a,
             track_b_id: b,
         })
         .await?;
-    let _ = ctx.store.remove_duplicate_ignore(a, b)?;
-    pull_and_materialize_with_ctx(ctx).await?;
+    let _ = session.store.remove_duplicate_ignore(a, b)?;
+    pull_and_materialize_with_ctx(session).await?;
     Ok(body)
 }
 
-/// Consolidates near-duplicate **Tracks** via `POST /hygiene/consolidate`, pulls/materializes
-/// the resulting **Catalog** deltas (moving dropped files to `.lomus/trash/` and writing
-/// backfilled embedded tags), and copies `kept_track_id` into any newly merged local **Playlists**.
-pub async fn consolidate_duplicates(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    kept_track_id: Uuid,
-    dropped_track_ids: &[Uuid],
-    fs_ops: &dyn FsOps,
-) -> Result<ConsolidateDuplicatesResponse, CoreError> {
-    let loaded = load_sync_remote(store, credentials)?;
-    let ctx = SyncContext::from_loaded(store, credentials, &loaded, fs_ops);
-    consolidate_duplicates_with_ctx(&ctx, kept_track_id, dropped_track_ids).await
-}
-
 pub(super) async fn consolidate_duplicates_with_ctx(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     kept_track_id: Uuid,
     dropped_track_ids: &[Uuid],
 ) -> Result<ConsolidateDuplicatesResponse, CoreError> {
@@ -157,7 +113,7 @@ pub(super) async fn consolidate_duplicates_with_ctx(
         ));
     }
 
-    let (pending_tracks, _) = pending_outbox_entity_sets(ctx.store)?;
+    let (pending_tracks, _) = pending_outbox_entity_sets(&session.store)?;
     if pending_tracks.contains(&kept_track_id)
         || dropped_track_ids
             .iter()
@@ -169,7 +125,7 @@ pub(super) async fn consolidate_duplicates_with_ctx(
         ));
     }
 
-    let body = ctx
+    let body = session
         .remote
         .consolidate_duplicates(&ConsolidateDuplicatesRequest {
             kept_track_id,
@@ -177,36 +133,23 @@ pub(super) async fn consolidate_duplicates_with_ctx(
         })
         .await?;
 
-    pull_and_materialize_with_ctx(ctx).await?;
-    place_track_into_playlists_if_local(ctx, &body.kept_track, &body.merged_playlist_ids)?;
+    pull_and_materialize_with_ctx(session).await?;
+    place_track_into_playlists_if_local(session, &body.kept_track, &body.merged_playlist_ids)?;
 
     Ok(body)
 }
 
-/// Reversibly restores a tombstoned/trashed **Track** from `<Library Root>/.lomus/trash/`
-/// via `POST /hygiene/trash/{track_id}/restore`, restoring its tombstoned **Playlist Memberships**
-/// without creating a false **Sync Conflict**, and materializes local files from trash.
-pub async fn restore_trashed_track(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    track_id: Uuid,
-    fs_ops: &dyn FsOps,
-) -> Result<Track, CoreError> {
-    let loaded = load_sync_remote(store, credentials)?;
-    let ctx = SyncContext::from_loaded(store, credentials, &loaded, fs_ops);
-    restore_trashed_track_with_ctx(&ctx, track_id).await
-}
-
 pub(super) async fn restore_trashed_track_with_ctx(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     track_id: Uuid,
 ) -> Result<Track, CoreError> {
-    let body = ctx.remote.restore_trashed_track(track_id).await?;
+    let body = session.remote.restore_trashed_track(track_id).await?;
 
-    pull_and_materialize_with_ctx(ctx).await?;
-    place_track_into_playlists_if_local(ctx, &body.track, &body.restored_playlist_ids)?;
+    pull_and_materialize_with_ctx(session).await?;
+    place_track_into_playlists_if_local(session, &body.track, &body.restored_playlist_ids)?;
 
-    ctx.store
+    session
+        .store
         .list_tracks()?
         .into_iter()
         .find(|t| t.track_id == track_id)

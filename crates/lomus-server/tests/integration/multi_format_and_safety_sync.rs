@@ -134,7 +134,7 @@ async fn syncs_all_seven_codecs_and_zero_md5_flac_as_distinct_tracks(pool: PgPoo
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -165,7 +165,7 @@ async fn syncs_all_seven_codecs_and_zero_md5_flac_as_distinct_tracks(pool: PgPoo
     assert_eq!(sum_a.scan.hashed_files, 8);
 
     session_b.sync().await.unwrap();
-    let tracks_b = session_b.store().list_tracks().unwrap();
+    let tracks_b = store_b.list_tracks().unwrap();
     assert_eq!(tracks_b.len(), 8);
 
     let codecs: HashSet<_> = tracks_b.iter().map(|t| t.codec.as_str()).collect();
@@ -194,7 +194,7 @@ async fn external_tag_edits_and_catalog_rating_notes_sync_atomically_with_zero_a
     let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let (session_a, _) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -207,7 +207,7 @@ async fn external_tag_edits_and_catalog_rating_notes_sync_atomically_with_zero_a
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -229,7 +229,7 @@ async fn external_tag_edits_and_catalog_rating_notes_sync_atomically_with_zero_a
     session_a.sync().await.unwrap();
     session_b.sync().await.unwrap();
 
-    let track = session_a.store().list_tracks().unwrap().pop().unwrap();
+    let track = store_a.list_tracks().unwrap().pop().unwrap();
     let original_date_added = track.date_added;
     let mtime_before_catalog_edit = fs::metadata(&path_a).unwrap().modified().unwrap();
 
@@ -312,8 +312,7 @@ async fn external_tag_edits_and_catalog_rating_notes_sync_atomically_with_zero_a
     assert_eq!(b_after.tags.isrc.as_deref(), Some("USSM15900123"));
 
     // Rating, Notes, and Cover Art metadata synced in Catalog/SQLite; Date Added unchanged.
-    let b_tags: HashMap<_, _> = session_b
-        .store()
+    let b_tags: HashMap<_, _> = store_b
         .list_track_tags(track.track_id)
         .unwrap()
         .into_iter()
@@ -329,10 +328,10 @@ async fn external_tag_edits_and_catalog_rating_notes_sync_atomically_with_zero_a
         Some(art_hash.as_str())
     );
     assert_eq!(
-        session_b.store().list_tracks().unwrap()[0].date_added,
+        store_b.list_tracks().unwrap()[0].date_added,
         original_date_added
     );
-    assert!(!session_b.store().list_cover_art_blobs().unwrap().is_empty());
+    assert!(!store_b.list_cover_art_blobs().unwrap().is_empty());
 
     // Repeating sync on Device B skips the rewritten file without re-hashing or re-pushing.
     let sum_b3 = session_b.sync().await.unwrap();
@@ -357,7 +356,7 @@ async fn illegal_long_and_colliding_names_sanitize_and_disambiguate_across_409_c
     let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let (session_a, _) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -370,7 +369,7 @@ async fn illegal_long_and_colliding_names_sanitize_and_disambiguate_across_409_c
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -398,7 +397,7 @@ async fn illegal_long_and_colliding_names_sanitize_and_disambiguate_across_409_c
     assert!(lib_a.join("_CON").exists());
     assert!(!lib_a.join("CON").exists());
 
-    let tracks_a = session_a.store().list_tracks().unwrap();
+    let tracks_a = store_a.list_tracks().unwrap();
     assert_eq!(tracks_a.len(), 1);
     assert!(tracks_a[0].canonical_filename.len() <= 180);
     assert!(tracks_a[0].canonical_filename.ends_with(".mp3"));
@@ -438,8 +437,7 @@ async fn illegal_long_and_colliding_names_sanitize_and_disambiguate_across_409_c
     assert!(lib_b.join("favorites (2)").join("horizon (2).wav").exists());
     assert!(!lib_b.join("favorites").exists());
 
-    let b_playlists: HashSet<_> = session_b
-        .store()
+    let b_playlists: HashSet<_> = store_b
         .list_playlists()
         .unwrap()
         .into_iter()
@@ -471,7 +469,7 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     });
 
     let (session_a, _) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -484,7 +482,7 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -526,7 +524,7 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     session_b.sync().await.unwrap();
 
     // Device A edits tags on both Tracks (including consecutive offline edits on the same field) and pushes.
-    let tracks_a = session_a.store().list_tracks().unwrap();
+    let tracks_a = store_a.list_tracks().unwrap();
     let locked_track = tracks_a
         .iter()
         .find(|t| t.canonical_filename == "locked_track.mp3")
@@ -568,7 +566,7 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     assert_eq!(attempts.load(Ordering::SeqCst), 4);
     assert_eq!(sum_deferred.deferred_fs_ops, 1);
     assert!(!sum_deferred.warnings.is_empty());
-    assert_eq!(session_b.store().list_pending_fs_ops().unwrap().len(), 1);
+    assert_eq!(store_b.list_pending_fs_ops().unwrap().len(), 1);
 
     // Unrelated `unlocked_track.ogg` succeeded in the same sync session.
     let unlocked_b = inspect_audio_file(&lib_b.join("Mix").join("unlocked_track.ogg")).unwrap();
@@ -586,7 +584,7 @@ async fn sharing_violation_retries_defers_to_pending_fs_ops_and_drains_next_sync
     let sum_recovered = session_b.sync().await.unwrap();
     assert_eq!(sum_recovered.drained_fs_ops, 1);
     assert_eq!(sum_recovered.deferred_fs_ops, 0);
-    assert!(session_b.store().list_pending_fs_ops().unwrap().is_empty());
+    assert!(store_b.list_pending_fs_ops().unwrap().is_empty());
 
     let locked_b_after = inspect_audio_file(&lib_b.join("Mix").join("locked_track.mp3")).unwrap();
     assert_eq!(locked_b_after.tags.title.as_deref(), Some("Unlocked Later"));

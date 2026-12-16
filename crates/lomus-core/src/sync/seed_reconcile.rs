@@ -4,12 +4,11 @@ use super::fs_align::{
 };
 use super::progress::{SyncPhase, SyncReporter};
 use super::pull::{confirm_snapshot_deltas, materialize_pulled_deltas};
-use super::{SyncContext, SyncDiskContext, load_sync_remote};
+use super::{SyncDiskContext, SyncSessionInner};
 use crate::audio::{
     EMBEDDED_TAG_FIELDS, EmbeddedTags, inspect_audio_file, is_supported_audio_file,
 };
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
-use crate::credentials::CredentialStore;
 use crate::domain::{BlobDeliveryState, BlobKind, LocalFileRecord, Playlist, Track};
 use crate::error::CoreError;
 use crate::fs_ops::FsOps;
@@ -144,16 +143,6 @@ pub struct SeedReconcilePlan {
 /// Checks whether `<Library Root>` contains any supported audio files outside hidden `.*` directories.
 pub(super) fn library_has_audio_files(library_root: &Path) -> Result<bool, CoreError> {
     Ok(!collect_library_audio_paths(library_root, true)?.is_empty())
-}
-
-/// Pulls `GET /catalog/snapshot`, audio-stream hashes `<Library Root>`, and builds a pre-mutation
-/// confirmation plan without modifying disk or advancing `last_pulled_seq`.
-pub async fn plan_seed_reconciliation(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-) -> Result<SeedReconcilePlan, CoreError> {
-    let loaded = load_sync_remote(store, credentials)?;
-    plan_seed_reconciliation_with(&loaded.library_root, &loaded.remote).await
 }
 
 pub(super) async fn plan_seed_reconciliation_with(
@@ -346,47 +335,26 @@ pub(super) fn build_plan_from_snapshot_with_progress(
     })
 }
 
-/// Runs [`plan_seed_reconciliation`], asks `confirm(&plan.summary)` before mutating disk,
-/// and applies the plan only if confirmed (returning [`CoreError::ReconcileAborted`] if declined).
-pub async fn reconcile_seed_library<F>(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    fs_ops: &dyn FsOps,
-    confirm: F,
-) -> Result<SeedReconcileOutcome, CoreError>
-where
-    F: FnOnce(&SeedReconcileSummary) -> bool,
-{
-    let loaded = load_sync_remote(store, credentials)?;
-    let ctx = SyncContext::from_loaded(store, credentials, &loaded, fs_ops);
-    reconcile_seed_library_with(&ctx, confirm).await
-}
-
 pub(super) async fn reconcile_seed_library_with<F>(
-    ctx: &SyncContext<'_>,
+    session: &SyncSessionInner,
     confirm: F,
 ) -> Result<SeedReconcileOutcome, CoreError>
 where
     F: FnOnce(&SeedReconcileSummary) -> bool,
 {
-    let plan = plan_seed_reconciliation_with(ctx.library_root, ctx.remote).await?;
+    let plan =
+        plan_seed_reconciliation_with(&session.library_root, session.remote.as_ref()).await?;
     if !confirm(&plan.summary) {
         return Err(CoreError::ReconcileAborted);
     }
-    apply_seed_reconciliation_with_remote(ctx.store, ctx.library_root, ctx.fs_ops, ctx.remote, plan)
-        .await
-}
-
-/// Applies a confirmed [`SeedReconcilePlan`] to disk, SQLite, and server `blob_deliveries`.
-pub async fn apply_seed_reconciliation(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    fs_ops: &dyn FsOps,
-    plan: SeedReconcilePlan,
-) -> Result<SeedReconcileOutcome, CoreError> {
-    let loaded = load_sync_remote(store, credentials)?;
-    apply_seed_reconciliation_with_remote(store, &loaded.library_root, fs_ops, &loaded.remote, plan)
-        .await
+    apply_seed_reconciliation_with_remote(
+        &session.store,
+        &session.library_root,
+        session.fs_ops.as_ref(),
+        session.remote.as_ref(),
+        plan,
+    )
+    .await
 }
 
 pub(super) async fn apply_seed_reconciliation_with_remote(

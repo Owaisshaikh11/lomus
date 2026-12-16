@@ -1,12 +1,11 @@
-use super::load_auth_remote;
 use crate::credentials::CredentialStore;
 use crate::error::CoreError;
 use crate::p2p::generate_tls_identity;
 use crate::protocol::{
-    CreatePairingCodeRequest, CreatePairingCodeResponse, DeviceInfo, InitDeviceRequest,
-    InitDeviceResponse, PairDeviceRequest, RevokeDeviceResponse, RotateTlsFingerprintRequest,
+    DeviceInfo, InitDeviceRequest, InitDeviceResponse, PairDeviceRequest,
+    RotateTlsFingerprintRequest,
 };
-use crate::remote::{CatalogRemote, DeviceRegistration, HttpDeviceRegistration};
+use crate::remote::{CatalogRemote, DeviceRegistration};
 use crate::store::LocalStore;
 use std::path::Path;
 use uuid::Uuid;
@@ -102,72 +101,6 @@ pub(super) async fn register_device_with(
     Ok((base_url, body))
 }
 
-/// Registers a **Device** with `lomus-server` via bootstrap secret and persists credentials + registration locally.
-pub async fn init_device(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    opts: InitOptions<'_>,
-) -> Result<InitDeviceResponse, CoreError> {
-    let registration = HttpDeviceRegistration::new();
-    let (_, body) = register_device_with(
-        store,
-        credentials,
-        &registration,
-        OnboardingOptions::Init(opts),
-    )
-    .await?;
-    Ok(body)
-}
-
-/// Mints a short-lived, single-use pairing code from an already-paired **Device**.
-pub async fn mint_pairing_code(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    ttl_secs: Option<u64>,
-) -> Result<CreatePairingCodeResponse, CoreError> {
-    let (_device_id, remote) = load_auth_remote(store, credentials)?;
-    remote
-        .create_pairing_code(&CreatePairingCodeRequest { ttl_secs })
-        .await
-}
-
-/// Redeems a single-use pairing code to register a new **Device** and persist its credentials locally.
-pub async fn pair_device(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    opts: PairOptions<'_>,
-) -> Result<InitDeviceResponse, CoreError> {
-    let registration = HttpDeviceRegistration::new();
-    let (_, body) = register_device_with(
-        store,
-        credentials,
-        &registration,
-        OnboardingOptions::Pair(opts),
-    )
-    .await?;
-    Ok(body)
-}
-
-/// Lists all active **Devices** and their fleet health from `GET /devices`.
-pub async fn list_devices(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-) -> Result<Vec<DeviceInfo>, CoreError> {
-    let (_device_id, remote) = load_auth_remote(store, credentials)?;
-    let body = remote.list_devices().await?;
-    Ok(body.devices)
-}
-
-/// Generates a new LAN TLS keypair, registers its fingerprint via `POST /devices/{id}/tls-fingerprint`,
-/// and persists the rotated identity locally.
-pub async fn rotate_tls_identity(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-) -> Result<DeviceInfo, CoreError> {
-    let (device_id, remote) = load_auth_remote(store, credentials)?;
-    rotate_tls_identity_with(device_id, credentials, &remote).await
-}
-
 pub(super) async fn rotate_tls_identity_with(
     device_id: Uuid,
     credentials: &dyn CredentialStore,
@@ -185,16 +118,6 @@ pub(super) async fn rotate_tls_identity_with(
         .await?;
     credentials.save_tls_identity(device_id, &new_identity)?;
     Ok(info)
-}
-
-/// Revokes `target_device_id` via `DELETE /devices/{id}`, cleaning its sync state and unblocking cleanup.
-pub async fn revoke_device(
-    store: &LocalStore,
-    credentials: &dyn CredentialStore,
-    target_device_id: Uuid,
-) -> Result<RevokeDeviceResponse, CoreError> {
-    let (_device_id, remote) = load_auth_remote(store, credentials)?;
-    remote.revoke_device(target_device_id).await
 }
 
 /// Builds a compact `lomus://pair?...` payload URI suitable for QR encoding.
