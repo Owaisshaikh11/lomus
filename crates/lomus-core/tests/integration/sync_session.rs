@@ -766,7 +766,7 @@ async fn resolve_conflict_and_duplicate_ignore_methods_honor_session_fs_ops() {
 }
 
 #[tokio::test]
-async fn sync_session_covers_tags_filename_serve_and_sync_options_facade() {
+async fn sync_session_covers_tags_filename_serve_and_sync_with() {
     let tmp = TempDir::new().unwrap();
     let spy = Arc::new(SpyCatalogRemote::default());
     let fs_ops = Arc::new(RecordingFsOps::default());
