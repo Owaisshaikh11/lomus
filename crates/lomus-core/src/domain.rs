@@ -561,14 +561,14 @@ pub struct BatchTrackUpdate<'a> {
     pub tombstone: bool,
 }
 
-/// Result summary returned by `batch_update_tracks`.
+/// Result summary returned by [`crate::SyncSession::batch_update_tracks`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BatchTrackUpdateResult {
     pub tracks_updated: usize,
     pub warnings: Vec<String>,
 }
 
-/// Result returned by `rename_playlist`, including any non-blocking `pending_fs_ops` warnings.
+/// Result returned by [`crate::SyncSession::rename_playlist`], including any non-blocking `pending_fs_ops` warnings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamePlaylistResult {
     pub playlist: Playlist,

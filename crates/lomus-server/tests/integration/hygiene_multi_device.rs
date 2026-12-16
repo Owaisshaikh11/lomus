@@ -122,7 +122,7 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
 
     let (session_a, _) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -136,7 +136,7 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -150,7 +150,7 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     .await
     .unwrap();
     let (session_c, dev_c) = SyncSession::init_with(
-        store_c,
+        store_c.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -204,7 +204,7 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
 
     session_a.sync_with(local_only_sync_opts()).await.unwrap();
 
-    let tracks_a = session_a.store().list_tracks().unwrap();
+    let tracks_a = store_a.list_tracks().unwrap();
     let find_id = |codec: &str, hash: &str| -> Uuid {
         tracks_a
             .iter()
@@ -239,7 +239,7 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     session_b.sync_with(local_only_sync_opts()).await.unwrap();
 
     // Both Device A and Device B detect all three near-duplicate pairs.
-    for store in [session_a.store(), session_b.store()] {
+    for store in [&store_a, &store_b] {
         let pairs = store.detect_near_duplicates().unwrap();
         let actual: Vec<(Uuid, Uuid, DuplicateMatchReason)> = pairs
             .iter()
@@ -327,11 +327,11 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     assert_eq!(resp.ignore.track_b_id, cross_flac_id.max(cross_mp3_id));
 
     // Device A immediately hides the ignored pair.
-    assert_eq!(session_a.store().detect_near_duplicates().unwrap().len(), 2);
+    assert_eq!(store_a.detect_near_duplicates().unwrap().len(), 2);
 
     // Device B syncs via deltas and also hides the ignored pair.
     session_b.sync_with(local_only_sync_opts()).await.unwrap();
-    assert_eq!(session_b.store().detect_near_duplicates().unwrap().len(), 2);
+    assert_eq!(store_b.detect_near_duplicates().unwrap().len(), 2);
 
     // Simulate changelog pruning past Device C's cursor so Device C recovers via 410 Gone + snapshot.
     sqlx::query!(
@@ -343,7 +343,7 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
     .unwrap();
     let _ = dev_c.device_id;
     session_c.sync_with(local_only_sync_opts()).await.unwrap();
-    assert_eq!(session_c.store().detect_near_duplicates().unwrap().len(), 2);
+    assert_eq!(store_c.detect_near_duplicates().unwrap().len(), 2);
 
     // Device B removes the dismissal via DELETE /hygiene/duplicate-ignores -> re-surfaces on A & B.
     let removed = session_b
@@ -351,10 +351,10 @@ async fn multi_device_detects_cross_and_same_format_stem_fallback_and_syncs_dupl
         .await
         .unwrap();
     assert!(removed.removed);
-    assert_eq!(session_b.store().detect_near_duplicates().unwrap().len(), 3);
+    assert_eq!(store_b.detect_near_duplicates().unwrap().len(), 3);
 
     session_a.sync_with(local_only_sync_opts()).await.unwrap();
-    assert_eq!(session_a.store().detect_near_duplicates().unwrap().len(), 3);
+    assert_eq!(store_a.detect_near_duplicates().unwrap().len(), 3);
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -374,7 +374,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     let store_b = LocalStore::open(tmp_b.path().join("b.db")).unwrap();
 
     let (session_a, dev_a) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -388,7 +388,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     .await
     .unwrap();
     let (session_b, dev_b) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -429,8 +429,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
 
     session_b.sync_with(local_only_sync_opts()).await.unwrap();
 
-    let drop_track = session_b
-        .store()
+    let drop_track = store_b
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -476,8 +475,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     fs::copy(&kept_path_a_fav, &kept_path_a_shared).unwrap();
 
     session_a.sync_with(local_only_sync_opts()).await.unwrap();
-    let kept_track = session_a
-        .store()
+    let kept_track = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -498,7 +496,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
 
     // Register P2P endpoints for Phase 5 blob transfer if needed, then verify duplicate group on A.
     let _ = (dev_a.device_id, dev_b.device_id);
-    let summary_a_before = session_a.store().query_hygiene_summary().unwrap();
+    let summary_a_before = store_a.query_hygiene_summary().unwrap();
     assert_eq!(summary_a_before.duplicate_groups.len(), 1);
     assert_eq!(summary_a_before.duplicate_groups[0].tracks.len(), 2);
 
@@ -529,15 +527,14 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     );
 
     // Verify personal fields & earliest date_added on Device A.
-    let kept_a_after = session_a
-        .store()
+    let kept_a_after = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.track_id == kept_id)
         .unwrap();
     assert_eq!(kept_a_after.date_added, drop_track.date_added);
-    let tags_a = session_a.store().list_track_tags(kept_id).unwrap();
+    let tags_a = store_a.list_track_tags(kept_id).unwrap();
     let tag_val = |name: &str| {
         tags_a
             .iter()
@@ -553,7 +550,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     // Dropped MP3 is quarantined into Device A's .lomus/trash/ and removed from Playlists.
     assert!(!lib_a.join("Roadtrip").join("Horizon.mp3").exists());
     assert!(!lib_a.join("Shared").join("Horizon.mp3").exists());
-    let summary_a_after = session_a.store().query_hygiene_summary().unwrap();
+    let summary_a_after = store_a.query_hygiene_summary().unwrap();
     assert!(summary_a_after.duplicate_groups.is_empty());
     assert_eq!(summary_a_after.trash_entries.len(), 1);
     assert_eq!(summary_a_after.trash_entries[0].track_id, drop_id);
@@ -574,7 +571,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     assert_eq!(inspected_b.tags.genre.as_deref(), Some("Ambient"));
     assert_eq!(inspected_b.tags.year.as_deref(), Some("2023"));
 
-    let summary_b_after = session_b.store().query_hygiene_summary().unwrap();
+    let summary_b_after = store_b.query_hygiene_summary().unwrap();
     assert!(summary_b_after.duplicate_groups.is_empty());
     assert_eq!(summary_b_after.trash_entries.len(), 1);
     assert_eq!(summary_b_after.trash_entries[0].track_id, drop_id);
@@ -583,7 +580,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
     // without creating a false unresolved SyncConflict.
     let restored = session_a.restore_trashed_track(drop_id).await.unwrap();
     assert!(restored.deleted_at.is_none());
-    let summary_a_restored = session_a.store().query_hygiene_summary().unwrap();
+    let summary_a_restored = store_a.query_hygiene_summary().unwrap();
     assert!(summary_a_restored.trash_entries.is_empty());
     assert!(summary_a_restored.unresolved_conflicts.is_empty());
     assert_eq!(summary_a_restored.duplicate_groups.len(), 1);
@@ -592,27 +589,19 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
 
     // Device B syncs and also restores Horizon.mp3 from its .lomus/trash/.
     session_b.sync_with(local_only_sync_opts()).await.unwrap();
-    assert!(session_b.store().list_local_trash().unwrap().is_empty());
+    assert!(store_b.list_local_trash().unwrap().is_empty());
     assert!(drop_path_b_roadtrip.exists() && drop_path_b_shared.exists());
-    assert_eq!(
-        session_b.store().detect_duplicate_groups().unwrap().len(),
-        1
-    );
+    assert_eq!(store_b.detect_duplicate_groups().unwrap().len(), 1);
 
     // Re-consolidate and verify 30-day trash expiry purges the quarantined file cleanly.
     session_a
         .consolidate_duplicates(kept_id, &[drop_id])
         .await
         .unwrap();
-    let trash_entry = session_a
-        .store()
-        .get_local_trash_for_track(drop_id)
-        .unwrap()
-        .unwrap();
+    let trash_entry = store_a.get_local_trash_for_track(drop_id).unwrap().unwrap();
     let trash_file_a = lib_a.join(&trash_entry.trash_relative_path);
     assert!(trash_file_a.exists());
-    let purged = session_a
-        .store()
+    let purged = store_a
         .purge_local_trash(
             &lib_a,
             &RealFsOps,
@@ -621,7 +610,7 @@ async fn e2e_multi_device_consolidation_merges_memberships_tags_personal_fields_
         .unwrap();
     assert_eq!(purged, 1);
     assert!(!trash_file_a.exists());
-    assert!(session_a.store().list_local_trash().unwrap().is_empty());
+    assert!(store_a.list_local_trash().unwrap().is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -639,7 +628,7 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
     let store_b = LocalStore::open(tmp_b.path().join("b.db")).unwrap();
 
     let (session_a, _) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -653,7 +642,7 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -703,24 +692,21 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
     let sync_a = session_a.sync_with(local_only_sync_opts()).await.unwrap();
     assert!(sync_a.pushed_mutations > 0);
 
-    let complete_id = session_a
-        .store()
+    let complete_id = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.canonical_filename == "complete.m4a")
         .unwrap()
         .track_id;
-    let partial_id = session_a
-        .store()
+    let partial_id = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.canonical_filename == "partial.mp3")
         .unwrap()
         .track_id;
-    let untagged_id = session_a
-        .store()
+    let untagged_id = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -755,8 +741,8 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
     assert!(lib_b.join("Inbox").join("complete.m4a").exists());
 
     for summary in [
-        session_a.store().query_hygiene_summary().unwrap(),
-        session_b.store().query_hygiene_summary().unwrap(),
+        store_a.query_hygiene_summary().unwrap(),
+        store_b.query_hygiene_summary().unwrap(),
     ] {
         assert_eq!(summary.missing_tags.missing_core_tags.len(), 1);
         assert_eq!(
@@ -809,16 +795,14 @@ async fn e2e_multi_device_missing_tag_audits_classify_tiers_without_blocking_syn
     session_a.sync_with(local_only_sync_opts()).await.unwrap();
 
     assert!(
-        session_a
-            .store()
+        store_a
             .audit_missing_tags()
             .unwrap()
             .incomplete_metadata
             .is_empty()
     );
     assert!(
-        session_b
-            .store()
+        store_b
             .audit_missing_tags()
             .unwrap()
             .incomplete_metadata

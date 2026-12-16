@@ -78,7 +78,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     };
 
     let (dev_a, init_a) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -92,7 +92,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     .await
     .unwrap();
     let (dev_b, init_b) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -123,13 +123,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     let summary_a1 = dev_a.sync().await.unwrap();
     assert_eq!(summary_a1.pushed_mutations, 5);
 
-    let track_a = dev_a
-        .store()
-        .list_tracks()
-        .unwrap()
-        .into_iter()
-        .next()
-        .unwrap();
+    let track_a = store_a.list_tracks().unwrap().into_iter().next().unwrap();
     let png = minimal_png_bytes();
     let art_hash = hex::encode(Sha256::digest(&png));
     let art = CoverArtData {
@@ -185,7 +179,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     assert_eq!(summary_b.downloaded_cover_arts, 1);
     assert_eq!(summary_b.downloaded_tracks, 1);
     assert_eq!(summary_b.acked_blobs, 2);
-    assert!(dev_b.store().list_pending_downloads().unwrap().is_empty());
+    assert!(store_b.list_pending_downloads().unwrap().is_empty());
 
     let fav_b = lib_b.join("Favorites").join("Horizon.flac");
     let road_b = lib_b.join("Roadtrip").join("Horizon.flac");
@@ -343,7 +337,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     };
 
     let (dev_a, init_a) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -357,7 +351,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     .await
     .unwrap();
     let (dev_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -377,13 +371,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     fs::write(lib_a.join("Chill").join("Resume.flac"), &flac_bytes).unwrap();
 
     dev_a.sync().await.unwrap();
-    let track_a = dev_a
-        .store()
-        .list_tracks()
-        .unwrap()
-        .into_iter()
-        .next()
-        .unwrap();
+    let track_a = store_a.list_tracks().unwrap().into_iter().next().unwrap();
 
     // Spin up a mock TLS server using Device A's real TlsIdentity that drops mid-transfer after 1024 bytes.
     let identity_a = creds.load_tls_identity(init_a.device_id).unwrap().unwrap();
@@ -433,7 +421,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     assert!(part_file.is_file());
     assert_eq!(fs::metadata(&part_file).unwrap().len(), 1024);
 
-    let pending = dev_b.store().list_pending_downloads().unwrap();
+    let pending = store_b.list_pending_downloads().unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].downloaded_bytes, 1024);
     assert!(pending[0].last_error.is_some());
@@ -458,7 +446,7 @@ async fn p2p_resumes_interrupted_part_download_via_http_range_and_places_atomica
     assert_eq!(resumed_summary.resumed_downloads, 1);
     assert_eq!(resumed_summary.downloaded_tracks, 1);
     assert_eq!(resumed_summary.acked_blobs, 1);
-    assert!(dev_b.store().list_pending_downloads().unwrap().is_empty());
+    assert!(store_b.list_pending_downloads().unwrap().is_empty());
     assert!(!part_file.exists());
 
     let fav_b = lib_b.join("Favorites").join("Resume.flac");

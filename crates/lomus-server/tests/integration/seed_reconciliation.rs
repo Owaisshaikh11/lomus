@@ -155,6 +155,7 @@ async fn setup_catalog_with_live_tombstone_and_remote_track(
     TempDir,
     SyncSession,
     SyncSession,
+    LocalStore,
     Arc<dyn CredentialStore>,
     PathBuf,
     Uuid,
@@ -173,7 +174,7 @@ async fn setup_catalog_with_live_tombstone_and_remote_track(
     let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
 
     let (session_a, _) = SyncSession::init_with(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -203,16 +204,14 @@ async fn setup_catalog_with_live_tombstone_and_remote_track(
 
     session_a.sync().await.unwrap();
 
-    let alpha_track_id = session_a
-        .store()
+    let alpha_track_id = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.stream_hash == hex::encode([0x11; 16]))
         .unwrap()
         .track_id;
-    let remote_track_id = session_a
-        .store()
+    let remote_track_id = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -247,7 +246,7 @@ async fn setup_catalog_with_live_tombstone_and_remote_track(
 
     let code = session_a.mint_pairing_code(None).await.unwrap();
     let (session_b, _) = SyncSession::pair_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         PairOptions {
             server_url: &base_url,
@@ -269,6 +268,7 @@ async fn setup_catalog_with_live_tombstone_and_remote_track(
         tmp,
         session_a,
         session_b,
+        store_b,
         creds,
         lib_b,
         alpha_track_id,
@@ -280,8 +280,17 @@ async fn setup_catalog_with_live_tombstone_and_remote_track(
 async fn seed_reconcile_aligns_matched_tracks_trashes_tombstones_preserves_unknowns_and_acks_delivered(
     pool: PgPool,
 ) {
-    let (base_url, _tmp, _session_a, session_b, creds, lib_b, alpha_track_id, remote_track_id) =
-        setup_catalog_with_live_tombstone_and_remote_track(pool).await;
+    let (
+        base_url,
+        _tmp,
+        _session_a,
+        session_b,
+        store_b,
+        creds,
+        lib_b,
+        alpha_track_id,
+        remote_track_id,
+    ) = setup_catalog_with_live_tombstone_and_remote_track(pool).await;
 
     let plan = session_b.plan_seed_reconciliation().await.unwrap();
     assert_eq!(plan.summary.matched_tracks, 1);
@@ -317,7 +326,7 @@ async fn seed_reconcile_aligns_matched_tracks_trashes_tombstones_preserves_unkno
 
     // Tombstoned file moved to .lomus/trash/ and NOT resurrected.
     assert!(!lib_b.join("Favorites").join("Doomed.flac").exists());
-    let trash = session_b.store().list_local_trash().unwrap();
+    let trash = store_b.list_local_trash().unwrap();
     assert_eq!(trash.len(), 1);
     assert!(lib_b.join(&trash[0].trash_relative_path).is_file());
 
@@ -327,10 +336,9 @@ async fn seed_reconcile_aligns_matched_tracks_trashes_tombstones_preserves_unkno
         .join("Nested")
         .join("unknown_podcast.flac");
     assert!(unknown_path.is_file());
-    assert!(session_b.store().pending_outbox().unwrap().is_empty());
+    assert!(store_b.pending_outbox().unwrap().is_empty());
     assert!(
-        !session_b
-            .store()
+        !store_b
             .list_local_files()
             .unwrap()
             .iter()
@@ -363,13 +371,22 @@ async fn seed_reconcile_aligns_matched_tracks_trashes_tombstones_preserves_unkno
             .iter()
             .any(|p| p.blob_id == remote_track_id.to_string())
     );
-    assert!(session_b.store().get_last_pulled_seq().unwrap() > 0);
+    assert!(store_b.get_last_pulled_seq().unwrap() > 0);
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
 async fn seed_reconcile_aborts_cleanly_when_confirmation_is_declined(pool: PgPool) {
-    let (base_url, _tmp, _session_a, session_b, creds, lib_b, alpha_track_id, _remote_track_id) =
-        setup_catalog_with_live_tombstone_and_remote_track(pool).await;
+    let (
+        base_url,
+        _tmp,
+        _session_a,
+        session_b,
+        store_b,
+        creds,
+        lib_b,
+        alpha_track_id,
+        _remote_track_id,
+    ) = setup_catalog_with_live_tombstone_and_remote_track(pool).await;
 
     let res = session_b.reconcile_seed_library(|_| false).await;
     assert!(matches!(res, Err(CoreError::ReconcileAborted)));
@@ -392,8 +409,8 @@ async fn seed_reconcile_aborts_cleanly_when_confirmation_is_declined(pool: PgPoo
     );
     assert!(!lib_b.join("Favorites").join("Alpha.flac").exists());
     assert!(!lib_b.join(".lomus").join("trash").exists());
-    assert_eq!(session_b.store().get_last_pulled_seq().unwrap(), 0);
-    assert!(session_b.store().list_local_trash().unwrap().is_empty());
+    assert_eq!(store_b.get_last_pulled_seq().unwrap(), 0);
+    assert!(store_b.list_local_trash().unwrap().is_empty());
 
     let usb_info = inspect_audio_file(
         &lib_b
@@ -429,8 +446,17 @@ async fn seed_reconcile_aborts_cleanly_when_confirmation_is_declined(pool: PgPoo
 async fn sync_auto_triggers_seed_reconciliation_when_last_pulled_seq_zero_and_catalog_non_empty(
     pool: PgPool,
 ) {
-    let (base_url, _tmp, session_a, session_b, _creds, lib_b, _alpha_track_id, _remote_track_id) =
-        setup_catalog_with_live_tombstone_and_remote_track(pool).await;
+    let (
+        base_url,
+        _tmp,
+        session_a,
+        session_b,
+        store_b,
+        _creds,
+        lib_b,
+        _alpha_track_id,
+        _remote_track_id,
+    ) = setup_catalog_with_live_tombstone_and_remote_track(pool).await;
 
     // Serve Device A over LAN P2P so Device B can download RemoteOnly.flac (while skipping Alpha.flac).
     let serve_session = session_a
@@ -474,7 +500,7 @@ async fn sync_auto_triggers_seed_reconciliation_when_last_pulled_seq_zero_and_ca
     assert!(lib_b.join("Favorites").join("RemoteOnly.flac").is_file());
     assert!(!lib_b.join("USB_Dump").exists());
     assert!(!lib_b.join("Favorites").join("Doomed.flac").exists());
-    assert_eq!(session_b.store().list_local_trash().unwrap().len(), 1);
+    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
     assert!(
         lib_b
             .join("USB_Extras")
@@ -482,14 +508,23 @@ async fn sync_auto_triggers_seed_reconciliation_when_last_pulled_seq_zero_and_ca
             .join("unknown_podcast.flac")
             .is_file()
     );
-    assert!(session_b.store().pending_outbox().unwrap().is_empty());
+    assert!(store_b.pending_outbox().unwrap().is_empty());
     let _ = base_url;
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
 async fn sync_auto_reconcile_aborts_cleanly_when_confirmation_declined(pool: PgPool) {
-    let (_base_url, _tmp, _session_a, session_b, _creds, lib_b, _alpha_track_id, _remote_track_id) =
-        setup_catalog_with_live_tombstone_and_remote_track(pool).await;
+    let (
+        _base_url,
+        _tmp,
+        _session_a,
+        session_b,
+        store_b,
+        _creds,
+        lib_b,
+        _alpha_track_id,
+        _remote_track_id,
+    ) = setup_catalog_with_live_tombstone_and_remote_track(pool).await;
 
     let res = session_b
         .sync_with(SyncRunOptions {
@@ -499,7 +534,7 @@ async fn sync_auto_reconcile_aborts_cleanly_when_confirmation_declined(pool: PgP
         .await;
 
     assert!(matches!(res, Err(CoreError::ReconcileAborted)));
-    assert_eq!(session_b.store().get_last_pulled_seq().unwrap(), 0);
+    assert_eq!(store_b.get_last_pulled_seq().unwrap(), 0);
     assert!(
         lib_b
             .join("USB_Dump")

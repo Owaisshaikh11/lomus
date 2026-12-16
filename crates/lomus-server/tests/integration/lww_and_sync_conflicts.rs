@@ -136,8 +136,8 @@ async fn server_merges_disjoint_fields_clamps_skew_and_logs_lww_conflicts(pool: 
     .await
     .unwrap();
 
-    let (session_b, init_b) = SyncSession::init(
-        store_b,
+    let (_session_b, init_b) = SyncSession::init(
+        store_b.clone(),
         creds_b,
         InitOptions {
             server_url: &base_url,
@@ -575,11 +575,10 @@ async fn server_merges_disjoint_fields_clamps_skew_and_logs_lww_conflicts(pool: 
         .json()
         .await
         .unwrap();
-    session_b
-        .store()
+    store_b
         .apply_deltas_and_advance_seq(&deltas_resp.deltas, deltas_resp.current_seq)
         .unwrap();
-    let local_conflicts = session_b.store().list_sync_conflicts(false).unwrap();
+    let local_conflicts = store_b.list_sync_conflicts(false).unwrap();
     assert_eq!(local_conflicts.len(), 4);
     assert!(
         local_conflicts
@@ -609,8 +608,8 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
     let creds_a: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
     let creds_b: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    let (session_a, init_a) = SyncSession::init(
-        store_a,
+    let (_session_a, init_a) = SyncSession::init(
+        store_a.clone(),
         creds_a,
         InitOptions {
             server_url: &base_url,
@@ -622,8 +621,8 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
     )
     .await
     .unwrap();
-    let (session_b, init_b) = SyncSession::init(
-        store_b,
+    let (_session_b, init_b) = SyncSession::init(
+        store_b.clone(),
         creds_b,
         InitOptions {
             server_url: &base_url,
@@ -761,11 +760,10 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
         .json()
         .await
         .unwrap();
-    session_b
-        .store()
+    store_b
         .apply_deltas_and_advance_seq(&deltas_1.deltas, deltas_1.current_seq)
         .unwrap();
-    let unresolved = session_b.store().list_sync_conflicts(false).unwrap();
+    let unresolved = store_b.list_sync_conflicts(false).unwrap();
     assert_eq!(unresolved.len(), 2);
 
     let genre_conflict = unresolved.iter().find(|c| c.field_name == "genre").unwrap();
@@ -833,18 +831,11 @@ async fn resolve_conflict_accept_winner_revert_to_overwritten_and_30_day_prune(p
         .json()
         .await
         .unwrap();
-    session_a
-        .store()
+    store_a
         .apply_deltas_and_advance_seq(&deltas_a.deltas, deltas_a.current_seq)
         .unwrap();
-    assert_eq!(
-        session_a.store().list_sync_conflicts(false).unwrap().len(),
-        0
-    );
-    assert_eq!(
-        session_a.store().list_sync_conflicts(true).unwrap().len(),
-        2
-    );
+    assert_eq!(store_a.list_sync_conflicts(false).unwrap().len(), 0);
+    assert_eq!(store_a.list_sync_conflicts(true).unwrap().len(), 2);
 
     // 3. Backdate one resolved conflict >30 days ago and verify pruning deletes only the >30d row.
     sqlx::query(
@@ -890,7 +881,7 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
     let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let (session_a, init_a) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -920,7 +911,7 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
     session_a.sync().await.unwrap();
     session_b.sync().await.unwrap();
 
-    let track_id = session_a.store().list_tracks().unwrap()[0].track_id;
+    let track_id = store_a.list_tracks().unwrap()[0].track_id;
     let png_win = minimal_png_bytes(0xAA);
     let hash_win = hex::encode(Sha256::digest(&png_win));
     let art_win = CoverArtData {
@@ -1046,7 +1037,7 @@ async fn cover_art_gc_protects_unresolved_conflict_art_in_postgres_and_rustfs_un
     // Also verify Device A syncs, downloads/retains losing cover art locally, and local GC protects it.
     let _ = art_lose;
     session_a.sync().await.unwrap();
-    let conflicts = session_a.store().list_sync_conflicts(false).unwrap();
+    let conflicts = store_a.list_sync_conflicts(false).unwrap();
     assert_eq!(conflicts.len(), 1);
     let conflict_id = conflicts[0].conflict_id;
 
@@ -1115,7 +1106,7 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
     let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
     let (session_a, _) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1128,7 +1119,7 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1219,8 +1210,8 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
     session_b.sync().await.unwrap();
     session_a.sync().await.unwrap();
 
-    let tracks_a = session_a.store().list_tracks().unwrap();
-    let tracks_b = session_b.store().list_tracks().unwrap();
+    let tracks_a = store_a.list_tracks().unwrap();
+    let tracks_b = store_b.list_tracks().unwrap();
     assert_eq!(tracks_a.len(), 1);
     assert_eq!(tracks_b.len(), 1);
     let track_id = tracks_a[0].track_id;
@@ -1238,8 +1229,8 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
         );
     }
 
-    let conflicts_a = session_a.store().list_sync_conflicts(true).unwrap();
-    let conflicts_b = session_b.store().list_sync_conflicts(true).unwrap();
+    let conflicts_a = store_a.list_sync_conflicts(true).unwrap();
+    let conflicts_b = store_b.list_sync_conflicts(true).unwrap();
     assert_eq!(conflicts_a.len(), conflicts_b.len());
     assert!(
         conflicts_b
@@ -1289,7 +1280,7 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
     session_b.sync().await.unwrap();
     session_a.sync().await.unwrap();
 
-    for store in [session_a.store(), session_b.store()] {
+    for store in [&store_a, &store_b] {
         let tags: HashMap<String, Option<String>> = store
             .list_track_tags(track_id)
             .unwrap()
@@ -1343,13 +1334,9 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
         resolution: Some(ConflictResolution::AcceptWinner),
         resolved_by: None,
     };
-    session_b
-        .store()
-        .record_sync_conflict(&stale_conflict)
-        .unwrap();
+    store_b.record_sync_conflict(&stale_conflict).unwrap();
     assert!(
-        session_b
-            .store()
+        store_b
             .get_sync_conflict(stale_conflict.conflict_id)
             .unwrap()
             .is_some()
@@ -1383,8 +1370,7 @@ async fn offline_concurrent_scan_and_edits_five_phase_merge_and_initial_divergen
 
     // Unscanned external edit won LWW while disjoint `year` merged and stale conflict pruned.
     assert!(
-        session_b
-            .store()
+        store_b
             .get_sync_conflict(stale_conflict.conflict_id)
             .unwrap()
             .is_none()
@@ -1466,7 +1452,7 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
     });
 
     let (session_a, _) = SyncSession::init(
-        store_a,
+        store_a.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1479,7 +1465,7 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
     .await
     .unwrap();
     let (session_b, _) = SyncSession::init_with(
-        store_b,
+        store_b.clone(),
         Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
@@ -1503,8 +1489,7 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
     // Device B downloads Track 1 into Favorites and Roadtrip.
     session_b.sync().await.unwrap();
 
-    let t1 = session_a
-        .store()
+    let t1 = store_a
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -1562,8 +1547,7 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
         "expected case_collision disambiguation warning: {:?}",
         sum_b_col.warnings
     );
-    let t1_after = session_b
-        .store()
+    let t1_after = store_b
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -1598,7 +1582,7 @@ async fn canonical_filename_lww_sanitization_409_disambiguation_and_atomic_cross
         }
     }
 
-    for trk in session_a.store().list_tracks().unwrap() {
+    for trk in store_a.list_tracks().unwrap() {
         let _ = r2_client
             .delete_object(&blob_r2_key(
                 lomus_core::BlobKind::Track,

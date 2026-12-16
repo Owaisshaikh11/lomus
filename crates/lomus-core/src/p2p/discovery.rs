@@ -3,9 +3,9 @@ use super::tls::ensure_tls_identity;
 use crate::credentials::CredentialStore;
 use crate::error::CoreError;
 use crate::protocol::UpdateDeviceEndpointRequest;
-use crate::remote::CatalogRemote;
+use crate::remote::{CatalogRemote, HttpCatalogRemote};
 use crate::store::LocalStore;
-use crate::sync::{LoadedSyncRemote, load_sync_remote};
+use crate::sync::load_sync_identity;
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -404,17 +404,14 @@ pub async fn start_serve_session(
     discovery: &dyn DeviceDiscovery,
     opts: ServeOptions,
 ) -> Result<ServeSession, CoreError> {
-    let LoadedSyncRemote {
-        device_id,
-        library_root,
-        remote: http_remote,
-    } = load_sync_remote(store, credentials)?;
+    let identity = load_sync_identity(store, credentials)?;
+    let http_remote = HttpCatalogRemote::new(identity.server_url, identity.token);
     start_serve_session_with(
         ServeSessionTarget {
             store,
             credentials,
-            device_id,
-            library_root,
+            device_id: identity.device_id,
+            library_root: identity.library_root,
             remote: Arc::new(http_remote),
             discovery,
         },
