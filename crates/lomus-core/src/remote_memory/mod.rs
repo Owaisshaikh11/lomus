@@ -12,14 +12,15 @@ use crate::protocol::{
     CatalogMutationsRequest, CatalogMutationsResponse, CatalogSnapshotResponse,
     ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse, CreatePairingCodeRequest,
     CreatePairingCodeResponse, DeleteDuplicateIgnoreResponse, DeviceInfo, DevicesListResponse,
-    DuplicateIgnoreRequest, DuplicateIgnoreResponse, PendingBlobsResponse, PresignBlobRequest,
-    PresignDownloadResponse, PresignUploadResponse, ResolveConflictRequest,
-    ResolveConflictResponse, RestoreTrashedTrackResponse, RevokeDeviceResponse,
-    RotateTlsFingerprintRequest, StageCompleteRequest, StageCompleteResponse,
-    UpdateDeviceEndpointRequest,
+    DuplicateIgnoreRequest, DuplicateIgnoreResponse, InitDeviceRequest, InitDeviceResponse,
+    PairDeviceRequest, PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse,
+    PresignUploadResponse, ResolveConflictRequest, ResolveConflictResponse,
+    RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest,
+    StageCompleteRequest, StageCompleteResponse, UpdateDeviceEndpointRequest,
 };
 use crate::remote::{
-    BoxFuture, CatalogDeltasFetch, CatalogRemote, PushMutationsOutcome, conflict_error,
+    BoxFuture, CatalogDeltasFetch, CatalogRemote, DeviceRegistration, PushMutationsOutcome,
+    conflict_error,
 };
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -32,6 +33,8 @@ use uuid::Uuid;
 /// Identifies a [`CatalogRemote`] method for targeted [`RemoteFault::OnMethod`] injection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RemoteMethod {
+    InitDevice,
+    PairDevice,
     PullCatalogDeltas,
     FetchCatalogSnapshot,
     PushCatalogMutations,
@@ -196,6 +199,12 @@ impl MemoryCatalogServer {
     pub fn set_r2_enabled(&self, enabled: bool) {
         let mut guard = self.state.lock().expect("memory catalog mutex poisoned");
         guard.r2_enabled = enabled;
+    }
+
+    /// Configures an expected bootstrap secret enforced by `init_device` on this in-memory server.
+    pub fn set_bootstrap_secret(&self, secret: impl Into<String>) {
+        let mut guard = self.state.lock().expect("memory catalog mutex poisoned");
+        guard.bootstrap_secret = Some(secret.into());
     }
 
     /// Returns the server's current monotonic `catalog_seq`.
@@ -501,6 +510,44 @@ impl CatalogRemote for MemoryCatalogRemote {
     }
 }
 
+impl DeviceRegistration for MemoryCatalogServer {
+    fn init_device<'a>(
+        &'a self,
+        _server_url: &'a str,
+        req: &'a InitDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>> {
+        Box::pin(async move {
+            let mut guard = self.state.lock().expect("memory catalog mutex poisoned");
+            if let Some(fault) = take_matching_fault(&mut guard.faults, RemoteMethod::InitDevice) {
+                return Err(fault.into_core_error());
+            }
+            guard.init_device(req)
+        })
+    }
+
+    fn pair_device<'a>(
+        &'a self,
+        _server_url: &'a str,
+        req: &'a PairDeviceRequest,
+    ) -> BoxFuture<'a, Result<InitDeviceResponse, CoreError>> {
+        Box::pin(async move {
+            let mut guard = self.state.lock().expect("memory catalog mutex poisoned");
+            if let Some(fault) = take_matching_fault(&mut guard.faults, RemoteMethod::PairDevice) {
+                return Err(fault.into_core_error());
+            }
+            guard.pair_device(req)
+        })
+    }
+
+    fn connect_remote(
+        &self,
+        _server_url: &str,
+        resp: &InitDeviceResponse,
+    ) -> Option<Arc<dyn CatalogRemote>> {
+        Some(Arc::new(self.connect(resp.device_id)))
+    }
+}
+
 /// Ordered key `(BlobKind, blob_id)` matching Postgres `ORDER BY blob_kind ASC, blob_id ASC`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct BlobKey {
@@ -556,12 +603,20 @@ pub(super) struct StagedBlobRecord {
 }
 
 #[derive(Clone)]
+pub(super) struct MemoryPairingCode {
+    pub expires_at: DateTime<Utc>,
+    pub used_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone)]
 pub(super) struct MemoryCatalogState {
     pub next_seq: i64,
     pub pruned_through_seq: i64,
     pub r2_enabled: bool,
+    pub bootstrap_secret: Option<String>,
     pub changelog: Vec<CatalogDeltaEntry>,
     pub devices: HashMap<Uuid, DeviceRecord>,
+    pub pairing_codes: HashMap<String, MemoryPairingCode>,
     pub playlists: HashMap<Uuid, Playlist>,
     pub tracks: HashMap<Uuid, Track>,
     pub memberships: HashMap<(Uuid, Uuid), PlaylistMembership>,
@@ -581,8 +636,10 @@ impl Default for MemoryCatalogState {
             next_seq: 1,
             pruned_through_seq: 0,
             r2_enabled: false,
+            bootstrap_secret: None,
             changelog: Vec::new(),
             devices: HashMap::new(),
+            pairing_codes: HashMap::new(),
             playlists: HashMap::new(),
             tracks: HashMap::new(),
             memberships: HashMap::new(),

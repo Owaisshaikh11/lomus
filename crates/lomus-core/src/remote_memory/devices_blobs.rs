@@ -1,12 +1,14 @@
-use super::{BlobKey, DeviceRecord, MemoryCatalogState, StagedBlobRecord, server_err};
+use super::{
+    BlobKey, DeviceRecord, MemoryCatalogState, MemoryPairingCode, StagedBlobRecord, server_err,
+};
 use crate::domain::{BlobDeliveryState, BlobKind, truncate_utc_micros};
 use crate::error::CoreError;
 use crate::protocol::{
     BlobsAckRequest, BlobsAckResponse, CreatePairingCodeRequest, CreatePairingCodeResponse,
-    DeviceInfo, PendingBlobSource, PendingBlobsResponse, PresignBlobRequest,
-    PresignDownloadResponse, PresignUploadResponse, PresignUploadStatus, RevokeDeviceResponse,
-    RotateTlsFingerprintRequest, StageCompleteRequest, StageCompleteResponse, StagingNeededBlob,
-    UpdateDeviceEndpointRequest,
+    DeviceInfo, InitDeviceRequest, InitDeviceResponse, PairDeviceRequest, PendingBlobSource,
+    PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse,
+    PresignUploadStatus, RevokeDeviceResponse, RotateTlsFingerprintRequest, StageCompleteRequest,
+    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
 };
 use crate::remote::conflict_error;
 use chrono::{Duration, Utc};
@@ -33,6 +35,13 @@ fn validate_blob_ref(kind: BlobKind, id: &str) -> Result<(), CoreError> {
         ));
     }
     Ok(())
+}
+
+fn normalize_pairing_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
 }
 
 fn blob_r2_key(kind: BlobKind, blob_id: &str) -> String {
@@ -132,6 +141,102 @@ impl MemoryCatalogState {
         self.device_info_for(rec)
     }
 
+    fn register_onboarded_device(
+        &mut self,
+        raw_name: &str,
+        raw_platform: &str,
+        tls_fingerprint: Option<&str>,
+    ) -> Result<InitDeviceResponse, CoreError> {
+        let name = raw_name.trim();
+        let platform = raw_platform.trim();
+        if name.is_empty() || platform.is_empty() {
+            return Err(server_err(
+                400,
+                "invalid_device_metadata",
+                "device name and platform must be non-empty",
+            ));
+        }
+
+        let device_id = Uuid::new_v4();
+        self.register_device(device_id, name.to_string(), platform.to_string());
+        if let Some(fp) = tls_fingerprint
+            && let Some(rec) = self.devices.get_mut(&device_id)
+        {
+            rec.tls_fingerprint = Some(fp.to_string());
+        }
+
+        Ok(InitDeviceResponse {
+            device_id,
+            bearer_token: format!("mem-token-{device_id}"),
+            catalog_seq: self.current_seq(),
+        })
+    }
+
+    pub(super) fn init_device(
+        &mut self,
+        req: &InitDeviceRequest,
+    ) -> Result<InitDeviceResponse, CoreError> {
+        let valid_secret = match &self.bootstrap_secret {
+            Some(expected) => req.bootstrap_secret == *expected,
+            None => !req.bootstrap_secret.trim().is_empty(),
+        };
+        if !valid_secret {
+            return Err(server_err(
+                401,
+                "invalid_bootstrap_secret",
+                "invalid bootstrap secret",
+            ));
+        }
+
+        self.register_onboarded_device(&req.name, &req.platform, req.tls_fingerprint.as_deref())
+    }
+
+    pub(super) fn pair_device(
+        &mut self,
+        req: &PairDeviceRequest,
+    ) -> Result<InitDeviceResponse, CoreError> {
+        let normalized = normalize_pairing_code(&req.code);
+        if normalized.is_empty() {
+            return Err(server_err(
+                400,
+                "invalid_pairing_code",
+                "pairing code must not be empty",
+            ));
+        }
+
+        let Some(existing) = self.pairing_codes.get(&normalized) else {
+            return Err(server_err(
+                401,
+                "invalid_pairing_code",
+                "invalid pairing code",
+            ));
+        };
+        if existing.used_at.is_some() {
+            return Err(server_err(
+                410,
+                "pairing_code_used",
+                "pairing code has already been used",
+            ));
+        }
+        if existing.expires_at <= Utc::now() {
+            return Err(server_err(
+                410,
+                "pairing_code_expired",
+                "pairing code has expired",
+            ));
+        }
+
+        let resp = self.register_onboarded_device(
+            &req.name,
+            &req.platform,
+            req.tls_fingerprint.as_deref(),
+        )?;
+        if let Some(entry) = self.pairing_codes.get_mut(&normalized) {
+            entry.used_at = Some(Utc::now());
+        }
+        Ok(resp)
+    }
+
     pub(super) fn list_active_devices(&self) -> Vec<DeviceInfo> {
         let mut list: Vec<DeviceInfo> = self
             .devices
@@ -144,7 +249,7 @@ impl MemoryCatalogState {
     }
 
     pub(super) fn create_pairing_code(
-        &self,
+        &mut self,
         req: &CreatePairingCodeRequest,
     ) -> Result<CreatePairingCodeResponse, CoreError> {
         let ttl_secs = req.ttl_secs.unwrap_or(DEFAULT_PAIRING_TTL_SECS);
@@ -160,6 +265,13 @@ impl MemoryCatalogState {
         let raw = Uuid::new_v4().simple().to_string().to_uppercase();
         let code = format!("{}-{}", &raw[..4], &raw[4..8]);
         let expires_at = truncate_utc_micros(Utc::now() + Duration::seconds(ttl_secs as i64));
+        self.pairing_codes.insert(
+            normalize_pairing_code(&code),
+            MemoryPairingCode {
+                expires_at,
+                used_at: None,
+            },
+        );
         Ok(CreatePairingCodeResponse {
             code,
             expires_at,

@@ -6,9 +6,8 @@ use crate::protocol::{
     CreatePairingCodeRequest, CreatePairingCodeResponse, DeviceInfo, InitDeviceRequest,
     InitDeviceResponse, PairDeviceRequest, RevokeDeviceResponse, RotateTlsFingerprintRequest,
 };
-use crate::remote::{CatalogRemote, decode_json_response};
+use crate::remote::{CatalogRemote, DeviceRegistration, HttpDeviceRegistration};
 use crate::store::LocalStore;
-use serde::Serialize;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -30,30 +29,32 @@ pub struct PairOptions<'a> {
     pub library_root: &'a Path,
 }
 
-async fn post_device_registration<B: Serialize>(
+pub(super) enum RegistrationRequest {
+    Init(InitDeviceRequest),
+    Pair(PairDeviceRequest),
+}
+
+pub(super) async fn register_device_with(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
+    registration: &dyn DeviceRegistration,
     server_url: &str,
     name: &str,
     library_root: &Path,
-    endpoint_path: &str,
-    build_body: impl FnOnce(String) -> B,
-) -> Result<InitDeviceResponse, CoreError> {
-    let base_url = server_url.trim_end_matches('/');
+    build_request: impl FnOnce(String) -> RegistrationRequest,
+) -> Result<(String, InitDeviceResponse), CoreError> {
+    let base_url = server_url.trim_end_matches('/').to_string();
     let tls_identity = generate_tls_identity(name)?;
-    let req_body = build_body(tls_identity.fingerprint.clone());
-    let resp = reqwest::Client::new()
-        .post(format!("{base_url}{endpoint_path}"))
-        .json(&req_body)
-        .send()
-        .await?;
+    let body = match build_request(tls_identity.fingerprint.clone()) {
+        RegistrationRequest::Init(req) => registration.init_device(&base_url, &req).await?,
+        RegistrationRequest::Pair(req) => registration.pair_device(&base_url, &req).await?,
+    };
 
-    let body: InitDeviceResponse = decode_json_response(resp).await?;
     credentials.save_token(body.device_id, &body.bearer_token)?;
     credentials.save_tls_identity(body.device_id, &tls_identity)?;
-    store.set_device_registration(body.device_id, base_url, library_root)?;
+    store.set_device_registration(body.device_id, &base_url, library_root)?;
 
-    Ok(body)
+    Ok((base_url, body))
 }
 
 /// Registers a **Device** with `lomus-server` via bootstrap secret and persists credentials + registration locally.
@@ -62,21 +63,25 @@ pub async fn init_device(
     credentials: &dyn CredentialStore,
     opts: InitOptions<'_>,
 ) -> Result<InitDeviceResponse, CoreError> {
-    post_device_registration(
+    let registration = HttpDeviceRegistration::new();
+    let (_, body) = register_device_with(
         store,
         credentials,
+        &registration,
         opts.server_url,
         opts.name,
         opts.library_root,
-        "/devices/init",
-        |fp| InitDeviceRequest {
-            name: opts.name.to_string(),
-            platform: opts.platform.to_string(),
-            bootstrap_secret: opts.bootstrap_secret.to_string(),
-            tls_fingerprint: Some(fp),
+        |fp| {
+            RegistrationRequest::Init(InitDeviceRequest {
+                name: opts.name.to_string(),
+                platform: opts.platform.to_string(),
+                bootstrap_secret: opts.bootstrap_secret.to_string(),
+                tls_fingerprint: Some(fp),
+            })
         },
     )
-    .await
+    .await?;
+    Ok(body)
 }
 
 /// Mints a short-lived, single-use pairing code from an already-paired **Device**.
@@ -97,21 +102,25 @@ pub async fn pair_device(
     credentials: &dyn CredentialStore,
     opts: PairOptions<'_>,
 ) -> Result<InitDeviceResponse, CoreError> {
-    post_device_registration(
+    let registration = HttpDeviceRegistration::new();
+    let (_, body) = register_device_with(
         store,
         credentials,
+        &registration,
         opts.server_url,
         opts.name,
         opts.library_root,
-        "/devices/pair",
-        |fp| PairDeviceRequest {
-            code: opts.code.to_string(),
-            name: opts.name.to_string(),
-            platform: opts.platform.to_string(),
-            tls_fingerprint: Some(fp),
+        |fp| {
+            RegistrationRequest::Pair(PairDeviceRequest {
+                code: opts.code.to_string(),
+                name: opts.name.to_string(),
+                platform: opts.platform.to_string(),
+                tls_fingerprint: Some(fp),
+            })
         },
     )
-    .await
+    .await?;
+    Ok(body)
 }
 
 /// Lists all active **Devices** and their fleet health from `GET /devices`.

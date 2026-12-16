@@ -13,6 +13,10 @@ pub trait FsOps: Send + Sync {
         fs::remove_file(path)
     }
 
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        fs::create_dir_all(path)
+    }
+
     fn is_sharing_violation(&self, err: &io::Error) -> bool {
         is_os_sharing_violation(err)
     }
@@ -42,6 +46,10 @@ impl FsOps for RealFsOps {
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         fs::remove_file(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        fs::create_dir_all(path)
     }
 }
 
