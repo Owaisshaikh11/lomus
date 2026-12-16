@@ -1,14 +1,15 @@
 use chrono::Utc;
 use lomus_core::{
     ApiErrorBody, CatalogEntityType, CatalogMutationsRequest, CatalogMutationsResponse,
-    InitOptions, LocalStore, MemoryCredentialStore, MutationItem, MutationOp, Playlist, Track,
-    init_device, scan_library, sync_device,
+    CredentialStore, InitOptions, LocalStore, MemoryCredentialStore, MutationItem, MutationOp,
+    Playlist, SyncSession, Track,
 };
 use lomus_server::{ServerConfig, router};
 use reqwest::StatusCode;
 use sqlx::PgPool;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -57,11 +58,11 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, init_a) = SyncSession::init(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -73,9 +74,9 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     .await
     .unwrap();
 
-    let init_b = init_device(
-        &store_b,
-        &creds,
+    let (session_b, init_b) = SyncSession::init(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "windows-laptop",
@@ -96,22 +97,22 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     write_minimal_flac(&lib_a.join("Favorites").join("Horizon.flac"), md5);
     write_minimal_flac(&lib_a.join("Roadtrip").join("Horizon.flac"), md5);
 
-    let summary_a = sync_device(&store_a, &creds).await.unwrap();
+    let summary_a = session_a.sync().await.unwrap();
     assert_eq!(summary_a.scan.enqueued_mutations, 5);
     assert_eq!(summary_a.pushed_mutations, 5);
     assert_eq!(summary_a.pulled_deltas, 5);
     assert_eq!(summary_a.last_pulled_seq, 5);
-    assert!(store_a.pending_outbox().unwrap().is_empty());
+    assert!(session_a.store().pending_outbox().unwrap().is_empty());
 
     // Device B syncs and receives the exact Track, Playlists, and Playlist Memberships.
-    let summary_b = sync_device(&store_b, &creds).await.unwrap();
+    let summary_b = session_b.sync().await.unwrap();
     assert_eq!(summary_b.pushed_mutations, 0);
     assert_eq!(summary_b.pulled_deltas, 5);
     assert_eq!(summary_b.last_pulled_seq, 5);
 
-    let b_tracks = store_b.list_tracks().unwrap();
-    let b_playlists = store_b.list_playlists().unwrap();
-    let b_memberships = store_b.list_playlist_memberships().unwrap();
+    let b_tracks = session_b.store().list_tracks().unwrap();
+    let b_playlists = session_b.store().list_playlists().unwrap();
+    let b_memberships = session_b.store().list_playlist_memberships().unwrap();
 
     assert_eq!(b_tracks.len(), 1);
     assert_eq!(b_tracks[0].stream_hash, "aabbccdd11223344556677889900eeff");
@@ -122,7 +123,7 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
     assert_eq!(b_memberships.len(), 2);
 
     // Repeating sync on Device B is a no-op with unchanged last_pulled_seq.
-    let summary_b_repeat = sync_device(&store_b, &creds).await.unwrap();
+    let summary_b_repeat = session_b.sync().await.unwrap();
     assert_eq!(summary_b_repeat.pulled_deltas, 0);
     assert_eq!(summary_b_repeat.last_pulled_seq, 5);
 
@@ -132,17 +133,20 @@ async fn two_devices_sync_tracks_playlists_and_memberships_via_catalog_deltas(po
         0x01,
     ];
     write_minimal_flac(&lib_b.join("Chill").join("Night.flac"), md5_b);
-    let summary_b_push = sync_device(&store_b, &creds).await.unwrap();
+    let summary_b_push = session_b.sync().await.unwrap();
     assert_eq!(summary_b_push.pushed_mutations, 3);
     assert_eq!(summary_b_push.last_pulled_seq, 8);
 
-    let summary_a_pull = sync_device(&store_a, &creds).await.unwrap();
+    let summary_a_pull = session_a.sync().await.unwrap();
     assert_eq!(summary_a_pull.pushed_mutations, 0);
     assert_eq!(summary_a_pull.pulled_deltas, 3);
     assert_eq!(summary_a_pull.last_pulled_seq, 8);
-    assert_eq!(store_a.list_tracks().unwrap().len(), 2);
-    assert_eq!(store_a.list_playlists().unwrap().len(), 3);
-    assert_eq!(store_a.list_playlist_memberships().unwrap().len(), 3);
+    assert_eq!(session_a.store().list_tracks().unwrap().len(), 2);
+    assert_eq!(session_a.store().list_playlists().unwrap().len(), 3);
+    assert_eq!(
+        session_a.store().list_playlist_memberships().unwrap().len(),
+        3
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -156,11 +160,11 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
 
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, init_a) = SyncSession::init(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",
@@ -171,9 +175,9 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (session_b, _) = SyncSession::init(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "windows-laptop",
@@ -190,9 +194,9 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
     write_minimal_flac(&lib_a.join("Favorites").join("One.flac"), md5_1);
 
     // Scan first track and simulate a server commit whose HTTP response dropped before outbox cleanup.
-    let first_scan = scan_library(&store_a, &lib_a).unwrap();
+    let first_scan = session_a.scan_library().unwrap();
     assert_eq!(first_scan.enqueued_mutations, 3);
-    let initial_outbox = store_a.pending_outbox().unwrap();
+    let initial_outbox = session_a.store().pending_outbox().unwrap();
     let dropped_resp_req = CatalogMutationsRequest {
         idempotency_key: initial_outbox[0].idempotency_key,
         mutations: initial_outbox
@@ -215,22 +219,22 @@ async fn sync_device_recovers_interrupted_outbox_push_without_dropping_new_items
         .unwrap();
     assert_eq!(committed_resp.status(), StatusCode::OK);
 
-    // Add a second Track locally before retrying sync_device.
+    // Add a second Track locally before retrying sync.
     write_minimal_flac(&lib_a.join("Ambient").join("Two.flac"), md5_2);
-    let summary_a = sync_device(&store_a, &creds).await.unwrap();
+    let summary_a = session_a.sync().await.unwrap();
     // 3 retired via idempotency_key + 3 new mutations pushed = 6 total outbox items retired.
     assert_eq!(summary_a.pushed_mutations, 6);
     assert_eq!(summary_a.last_pulled_seq, 6);
-    assert!(store_a.pending_outbox().unwrap().is_empty());
+    assert!(session_a.store().pending_outbox().unwrap().is_empty());
 
     // Device B also already has One.flac on disk in Favorites before its first sync:
     // pulling first prevents duplicate Track/Playlist creation conflicts.
     write_minimal_flac(&lib_b.join("Favorites").join("One.flac"), md5_1);
-    let summary_b = sync_device(&store_b, &creds).await.unwrap();
+    let summary_b = session_b.sync().await.unwrap();
     assert_eq!(summary_b.pushed_mutations, 0);
     assert_eq!(summary_b.pulled_deltas, 6);
-    assert_eq!(store_b.list_tracks().unwrap().len(), 2);
-    assert_eq!(store_b.list_playlists().unwrap().len(), 2);
+    assert_eq!(session_b.store().list_tracks().unwrap().len(), 2);
+    assert_eq!(session_b.store().list_playlists().unwrap().len(), 2);
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -238,11 +242,11 @@ async fn mutations_enforce_idempotency_optimistic_concurrency_and_uniqueness(poo
     let base_url = spawn_test_server(pool.clone(), "sync-secret").await;
     let tmp = TempDir::new().unwrap();
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
-    let creds = MemoryCredentialStore::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (_session_a, init_a) = SyncSession::init(
+        store_a,
+        creds,
         InitOptions {
             server_url: &base_url,
             name: "linux-pc",

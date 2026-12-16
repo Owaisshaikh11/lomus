@@ -1,12 +1,12 @@
 use chrono::Utc;
 use lomus_core::{
     ApiErrorBody, BlobKind, CatalogDeltasResponse, CatalogEntityType, CatalogMutationsRequest,
-    CatalogMutationsResponse, CatalogSnapshotResponse, ConflictKind, FsOps, InitDeviceRequest,
-    InitDeviceResponse, InitOptions, LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery,
-    MutationItem, MutationOp, PendingBlobsResponse, Playlist, PlaylistMembership,
-    PresignBlobRequest, PresignUploadResponse, PresignUploadStatus, PruneCatalogResponse,
-    RealFsOps, StageCompleteRequest, SyncConflict, SyncMode, SyncOptions, Track, TrackTag,
-    TransferRetryPolicy, init_device, scan_library, sync_device_with_options, update_track_tags,
+    CatalogMutationsResponse, CatalogSnapshotResponse, ConflictKind, CredentialStore,
+    DeviceDiscovery, FsOps, InitDeviceRequest, InitDeviceResponse, InitOptions, LocalStore,
+    MemoryCredentialStore, MemoryDeviceDiscovery, MutationItem, MutationOp, PendingBlobsResponse,
+    Playlist, PlaylistMembership, PresignBlobRequest, PresignUploadResponse, PresignUploadStatus,
+    PruneCatalogResponse, RealFsOps, SessionAdapters, StageCompleteRequest, SyncConflict, SyncMode,
+    SyncRunOptions, SyncSession, Track, TrackTag, TransferRetryPolicy,
 };
 use lomus_server::r2::{R2Client, R2Config, blob_r2_key};
 use lomus_server::{ServerConfig, router};
@@ -1148,21 +1148,27 @@ impl FsOps for LockableFsOps {
     }
 }
 
-fn test_sync_options<'a>(
-    fs_ops: &'a dyn FsOps,
-    discovery: &'a MemoryDeviceDiscovery,
-) -> SyncOptions<'a> {
-    SyncOptions {
+fn test_session_adapters(
+    fs_ops: Arc<dyn FsOps>,
+    discovery: Arc<dyn DeviceDiscovery>,
+) -> SessionAdapters {
+    SessionAdapters {
         fs_ops,
         discovery,
         discovery_timeout: Duration::from_millis(20),
-        sync_mode: Some(SyncMode::CloudOnly),
         retry_policy: TransferRetryPolicy {
             max_attempts: 2,
             initial_backoff: Duration::from_millis(10),
             max_backoff: Duration::from_millis(50),
         },
-        ..SyncOptions::default()
+        ..SessionAdapters::default()
+    }
+}
+
+fn cloud_only_sync_opts() -> SyncRunOptions<'static> {
+    SyncRunOptions {
+        sync_mode: Some(SyncMode::CloudOnly),
+        ..SyncRunOptions::default()
     }
 }
 
@@ -1173,17 +1179,18 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
     let r2_cfg = load_rustfs_r2_config();
     let base_url = spawn_test_server_with_r2(pool.clone(), "e2e-res-secret", Some(r2_cfg)).await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let real_fs: Arc<dyn FsOps> = Arc::new(RealFsOps);
 
     let lib_a = tmp.path().join("lib_a");
     let lib_b = tmp.path().join("lib_b");
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
 
-    init_device(
-        &store_a,
-        &creds,
+    let (session_a, _) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-a",
@@ -1191,12 +1198,13 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
             bootstrap_secret: "e2e-res-secret",
             library_root: &lib_a,
         },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (session_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-b",
@@ -1204,6 +1212,7 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
             bootstrap_secret: "e2e-res-secret",
             library_root: &lib_b,
         },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
     )
     .await
     .unwrap();
@@ -1211,31 +1220,25 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
     // Seed two tracks on Device A and sync to Device B.
     copy_sample_flac_with_md5(&lib_a.join("Mix").join("alpha.flac"), [0x11; 16]);
     copy_sample_flac_with_md5(&lib_a.join("Mix").join("beta.flac"), [0x22; 16]);
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     assert!(lib_b.join("Mix").join("alpha.flac").exists());
     assert!(lib_b.join("Mix").join("beta.flac").exists());
 
-    let alpha_id = store_b
+    let alpha_id = session_b
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
         .find(|t| t.canonical_filename == "alpha.flac")
         .unwrap()
         .track_id;
-    let beta_id = store_b
+    let beta_id = session_b
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -1246,48 +1249,33 @@ async fn e2e_multi_device_edit_wins_over_delete_resurrects_on_tag_filename_and_m
     // Device A deletes both files locally and syncs (tombstoning both memberships & tracks).
     fs::remove_file(lib_a.join("Mix").join("alpha.flac")).unwrap();
     fs::remove_file(lib_a.join("Mix").join("beta.flac")).unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     // Offline Device B makes concurrent unseen edits:
     // 1) Tag edit on alpha.flac (genre = "Ambient")
     // 2) Adds beta.flac into a new Playlist "Roadtrip"
-    update_track_tags(
-        &store_b,
-        alpha_id,
-        &[("genre", Some("Ambient"))],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
+    session_b
+        .update_track_tags(alpha_id, &[("genre", Some("Ambient"))], None)
+        .unwrap();
     copy_sample_flac_with_md5(&lib_b.join("Roadtrip").join("beta.flac"), [0x22; 16]);
-    scan_library(&store_b, &lib_b).unwrap();
+    session_b.scan_library().unwrap();
 
     // Device B syncs: edits win over delete, resurrecting alpha & beta!
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     assert!(lib_b.join("Mix").join("alpha.flac").exists());
     assert!(lib_b.join("Roadtrip").join("beta.flac").exists());
-    assert!(store_b.list_local_trash().unwrap().is_empty());
+    assert!(session_b.store().list_local_trash().unwrap().is_empty());
 
     // Device A syncs and receives the resurrected tracks + visible Resurrection conflict notices.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     assert!(lib_a.join("Mix").join("alpha.flac").exists());
     assert!(lib_a.join("Roadtrip").join("beta.flac").exists());
-    let conflicts_a = store_a.list_sync_conflicts(false).unwrap();
+    let conflicts_a = session_a.store().list_sync_conflicts(false).unwrap();
     assert!(
         conflicts_a
             .iter()
@@ -1307,17 +1295,23 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
     let r2_cfg = load_rustfs_r2_config();
     let base_url = spawn_test_server_with_r2(pool.clone(), "e2e-trash-secret", Some(r2_cfg)).await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let real_fs: Arc<dyn FsOps> = Arc::new(RealFsOps);
+    let locked = Arc::new(AtomicBool::new(false));
+    let lock_fs: Arc<dyn FsOps> = Arc::new(LockableFsOps {
+        locked_substr: "shared.flac".to_string(),
+        locked: Arc::clone(&locked),
+    });
 
     let lib_a = tmp.path().join("lib_a");
     let lib_b = tmp.path().join("lib_b");
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
 
-    init_device(
-        &store_a,
-        &creds,
+    let (session_a, _) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-a",
@@ -1325,12 +1319,13 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
             bootstrap_secret: "e2e-trash-secret",
             library_root: &lib_a,
         },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    init_device(
-        &store_b,
-        &creds,
+    let (session_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-b",
@@ -1338,6 +1333,7 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
             bootstrap_secret: "e2e-trash-secret",
             library_root: &lib_b,
         },
+        test_session_adapters(lock_fs, Arc::clone(&discovery)),
     )
     .await
     .unwrap();
@@ -1345,86 +1341,59 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
     // Seed same track in two Playlists on Device A and sync to Device B.
     copy_sample_flac_with_md5(&lib_a.join("Bollywood").join("shared.flac"), [0x33; 16]);
     copy_sample_flac_with_md5(&lib_a.join("Rock").join("shared.flac"), [0x33; 16]);
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     assert!(lib_b.join("Bollywood").join("shared.flac").exists());
     assert!(lib_b.join("Rock").join("shared.flac").exists());
 
     // 1. Remove non-last membership (Bollywood): deletes ONLY Bollywood/shared.flac on Device B.
     fs::remove_file(lib_a.join("Bollywood").join("shared.flac")).unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     assert!(!lib_b.join("Bollywood").join("shared.flac").exists());
     assert!(lib_b.join("Rock").join("shared.flac").exists());
-    assert!(store_b.list_local_trash().unwrap().is_empty());
+    assert!(session_b.store().list_local_trash().unwrap().is_empty());
 
     // 2. Remove last membership (Rock) while Device B's file is locked by player:
     //    defers to pending_fs_ops, then moves to .lomus/trash/ on unlock.
     fs::remove_file(lib_a.join("Rock").join("shared.flac")).unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    let locked = Arc::new(AtomicBool::new(true));
-    let lock_fs = LockableFsOps {
-        locked_substr: "shared.flac".to_string(),
-        locked: locked.clone(),
-    };
-    let locked_summary =
-        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
-            .await
-            .unwrap();
+    locked.store(true, Ordering::SeqCst);
+    let locked_summary = session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(locked_summary.deferred_fs_ops >= 1);
     assert!(lib_b.join("Rock").join("shared.flac").exists());
-    assert!(!store_b.list_pending_fs_ops().unwrap().is_empty());
+    assert!(!session_b.store().list_pending_fs_ops().unwrap().is_empty());
 
     // Unlock and sync again: file moves to .lomus/trash/ and Local Scan ignores it.
     locked.store(false, Ordering::SeqCst);
-    let unlocked_summary =
-        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
-            .await
-            .unwrap();
+    let unlocked_summary = session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(unlocked_summary.drained_fs_ops >= 1);
     assert!(!lib_b.join("Rock").join("shared.flac").exists());
-    assert!(store_b.list_pending_fs_ops().unwrap().is_empty());
+    assert!(session_b.store().list_pending_fs_ops().unwrap().is_empty());
 
-    let trash_entries = store_b.list_local_trash().unwrap();
+    let trash_entries = session_b.store().list_local_trash().unwrap();
     assert_eq!(trash_entries.len(), 1);
     let trash_abs = lib_b.join(&trash_entries[0].trash_relative_path);
     assert!(trash_abs.exists());
 
     // Local Scan must ignore .lomus/trash/.
-    let rescan = scan_library(&store_b, &lib_b).unwrap();
+    let rescan = session_b.scan_library().unwrap();
     assert_eq!(rescan.scanned_files, 0);
 
     // 30-day purge lifecycle: retained before 30 days, purged after 30 days.
     let future_early = trash_entries[0].trashed_at + chrono::Duration::days(20);
     assert_eq!(
-        store_b
+        session_b
+            .store()
             .purge_local_trash(&lib_b, &RealFsOps, future_early)
             .unwrap(),
         0
@@ -1433,13 +1402,14 @@ async fn e2e_non_last_vs_last_membership_removal_trash_lock_deferral_and_30_day_
 
     let future_expired = trash_entries[0].trashed_at + chrono::Duration::days(31);
     assert_eq!(
-        store_b
+        session_b
+            .store()
             .purge_local_trash(&lib_b, &RealFsOps, future_expired)
             .unwrap(),
         1
     );
     assert!(!trash_abs.exists());
-    assert!(store_b.list_local_trash().unwrap().is_empty());
+    assert!(session_b.store().list_local_trash().unwrap().is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -1449,8 +1419,9 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     let r2_cfg = load_rustfs_r2_config();
     let base_url = spawn_test_server_with_r2(pool.clone(), "e2e-snap-secret", Some(r2_cfg)).await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let real_fs: Arc<dyn FsOps> = Arc::new(RealFsOps);
 
     let lib_a = tmp.path().join("lib_a");
     let lib_b = tmp.path().join("lib_b");
@@ -1459,9 +1430,9 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
 
-    let init_a = init_device(
-        &store_a,
-        &creds,
+    let (session_a, init_a) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-a",
@@ -1469,12 +1440,13 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
             bootstrap_secret: "e2e-snap-secret",
             library_root: &lib_a,
         },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    let init_b = init_device(
-        &store_b,
-        &creds,
+    let (session_b, init_b) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-b",
@@ -1482,12 +1454,13 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
             bootstrap_secret: "e2e-snap-secret",
             library_root: &lib_b,
         },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
     )
     .await
     .unwrap();
-    let init_c = init_device(
-        &store_c,
-        &creds,
+    let (session_c, init_c) = SyncSession::init_with(
+        store_c,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-c",
@@ -1495,6 +1468,7 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
             bootstrap_secret: "e2e-snap-secret",
             library_root: &lib_c,
         },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
     )
     .await
     .unwrap();
@@ -1502,22 +1476,12 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     // All 3 devices sync keep.flac and drop.flac initially.
     copy_sample_flac_with_md5(&lib_a.join("Mix").join("keep.flac"), [0x44; 16]);
     copy_sample_flac_with_md5(&lib_a.join("Mix").join("drop.flac"), [0x55; 16]);
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(lib_c.join("Mix").join("keep.flac").exists());
     assert!(lib_c.join("Mix").join("drop.flac").exists());
 
@@ -1525,19 +1489,11 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     // Device B syncs.
     fs::remove_file(lib_a.join("Mix").join("drop.flac")).unwrap();
     copy_sample_flac_with_md5(&lib_a.join("Mix").join("added_while_away.flac"), [0x66; 16]);
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     // Final ack pull on A & B so server-side last_pulled_seq advances to max_seq.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     let max_seq: i64 = sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
         .fetch_one(&pool)
@@ -1568,9 +1524,7 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     .unwrap();
 
     let http = reqwest::Client::new();
-    let token_a = lomus_core::CredentialStore::load_token(&creds, init_a.device_id)
-        .unwrap()
-        .unwrap();
+    let token_a = creds.load_token(init_a.device_id).unwrap().unwrap();
     let prune_res: PruneCatalogResponse = http
         .post(format!("{base_url}/catalog/prune"))
         .bearer_auth(&token_a)
@@ -1591,21 +1545,16 @@ async fn e2e_stale_cursor_410_gone_falls_back_to_snapshot_without_corrupting_loc
     // Device C reconnects: GET /catalog/deltas returns 410 Gone, sync_device falls back cleanly
     // to GET /catalog/snapshot, moves drop.flac to .lomus/trash/, downloads added_while_away.flac,
     // and pushes offline_c.flac without corrupting local state!
-    let c_sync =
-        sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-            .await
-            .unwrap();
+    let c_sync = session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(c_sync.last_pulled_seq >= max_seq);
     assert!(lib_c.join("Mix").join("keep.flac").exists());
     assert!(!lib_c.join("Mix").join("drop.flac").exists());
     assert!(lib_c.join("Mix").join("added_while_away.flac").exists());
     assert!(lib_c.join("Mix").join("offline_c.flac").exists());
-    assert_eq!(store_c.list_local_trash().unwrap().len(), 1);
+    assert_eq!(session_c.store().list_local_trash().unwrap().len(), 1);
 
     // Device A syncs and receives Device C's offline_c.flac.
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(lib_a.join("Mix").join("offline_c.flac").exists());
 }
 
@@ -2292,36 +2241,47 @@ async fn same_value_concurrent_edits_and_lww_resurrection_conflicts_and_indirect
 
     // Part 2: E2E indirect 409 case_collision on TrackTag resurrection recovers cleanly via disambiguation!
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let real_fs: Arc<dyn FsOps> = Arc::new(RealFsOps);
     let lib_c = tmp.path().join("lib_c");
     let lib_d = tmp.path().join("lib_d");
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
     let store_d = LocalStore::open(tmp.path().join("d.db")).unwrap();
-    for (st, name, lib) in [(&store_c, "dev-c", &lib_c), (&store_d, "dev-d", &lib_d)] {
-        init_device(
-            st,
-            &creds,
-            InitOptions {
-                server_url: &base_url,
-                name,
-                platform: "linux",
-                bootstrap_secret: "same-val-secret",
-                library_root: lib,
-            },
-        )
-        .await
-        .unwrap();
-    }
+    let (session_c, _) = SyncSession::init_with(
+        store_c,
+        Arc::clone(&creds),
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-c",
+            platform: "linux",
+            bootstrap_secret: "same-val-secret",
+            library_root: &lib_c,
+        },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
+    )
+    .await
+    .unwrap();
+    let (session_d, _) = SyncSession::init_with(
+        store_d,
+        Arc::clone(&creds),
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-d",
+            platform: "linux",
+            bootstrap_secret: "same-val-secret",
+            library_root: &lib_d,
+        },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
+    )
+    .await
+    .unwrap();
     copy_sample_flac_with_md5(&lib_c.join("Mix").join("collide.flac"), [0x77; 16]);
-    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_d, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_d.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    let t_orig_id = store_d
+    let t_orig_id = session_d
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -2331,27 +2291,16 @@ async fn same_value_concurrent_edits_and_lww_resurrection_conflicts_and_indirect
 
     // Device C deletes old `collide.flac` and creates a NEW distinct track also named `collide.flac`.
     fs::remove_file(lib_c.join("Mix").join("collide.flac")).unwrap();
-    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
     copy_sample_flac_with_md5(&lib_c.join("Mix").join("collide.flac"), [0x88; 16]);
-    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     // Offline Device D edits ONLY a TrackTag on old `collide.flac` (`genre = "Synth"`) then syncs.
     // Server returns 409 case_collision during resurrect_track_if_tombstoned -> client disambiguates!
-    update_track_tags(
-        &store_d,
-        t_orig_id,
-        &[("genre", Some("Synth"))],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device_with_options(&store_d, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
+    session_d
+        .update_track_tags(t_orig_id, &[("genre", Some("Synth"))], None)
         .unwrap();
+    session_d.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     assert!(lib_d.join("Mix").join("collide.flac").exists());
     assert!(lib_d.join("Mix").join("collide (2).flac").exists());
@@ -2364,38 +2313,54 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
     let r2_cfg = load_rustfs_r2_config();
     let base_url = spawn_test_server_with_r2(pool.clone(), "redown-secret", Some(r2_cfg)).await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let real_fs: Arc<dyn FsOps> = Arc::new(RealFsOps);
+    let locked = Arc::new(AtomicBool::new(false));
+    let lock_fs: Arc<dyn FsOps> = Arc::new(LockableFsOps {
+        locked_substr: "Mix/phoenix.flac".to_string(),
+        locked: Arc::clone(&locked),
+    });
     let lib_a = tmp.path().join("lib_a");
     let lib_b = tmp.path().join("lib_b");
     let store_a = LocalStore::open(tmp.path().join("a.db")).unwrap();
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
 
-    for (st, name, lib) in [(&store_a, "dev-a", &lib_a), (&store_b, "dev-b", &lib_b)] {
-        init_device(
-            st,
-            &creds,
-            InitOptions {
-                server_url: &base_url,
-                name,
-                platform: "linux",
-                bootstrap_secret: "redown-secret",
-                library_root: lib,
-            },
-        )
-        .await
-        .unwrap();
-    }
+    let (session_a, _) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-a",
+            platform: "linux",
+            bootstrap_secret: "redown-secret",
+            library_root: &lib_a,
+        },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
+    )
+    .await
+    .unwrap();
+    let (session_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-b",
+            platform: "linux",
+            bootstrap_secret: "redown-secret",
+            library_root: &lib_b,
+        },
+        test_session_adapters(lock_fs, Arc::clone(&discovery)),
+    )
+    .await
+    .unwrap();
 
     copy_sample_flac_with_md5(&lib_a.join("Mix").join("phoenix.flac"), [0x91; 16]);
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    let phoenix_id = store_a
+    let phoenix_id = session_a
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -2405,24 +2370,21 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
 
     // Device A tombstones phoenix.flac; Device B moves it to .lomus/trash/ and then 30-day purges it!
     fs::remove_file(lib_a.join("Mix").join("phoenix.flac")).unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
-    store_b
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
+    assert_eq!(session_b.store().list_local_trash().unwrap().len(), 1);
+    session_b
+        .store()
         .purge_local_trash(&lib_b, &RealFsOps, Utc::now() + chrono::Duration::days(31))
         .unwrap();
-    assert!(store_b.list_local_trash().unwrap().is_empty());
+    assert!(session_b.store().list_local_trash().unwrap().is_empty());
 
     // Device C joins WHILE phoenix.flac is tombstoned (missed init_device 'pending' rows!).
     let lib_c = tmp.path().join("lib_c");
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
-    init_device(
-        &store_c,
-        &creds,
+    let (session_c, _) = SyncSession::init_with(
+        store_c,
+        Arc::clone(&creds),
         InitOptions {
             server_url: &base_url,
             name: "dev-c",
@@ -2430,23 +2392,18 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
             bootstrap_secret: "redown-secret",
             library_root: &lib_c,
         },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
     )
     .await
     .unwrap();
 
     // Device A brings back phoenix.flac locally (resurrecting via Track upsert / membership).
     copy_sample_flac_with_md5(&lib_a.join("Mix").join("phoenix.flac"), [0x91; 16]);
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     // Device A syncs again (if needed) to stage R2 for B and C, then B and C both re-download it!
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(
         lib_b.join("Mix").join("phoenix.flac").exists(),
         "previously delivered device whose trash purged must re-download after resurrection"
@@ -2458,50 +2415,34 @@ async fn e2e_resurrection_redownload_after_trash_purge_and_multi_playlist_trash_
 
     // Verify multi-playlist trash safety when first copy is locked:
     copy_sample_flac_with_md5(&lib_a.join("Extras").join("phoenix.flac"), [0x91; 16]);
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(lib_b.join("Mix").join("phoenix.flac").exists());
     assert!(lib_b.join("Extras").join("phoenix.flac").exists());
 
     // Tombstone both memberships on Device A.
     fs::remove_file(lib_a.join("Mix").join("phoenix.flac")).unwrap();
     fs::remove_file(lib_a.join("Extras").join("phoenix.flac")).unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     // Lock "Mix/phoenix.flac" on Device B while "Extras/phoenix.flac" is unlocked!
-    let locked = Arc::new(AtomicBool::new(true));
-    let lock_fs = LockableFsOps {
-        locked_substr: "Mix/phoenix.flac".to_string(),
-        locked: locked.clone(),
-    };
-    let b_locked_sync =
-        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
-            .await
-            .unwrap();
+    locked.store(true, Ordering::SeqCst);
+    let b_locked_sync = session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(b_locked_sync.deferred_fs_ops >= 1);
     assert!(lib_b.join("Mix").join("phoenix.flac").exists());
     assert!(!lib_b.join("Extras").join("phoenix.flac").exists());
     assert_eq!(
-        store_b.list_local_trash().unwrap().len(),
+        session_b.store().list_local_trash().unwrap().len(),
         1,
         "unlocked second copy must move to .lomus/trash/ instead of being deleted when first copy is locked"
     );
 
     // Unlock Mix/phoenix.flac and sync: deferred MoveToTrash deletes duplicate Mix/phoenix.flac safely.
     locked.store(false, Ordering::SeqCst);
-    let b_unlocked_sync =
-        sync_device_with_options(&store_b, &creds, test_sync_options(&lock_fs, &discovery))
-            .await
-            .unwrap();
+    let b_unlocked_sync = session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(b_unlocked_sync.drained_fs_ops >= 1);
     assert!(!lib_b.join("Mix").join("phoenix.flac").exists());
-    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
+    assert_eq!(session_b.store().list_local_trash().unwrap().len(), 1);
     let _ = phoenix_id;
 }
 
@@ -2518,8 +2459,9 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
     let r2_cfg = load_rustfs_r2_config();
     let base_url = spawn_test_server_with_r2(pool.clone(), "real-music-secret", Some(r2_cfg)).await;
     let tmp = TempDir::new().unwrap();
-    let creds = MemoryCredentialStore::new();
-    let discovery = MemoryDeviceDiscovery::new();
+    let creds: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    let discovery: Arc<dyn DeviceDiscovery> = Arc::new(MemoryDeviceDiscovery::new());
+    let real_fs: Arc<dyn FsOps> = Arc::new(RealFsOps);
 
     let lib_a = tmp.path().join("lib_a");
     let lib_b = tmp.path().join("lib_b");
@@ -2528,25 +2470,48 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
     let store_b = LocalStore::open(tmp.path().join("b.db")).unwrap();
     let store_c = LocalStore::open(tmp.path().join("c.db")).unwrap();
 
-    for (store, name, lib) in [
-        (&store_a, "dev-a", &lib_a),
-        (&store_b, "dev-b", &lib_b),
-        (&store_c, "dev-c", &lib_c),
-    ] {
-        init_device(
-            store,
-            &creds,
-            InitOptions {
-                server_url: &base_url,
-                name,
-                platform: "linux",
-                bootstrap_secret: "real-music-secret",
-                library_root: lib,
-            },
-        )
-        .await
-        .unwrap();
-    }
+    let (session_a, _) = SyncSession::init_with(
+        store_a,
+        Arc::clone(&creds),
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-a",
+            platform: "linux",
+            bootstrap_secret: "real-music-secret",
+            library_root: &lib_a,
+        },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
+    )
+    .await
+    .unwrap();
+    let (session_b, _) = SyncSession::init_with(
+        store_b,
+        Arc::clone(&creds),
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-b",
+            platform: "linux",
+            bootstrap_secret: "real-music-secret",
+            library_root: &lib_b,
+        },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
+    )
+    .await
+    .unwrap();
+    let (session_c, _) = SyncSession::init_with(
+        store_c,
+        Arc::clone(&creds),
+        InitOptions {
+            server_url: &base_url,
+            name: "dev-c",
+            platform: "linux",
+            bootstrap_secret: "real-music-secret",
+            library_root: &lib_c,
+        },
+        test_session_adapters(Arc::clone(&real_fs), Arc::clone(&discovery)),
+    )
+    .await
+    .unwrap();
 
     let copy_real = |src_playlist: &str, src_file: &str, dst_playlist: &str, dst_file: &str| {
         let src = music_root.join(src_playlist).join(src_file);
@@ -2584,15 +2549,9 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
         "Anuv Jain - Husn.flac",
     );
 
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
 
     // Non-last membership deletion: remove Blinding Lights from Bollywood stuff only.
     fs::remove_file(
@@ -2601,12 +2560,8 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .join("01 - Loi - Blinding Lights.flac"),
     )
     .unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(
         !lib_b
             .join("Bollywood stuff")
@@ -2619,10 +2574,11 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .join("01 - Loi - Blinding Lights.flac")
             .exists()
     );
-    assert!(store_b.list_local_trash().unwrap().is_empty());
+    assert!(session_b.store().list_local_trash().unwrap().is_empty());
 
     // Edit-wins-over-delete resurrection on blink-182 track:
-    let blink_id = store_b
+    let blink_id = session_b
+        .store()
         .list_tracks()
         .unwrap()
         .into_iter()
@@ -2635,24 +2591,13 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .join("blink-182 - What's My Age Again_.flac"),
     )
     .unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    update_track_tags(
-        &store_b,
-        blink_id,
-        &[("genre", Some("Pop Punk"))],
-        None,
-        &RealFsOps,
-    )
-    .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
+    session_b
+        .update_track_tags(blink_id, &[("genre", Some("Pop Punk"))], None)
         .unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(
         lib_a
             .join("Rock and Metal")
@@ -2660,7 +2605,8 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .exists()
     );
     assert!(
-        store_a
+        session_a
+            .store()
             .list_sync_conflicts(false)
             .unwrap()
             .iter()
@@ -2669,20 +2615,12 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
 
     // Last-membership deletion on Husn + >30-day changelog pruning + 410 Gone snapshot fallback on Device C:
     fs::remove_file(lib_a.join("Bollywood stuff").join("Anuv Jain - Husn.flac")).unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_a, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
-    sync_device_with_options(&store_b, &creds, test_sync_options(&RealFsOps, &discovery))
-        .await
-        .unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_a.sync_with(cloud_only_sync_opts()).await.unwrap();
+    session_b.sync_with(cloud_only_sync_opts()).await.unwrap();
 
-    assert_eq!(store_b.list_local_trash().unwrap().len(), 1);
+    assert_eq!(session_b.store().list_local_trash().unwrap().len(), 1);
     assert!(
         !lib_b
             .join("Bollywood stuff")
@@ -2690,7 +2628,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .exists()
     );
 
-    let dev_c_id = store_c.get_device_id().unwrap().unwrap();
+    let dev_c_id = session_c.device_id();
     let max_seq: i64 = sqlx::query_scalar!("SELECT COALESCE(MAX(seq), 0) FROM catalog_changelog")
         .fetch_one(&pool)
         .await
@@ -2718,10 +2656,8 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
     .await
     .unwrap();
 
-    let dev_a_id = store_a.get_device_id().unwrap().unwrap();
-    let token_a = lomus_core::CredentialStore::load_token(&creds, dev_a_id)
-        .unwrap()
-        .unwrap();
+    let dev_a_id = session_a.device_id();
+    let token_a = creds.load_token(dev_a_id).unwrap().unwrap();
     reqwest::Client::new()
         .post(format!("{base_url}/catalog/prune"))
         .bearer_auth(&token_a)
@@ -2731,10 +2667,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
         .error_for_status()
         .unwrap();
 
-    let c_sync =
-        sync_device_with_options(&store_c, &creds, test_sync_options(&RealFsOps, &discovery))
-            .await
-            .unwrap();
+    let c_sync = session_c.sync_with(cloud_only_sync_opts()).await.unwrap();
     assert!(c_sync.last_pulled_seq >= max_seq);
     assert!(
         !lib_c
@@ -2742,7 +2675,7 @@ async fn e2e_real_music_library_tombstone_resurrection_and_snapshot_fallback(poo
             .join("Anuv Jain - Husn.flac")
             .exists()
     );
-    assert_eq!(store_c.list_local_trash().unwrap().len(), 1);
+    assert_eq!(session_c.store().list_local_trash().unwrap().len(), 1);
     assert!(
         lib_c
             .join("Rock and Metal")
