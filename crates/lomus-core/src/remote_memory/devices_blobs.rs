@@ -8,7 +8,7 @@ use crate::protocol::{
     DeviceInfo, InitDeviceRequest, InitDeviceResponse, PairDeviceRequest, PendingBlobSource,
     PendingBlobsResponse, PresignBlobRequest, PresignDownloadResponse, PresignUploadResponse,
     PresignUploadStatus, RevokeDeviceResponse, RotateTlsFingerprintRequest, StageCompleteRequest,
-    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest,
+    StageCompleteResponse, StagingNeededBlob, UpdateDeviceEndpointRequest, normalize_pairing_code,
 };
 use crate::remote::conflict_error;
 use chrono::{Duration, Utc};
@@ -35,13 +35,6 @@ fn validate_blob_ref(kind: BlobKind, id: &str) -> Result<(), CoreError> {
         ));
     }
     Ok(())
-}
-
-fn normalize_pairing_code(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
 }
 
 fn blob_r2_key(kind: BlobKind, blob_id: &str) -> String {

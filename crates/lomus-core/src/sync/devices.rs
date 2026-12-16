@@ -29,30 +29,75 @@ pub struct PairOptions<'a> {
     pub library_root: &'a Path,
 }
 
-pub(super) enum RegistrationRequest {
-    Init(InitDeviceRequest),
-    Pair(PairDeviceRequest),
+pub(super) enum OnboardingOptions<'a> {
+    Init(InitOptions<'a>),
+    Pair(PairOptions<'a>),
+}
+
+impl<'a> OnboardingOptions<'a> {
+    pub fn server_url(&self) -> &'a str {
+        match self {
+            Self::Init(opts) => opts.server_url,
+            Self::Pair(opts) => opts.server_url,
+        }
+    }
+
+    pub fn name(&self) -> &'a str {
+        match self {
+            Self::Init(opts) => opts.name,
+            Self::Pair(opts) => opts.name,
+        }
+    }
+
+    pub fn library_root(&self) -> &'a Path {
+        match self {
+            Self::Init(opts) => opts.library_root,
+            Self::Pair(opts) => opts.library_root,
+        }
+    }
 }
 
 pub(super) async fn register_device_with(
     store: &LocalStore,
     credentials: &dyn CredentialStore,
     registration: &dyn DeviceRegistration,
-    server_url: &str,
-    name: &str,
-    library_root: &Path,
-    build_request: impl FnOnce(String) -> RegistrationRequest,
+    opts: OnboardingOptions<'_>,
 ) -> Result<(String, InitDeviceResponse), CoreError> {
-    let base_url = server_url.trim_end_matches('/').to_string();
-    let tls_identity = generate_tls_identity(name)?;
-    let body = match build_request(tls_identity.fingerprint.clone()) {
-        RegistrationRequest::Init(req) => registration.init_device(&base_url, &req).await?,
-        RegistrationRequest::Pair(req) => registration.pair_device(&base_url, &req).await?,
+    let base_url = opts.server_url().trim_end_matches('/').to_string();
+    let tls_identity = generate_tls_identity(opts.name())?;
+    let fp = tls_identity.fingerprint.clone();
+    let body = match &opts {
+        OnboardingOptions::Init(init) => {
+            registration
+                .init_device(
+                    &base_url,
+                    &InitDeviceRequest {
+                        name: init.name.to_string(),
+                        platform: init.platform.to_string(),
+                        bootstrap_secret: init.bootstrap_secret.to_string(),
+                        tls_fingerprint: Some(fp),
+                    },
+                )
+                .await?
+        }
+        OnboardingOptions::Pair(pair) => {
+            registration
+                .pair_device(
+                    &base_url,
+                    &PairDeviceRequest {
+                        code: pair.code.to_string(),
+                        name: pair.name.to_string(),
+                        platform: pair.platform.to_string(),
+                        tls_fingerprint: Some(fp),
+                    },
+                )
+                .await?
+        }
     };
 
     credentials.save_token(body.device_id, &body.bearer_token)?;
     credentials.save_tls_identity(body.device_id, &tls_identity)?;
-    store.set_device_registration(body.device_id, &base_url, library_root)?;
+    store.set_device_registration(body.device_id, &base_url, opts.library_root())?;
 
     Ok((base_url, body))
 }
@@ -68,17 +113,7 @@ pub async fn init_device(
         store,
         credentials,
         &registration,
-        opts.server_url,
-        opts.name,
-        opts.library_root,
-        |fp| {
-            RegistrationRequest::Init(InitDeviceRequest {
-                name: opts.name.to_string(),
-                platform: opts.platform.to_string(),
-                bootstrap_secret: opts.bootstrap_secret.to_string(),
-                tls_fingerprint: Some(fp),
-            })
-        },
+        OnboardingOptions::Init(opts),
     )
     .await?;
     Ok(body)
@@ -107,17 +142,7 @@ pub async fn pair_device(
         store,
         credentials,
         &registration,
-        opts.server_url,
-        opts.name,
-        opts.library_root,
-        |fp| {
-            RegistrationRequest::Pair(PairDeviceRequest {
-                code: opts.code.to_string(),
-                name: opts.name.to_string(),
-                platform: opts.platform.to_string(),
-                tls_fingerprint: Some(fp),
-            })
-        },
+        OnboardingOptions::Pair(opts),
     )
     .await?;
     Ok(body)
