@@ -945,13 +945,13 @@ async fn background_sync_triggers_seed_reconcile_modal_and_applies_on_confirm() 
             ..
         })
     ));
-    assert!(app.sync.pending_reconcile_plan.is_some());
+    assert!(app.sync.has_pending_reconcile_plan());
 
     // Pressing Enter on default [Cancel] aborts without mutating disk or seq.
     assert!(app.handle_key_event(press(KeyCode::Enter)).is_none());
     assert!(seed_file.is_file());
     assert_eq!(app.data.last_pulled_seq, 0);
-    assert!(app.sync.pending_reconcile_plan.is_none());
+    assert!(!app.sync.has_pending_reconcile_plan());
 
     // Re-trigger 's', switch focus to [Apply Reconciliation], and confirm!
     let eff2 = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();

@@ -488,10 +488,6 @@ impl TuiApp {
         sync_tick
     }
 
-    pub fn is_any_sync_in_flight(&self) -> bool {
-        self.sync.is_in_flight()
-    }
-
     pub fn advance_onboarding_animation_by(&mut self, delta: Duration) {
         if let Some(onboarding) = &mut self.onboarding {
             onboarding.advance_animation_by(delta);
@@ -513,7 +509,7 @@ impl TuiApp {
                 frame,
                 onboarding,
                 &self.mode,
-                self.sync.progress.as_ref(),
+                self.sync.progress(),
                 self.theme,
             );
             if let InputMode::ModalOverlay(ModalKind::Help { scroll }) = self.mode {
@@ -553,7 +549,7 @@ impl TuiApp {
                 theme: self.theme,
             },
             sync_in_flight: self.sync.is_in_flight(),
-            sync_progress: self.sync.progress.as_ref(),
+            sync_progress: self.sync.progress(),
             notice: self.notice.as_ref(),
         };
         render_app_frame(frame, &shell_state);
@@ -778,109 +774,44 @@ impl TuiApp {
         };
         self.latest_snapshot_req_id = self.alloc_request_id();
 
-        let is_background = matches!(
-            &completion,
-            SyncCompletion::Succeeded {
-                origin: SyncOrigin::Background,
-                ..
-            } | SyncCompletion::Cancelled {
-                origin: SyncOrigin::Background,
-                ..
-            } | SyncCompletion::Failed {
-                origin: SyncOrigin::Background,
-                ..
-            }
-        );
+        let origin = completion.origin();
         match refreshed {
             Ok(new_data) => self.apply_library_data(new_data),
-            Err(err) if is_background => self.set_error_notice(err),
+            Err(err) if origin == SyncOrigin::Background => self.set_error_notice(err),
             Err(_) => {}
         }
 
-        match completion {
-            SyncCompletion::Succeeded {
-                origin: SyncOrigin::Background,
-                summary,
-                should_quit,
-            } => {
-                if should_quit {
-                    self.should_quit = true;
-                    return;
+        if completion.should_quit() {
+            self.should_quit = true;
+            return;
+        }
+
+        if origin == SyncOrigin::Background {
+            match completion {
+                SyncCompletion::Succeeded { summary, .. } => self.set_info_notice(summary),
+                SyncCompletion::Cancelled { .. } => self.set_info_notice("Sync cancelled cleanly"),
+                SyncCompletion::Failed { error, .. } => {
+                    self.set_error_notice(format!("Sync error: {error}"));
                 }
-                self.set_info_notice(summary);
             }
-            SyncCompletion::Cancelled {
-                origin: SyncOrigin::Background,
-                should_quit,
-            } => {
-                if should_quit {
-                    self.should_quit = true;
-                    return;
-                }
-                self.set_info_notice("Sync cancelled cleanly");
+            return;
+        }
+
+        let pulled_seq = self.data.last_pulled_seq;
+        if let Some(onboarding) = self.onboarding.as_mut() {
+            if let Some(p) = probe {
+                onboarding.library_probe = Some(p);
             }
-            SyncCompletion::Failed {
-                origin: SyncOrigin::Background,
-                error,
-                should_quit,
-            } => {
-                if should_quit {
-                    self.should_quit = true;
-                    return;
-                }
-                self.set_error_notice(format!("Sync error: {error}"));
-            }
-            SyncCompletion::Succeeded {
-                origin: SyncOrigin::Onboarding,
-                summary,
-                should_quit,
-            } => {
-                if should_quit {
-                    self.should_quit = true;
-                    return;
-                }
-                let pulled_seq = self.data.last_pulled_seq;
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    if let Some(p) = probe {
-                        onboarding.library_probe = Some(p);
-                    }
-                    onboarding.catalog_seq = pulled_seq;
+            onboarding.catalog_seq = pulled_seq;
+            match completion {
+                SyncCompletion::Succeeded { summary, .. } => {
                     onboarding.sync_status = ReadySyncStatus::Done(summary);
                 }
-            }
-            SyncCompletion::Cancelled {
-                origin: SyncOrigin::Onboarding,
-                should_quit,
-            } => {
-                if should_quit {
-                    self.should_quit = true;
-                    return;
-                }
-                let pulled_seq = self.data.last_pulled_seq;
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    if let Some(p) = probe {
-                        onboarding.library_probe = Some(p);
-                    }
-                    onboarding.catalog_seq = pulled_seq;
+                SyncCompletion::Cancelled { .. } => {
                     onboarding.sync_status = ReadySyncStatus::Idle;
                     onboarding.inline_error = Some("Sync cancelled cleanly".to_string());
                 }
-            }
-            SyncCompletion::Failed {
-                origin: SyncOrigin::Onboarding,
-                error,
-                should_quit,
-            } => {
-                if should_quit {
-                    self.should_quit = true;
-                    return;
-                }
-                let pulled_seq = self.data.last_pulled_seq;
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    if let Some(p) = probe {
-                        onboarding.library_probe = Some(p);
-                    }
-                    onboarding.catalog_seq = pulled_seq;
+                SyncCompletion::Failed { error, .. } => {
                     onboarding.sync_status = ReadySyncStatus::Error(error);
                 }
             }
@@ -1549,6 +1480,16 @@ impl TuiApp {
         }
     }
 
+    fn cancel_seed_reconcile_modal(&mut self) {
+        self.mode = InputMode::Browse;
+        self.sync.clear_pending_reconcile_plan();
+        if let Some(onboarding) = self.onboarding.as_mut() {
+            onboarding.sync_status = ReadySyncStatus::Idle;
+        } else {
+            self.set_info_notice("Seed Reconciliation cancelled");
+        }
+    }
+
     fn handle_seed_reconcile_modal_key(
         &mut self,
         key: KeyEvent,
@@ -1558,13 +1499,7 @@ impl TuiApp {
         let is_repeat = key.kind == KeyEventKind::Repeat;
         match key.code {
             KeyCode::Esc if !is_repeat => {
-                self.mode = InputMode::Browse;
-                self.sync.clear_pending_reconcile_plan();
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.sync_status = ReadySyncStatus::Idle;
-                } else {
-                    self.set_info_notice("Seed Reconciliation cancelled");
-                }
+                self.cancel_seed_reconcile_modal();
                 None
             }
             KeyCode::Tab
@@ -1581,16 +1516,10 @@ impl TuiApp {
             }
             KeyCode::Enter if !is_repeat => {
                 if !confirm_focused {
-                    self.mode = InputMode::Browse;
-                    self.sync.clear_pending_reconcile_plan();
-                    if let Some(onboarding) = self.onboarding.as_mut() {
-                        onboarding.sync_status = ReadySyncStatus::Idle;
-                    } else {
-                        self.set_info_notice("Seed Reconciliation cancelled");
-                    }
+                    self.cancel_seed_reconcile_modal();
                     return None;
                 }
-                let plan = self.sync.pending_reconcile_plan.take()?;
+                let plan = self.sync.take_pending_reconcile_plan()?;
                 self.mode = InputMode::Browse;
                 let request_id = self.alloc_request_id();
                 let origin = if let Some(onboarding) = self.onboarding.as_mut() {
@@ -1664,7 +1593,7 @@ impl TuiApp {
                 if !is_repeat
                     && (self.active_view != ActiveView::Library
                         || self.filter_input.value.is_empty())
-                    && self.is_any_sync_in_flight() =>
+                    && self.sync.is_in_flight() =>
             {
                 self.request_quit_or_confirm_cancel();
                 return None;

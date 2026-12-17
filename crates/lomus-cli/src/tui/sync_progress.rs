@@ -104,45 +104,6 @@ impl SyncLiveState {
         }
     }
 
-    /// Re-seeds a new sync run while optionally preserving an already-completed `PlanningSeed` step.
-    pub fn reset_for_followup_sync(
-        &mut self,
-        initial_phase: SyncPhase,
-        keep_planning_done: bool,
-        now: Instant,
-    ) {
-        let prev_planning = if keep_planning_done {
-            self.steps
-                .iter()
-                .find(|s| s.phase == SyncPhase::PlanningSeed)
-                .cloned()
-        } else {
-            None
-        };
-        self.phase_started_at = now;
-        self.last_sample_at = None;
-        self.last_sample_items = 0;
-        self.last_sample_bytes = 0;
-        self.ema_items_per_sec = None;
-        self.ema_bytes_per_sec = None;
-        self.active_phase = Some(initial_phase);
-        self.current_item = None;
-        self.items_done = 0;
-        self.items_total = None;
-        self.bytes_done = 0;
-        self.bytes_total = None;
-        self.cancelling = false;
-        self.finished_ok = None;
-        self.failed_error = None;
-        let mut steps = default_pipeline_steps(initial_phase);
-        if let Some(plan_step) = prev_planning
-            && !steps.iter().any(|s| s.phase == SyncPhase::PlanningSeed)
-        {
-            steps.insert(0, plan_step);
-        }
-        self.steps = steps;
-    }
-
     pub fn is_active(&self) -> bool {
         self.finished_ok.is_none() && self.failed_error.is_none()
     }

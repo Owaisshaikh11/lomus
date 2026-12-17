@@ -46,13 +46,31 @@ pub enum SyncCompletion {
     },
 }
 
+impl SyncCompletion {
+    pub fn origin(&self) -> SyncOrigin {
+        match self {
+            Self::Succeeded { origin, .. }
+            | Self::Cancelled { origin, .. }
+            | Self::Failed { origin, .. } => *origin,
+        }
+    }
+
+    pub fn should_quit(&self) -> bool {
+        match self {
+            Self::Succeeded { should_quit, .. }
+            | Self::Cancelled { should_quit, .. }
+            | Self::Failed { should_quit, .. } => *should_quit,
+        }
+    }
+}
+
 /// Single owner of TUI sync tracking across Onboarding Stage 4 and Background Views 1–4.
 #[derive(Debug, Default)]
 pub struct SyncCoordinator {
-    pub active: Option<ActiveSync>,
-    pub progress: Option<SyncLiveState>,
-    pub pending_reconcile_plan: Option<SeedReconcilePlan>,
-    pub quit_after_cancel: bool,
+    active: Option<ActiveSync>,
+    progress: Option<SyncLiveState>,
+    pending_reconcile_plan: Option<SeedReconcilePlan>,
+    quit_after_cancel: bool,
     live_refresh_in_flight: bool,
     live_refresh_queued: bool,
     last_live_refresh_at: Option<Instant>,
@@ -73,6 +91,18 @@ impl SyncCoordinator {
 
     pub fn active_cancel_token(&self) -> Option<&SyncCancelToken> {
         self.active.as_ref().map(|a| &a.cancel)
+    }
+
+    pub fn progress(&self) -> Option<&SyncLiveState> {
+        self.progress.as_ref()
+    }
+
+    pub fn has_pending_reconcile_plan(&self) -> bool {
+        self.pending_reconcile_plan.is_some()
+    }
+
+    pub fn take_pending_reconcile_plan(&mut self) -> Option<SeedReconcilePlan> {
+        self.pending_reconcile_plan.take()
     }
 
     pub fn is_cancelling(&self) -> bool {
@@ -100,16 +130,7 @@ impl SyncCoordinator {
         initial_phase: SyncPhase,
         reduced_motion: bool,
     ) -> SyncCancelToken {
-        let cancel = SyncCancelToken::new();
-        self.active = Some(ActiveSync {
-            request_id,
-            origin,
-            cancel: cancel.clone(),
-        });
-        self.pending_reconcile_plan = None;
-        self.quit_after_cancel = false;
-        self.progress = Some(SyncLiveState::new(origin, initial_phase, reduced_motion));
-        cancel
+        self.start_run(request_id, origin, initial_phase, reduced_motion, true)
     }
 
     /// Starts applying a confirmed [`SeedReconcilePlan`] and returns its cancellation token.
@@ -119,18 +140,34 @@ impl SyncCoordinator {
         origin: SyncOrigin,
         reduced_motion: bool,
     ) -> SyncCancelToken {
+        self.start_run(
+            request_id,
+            origin,
+            SyncPhase::ApplyingSeed,
+            reduced_motion,
+            false,
+        )
+    }
+
+    fn start_run(
+        &mut self,
+        request_id: u64,
+        origin: SyncOrigin,
+        initial_phase: SyncPhase,
+        reduced_motion: bool,
+        clear_plan: bool,
+    ) -> SyncCancelToken {
         let cancel = SyncCancelToken::new();
         self.active = Some(ActiveSync {
             request_id,
             origin,
             cancel: cancel.clone(),
         });
+        if clear_plan {
+            self.pending_reconcile_plan = None;
+        }
         self.quit_after_cancel = false;
-        self.progress = Some(SyncLiveState::new(
-            origin,
-            SyncPhase::ApplyingSeed,
-            reduced_motion,
-        ));
+        self.progress = Some(SyncLiveState::new(origin, initial_phase, reduced_motion));
         cancel
     }
 
@@ -363,7 +400,7 @@ mod tests {
         assert_eq!(coord.active_request_id(), Some(42));
         assert_eq!(coord.active_origin(), Some(SyncOrigin::Background));
         assert_eq!(
-            coord.progress.as_ref().map(|p| p.origin),
+            coord.progress().map(|p| p.origin),
             Some(SyncOrigin::Background)
         );
 
@@ -397,7 +434,7 @@ mod tests {
             }
         ));
         assert!(!coord.is_in_flight());
-        assert!(coord.progress.is_some());
+        assert!(coord.progress().is_some());
     }
 
     #[test]
@@ -419,7 +456,7 @@ mod tests {
                 should_quit: true,
             }
         ));
-        assert!(coord.progress.is_none());
+        assert!(coord.progress().is_none());
         assert!(!coord.is_in_flight());
     }
 }
