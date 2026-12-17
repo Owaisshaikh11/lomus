@@ -73,6 +73,6 @@ pub use scanner::{scan_library, scan_library_with_fs};
 pub use store::LocalStore;
 pub use sync::{
     InitOptions, PairOptions, SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
-    SessionAdapters, SyncCancelToken, SyncObserver, SyncPhase, SyncProgressEvent, SyncRunOptions,
-    SyncSession, SyncSummary, TransferRetryPolicy, build_pairing_uri,
+    SessionAdapters, SyncCancelToken, SyncObserver, SyncOutcome, SyncPhase, SyncProgressEvent,
+    SyncRunOptions, SyncSession, SyncSummary, TransferRetryPolicy, build_pairing_uri,
 };

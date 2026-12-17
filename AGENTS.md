@@ -22,6 +22,13 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 Before designing, implementing, or polishing Desktop TUI or Android UI, read `docs/adr/0010-desktop-tui-and-android-ux.md` and follow its design-doc and craft-skill sequence.
 
+### Code boundaries
+
+- **File size**: Keep source files under ~600–800 lines; when adding a feature would push a file past ~800 lines, split out a cohesive submodule or directory module (`mod.rs` + `render.rs`) in the same PR.
+- **Core facades**: Multi-step sync/store/remote policies and preconditions belong on `SyncSession`, `LocalStore`, or `CatalogRemote` — never reimplement or fork them in `lomus-cli` or `lomus-server`.
+- **TUI workflows**: Each TUI workflow (`onboarding/`, `library/`, `sync_coordinator`) owns its own state, key handling, and rendering; `tui/app.rs` is only a thin root router + effect dispatcher, with internal state sealed from tests behind a shared test driver.
+- **Refactor notes**: When `ticket-notes` documents a refactor ticket, write notes under `~/Documents/Engineering-Vault/lomus/refactors/`.
+
 ### Local services
 
 Local integration checks run rootless Podman services (`lomus-pg` on `5432`, `lomus-s3` RustFS on `9000`) configured via `.env.example` and auto-checked by `scripts/check.sh` (`SQLX_OFFLINE=true` is enabled by default via `.cargo/config.toml`, while `cargo sqlx prepare --check` still validates against live Postgres). Offline `lomus-core` scan/unit tests run sandboxed; `lomus-server`, `lomus-core --test integration p2p_server_and_discovery`, `git`, and `gh` require host loopback/Podman/git-lock access.
