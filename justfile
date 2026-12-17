@@ -17,18 +17,7 @@ server *args:
 [doc('Run lomus-cli TUI in isolated .lomus-dev/<device>/ sandbox')]
 [group('dev')]
 tui device="a":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    root="{{ justfile_directory() }}/.lomus-dev/{{ device }}"
-    mkdir -p "$root/data" "$root/config" "$root/library"
-    unset LOMUS_DATA_DIR
-    export XDG_DATA_HOME="$root/data"
-    export XDG_CONFIG_HOME="$root/config"
-    export XDG_MUSIC_DIR="$root/library"
-    export LOMUS_SERVER_URL="${LOMUS_SERVER_URL:-http://127.0.0.1:8080}"
-    export LOMUS_DEVICE_NAME="lomus-dev-{{ device }}"
-    export LOMUS_DISABLE_OS_KEYRING=1
-    exec cargo run -p lomus-cli -- tui
+    @just cli-on "{{ device }}" tui
 
 [doc('Run lomus-cli in isolated .lomus-dev/a/ sandbox (e.g. just cli sync --yes)')]
 [group('dev')]
@@ -77,7 +66,7 @@ dev-seed device="a":
         write_minimal_flac "$dest/Playlist A/Track 01.flac" '\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01'
         write_minimal_flac "$dest/Playlist A/Track 02.flac" '\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02'
         write_minimal_flac "$dest/Playlist B/Track 03.flac" '\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03'
-        echo "Seeded $dest with 3 minimal valid FLAC files"
+        echo "Seeded $dest with 3 minimal valid FLAC tracks"
     fi
 
 [doc('Remove .lomus-dev/<device>/ (or all of .lomus-dev/ when device is empty)')]
