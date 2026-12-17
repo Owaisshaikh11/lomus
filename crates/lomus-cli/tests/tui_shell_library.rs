@@ -179,7 +179,7 @@ fn shell_tabs_help_overlay_scroll_and_exact_cursor_restoration() {
     // Move Track cursor down twice.
     app.handle_key_event(press(KeyCode::Char('j')));
     app.handle_key_event(press(KeyCode::Char('j')));
-    assert_eq!(app.track_cursor, 2);
+    assert_eq!(app.library().track_cursor(), 2);
 
     // Tab views 2, 3, 4 render honest read-only summaries.
     app.handle_key_event(press(KeyCode::Char('2')));
@@ -208,7 +208,7 @@ fn shell_tabs_help_overlay_scroll_and_exact_cursor_restoration() {
     app.handle_key_event(press(KeyCode::Char('j')));
     app.handle_key_event(press(KeyCode::Esc));
     assert_eq!(app.mode, InputMode::Browse);
-    assert_eq!(app.track_cursor, 2);
+    assert_eq!(app.library().track_cursor(), 2);
 
     // Re-open Help and verify 'q' closes Help cleanly without quitting the app.
     app.handle_key_event(press(KeyCode::Char('?')));
@@ -225,7 +225,7 @@ fn shell_tabs_help_overlay_scroll_and_exact_cursor_restoration() {
 fn strict_input_isolation_and_live_filter() {
     let h = TuiHarness::seeded();
     let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 40).unwrap();
-    assert_eq!(app.filtered_track_indices.len(), 4);
+    assert_eq!(app.library().filtered_track_indices().len(), 4);
 
     // Enter Filter mode; typing 'q', 'j', 's', '1' must never quit, move cursor, sync, or switch tab!
     app.handle_key_event(press(KeyCode::Char('/')));
@@ -234,20 +234,20 @@ fn strict_input_isolation_and_live_filter() {
     assert!(!app.should_quit);
     assert_eq!(app.active_view, ActiveView::Library);
     assert!(!app.sync.is_in_flight());
-    assert_eq!(app.filter_input.value, "qjs1");
-    assert_eq!(app.filtered_track_indices.len(), 0);
+    assert_eq!(app.library().filter_query(), "qjs1");
+    assert_eq!(app.library().filtered_track_indices().len(), 0);
 
     // Esc clears filter cleanly.
     app.handle_key_event(press(KeyCode::Esc));
     assert_eq!(app.mode, InputMode::Browse);
-    assert_eq!(app.filtered_track_indices.len(), 4);
+    assert_eq!(app.library().filtered_track_indices().len(), 4);
 
     // Filter for "blue" and Keep with Enter.
     app.handle_key_event(press(KeyCode::Char('/')));
     type_str(&mut app, "blue");
     app.handle_key_event(press(KeyCode::Enter));
     assert_eq!(app.mode, InputMode::Browse);
-    assert_eq!(app.filtered_track_indices.len(), 1);
+    assert_eq!(app.library().filtered_track_indices().len(), 1);
     let view = render_text(&app, 140, 40);
     assert!(view.contains("blue_train.flac"));
 }
@@ -308,15 +308,15 @@ fn space_ignores_repeat_and_morphing_batch_editor_applies_across_breakpoints() {
     // Tracks sort alphabetically: 0=blue_train.flac, 1=drift.flac, 2=mist.flac, 3=so_what.flac.
     // Repeat Space must not toggle!
     app.handle_key_event(repeat(KeyCode::Char(' ')));
-    assert!(app.selected_track_ids.is_empty());
+    assert!(app.library().selected_track_ids().is_empty());
 
     // Select drift.flac (1) and mist.flac (2) via Press Space -> Wide pane morphs into Batch Editor!
     app.handle_key_event(press(KeyCode::Char('j')));
     app.handle_key_event(press(KeyCode::Char(' ')));
     app.handle_key_event(press(KeyCode::Char('j')));
     app.handle_key_event(press(KeyCode::Char(' ')));
-    assert_eq!(app.selected_track_ids.len(), 2);
-    assert!(app.batch_panel_active);
+    assert_eq!(app.library().selected_track_ids().len(), 2);
+    assert!(app.library().batch_panel_active());
 
     let wide_view = render_text(&app, 140, 40);
     assert!(wide_view.contains("BATCH EDITOR (2 Tracks)"));
@@ -563,12 +563,12 @@ async fn narrow_tab_cycling_membership_badges_hygiene_count_and_grapheme_truncat
     assert!(narrow_tracks.contains("[Ambient]") || narrow_tracks.contains("[Jazz]"));
 
     app.handle_key_event(press(KeyCode::Tab));
-    assert_eq!(app.focus, LibraryPane::Inspector);
+    assert_eq!(app.library().focus(), LibraryPane::Inspector);
     let narrow_insp = render_text(&app, 60, 24);
     assert!(narrow_insp.contains("TRACK INSPECTOR"));
 
     app.handle_key_event(press(KeyCode::Tab));
-    assert_eq!(app.focus, LibraryPane::Playlists);
+    assert_eq!(app.library().focus(), LibraryPane::Playlists);
     let narrow_pl = render_text(&app, 60, 24);
     assert!(narrow_pl.contains("All Tracks"));
 
@@ -664,14 +664,14 @@ async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
     app.handle_key_event(press(KeyCode::Char('/')));
     type_str(&mut app, "blue");
     app.handle_key_event(press(KeyCode::Enter));
-    let selected_id = app.data.tracks[app.filtered_track_indices[0]]
+    let selected_id = app.data.tracks[app.library().filtered_track_indices()[0]]
         .track
         .track_id;
     app.handle_key_event(press(KeyCode::Char(' ')));
     app.handle_key_event(press(KeyCode::Char('b')));
     assert!(app.is_batch_mode());
-    assert_eq!(app.filter_input.value, "blue");
-    assert!(app.selected_track_ids.contains(&selected_id));
+    assert_eq!(app.library().filter_query(), "blue");
+    assert!(app.library().selected_track_ids().contains(&selected_id));
 
     // Press 's' to initiate background sync while keeping RunInteractiveSync in flight.
     let eff = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
@@ -750,12 +750,12 @@ async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
     let snap_msg2 = rx.recv().await.unwrap();
     assert!(app.apply_message(snap_msg2).is_none());
     assert!(app.is_batch_mode());
-    assert_eq!(app.filter_input.value, "blue");
-    assert!(app.selected_track_ids.contains(&selected_id));
+    assert_eq!(app.library().filter_query(), "blue");
+    assert!(app.library().selected_track_ids().contains(&selected_id));
 
     // Esc clears active filter first; once filter is empty, Esc during in-flight sync opens ConfirmCancelSync.
     app.handle_key_event(press(KeyCode::Esc));
-    assert!(app.filter_input.value.is_empty());
+    assert!(app.library().filter_query().is_empty());
     assert!(matches!(app.mode, InputMode::Browse));
     app.handle_key_event(press(KeyCode::Esc));
     assert!(matches!(

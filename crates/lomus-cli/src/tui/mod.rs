@@ -1,5 +1,4 @@
 pub mod app;
-pub mod batch;
 pub mod help;
 pub mod library;
 pub mod onboarding;

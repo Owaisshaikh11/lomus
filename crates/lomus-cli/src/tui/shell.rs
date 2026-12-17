@@ -1,5 +1,5 @@
 use super::help::{HelpRenderCtx, render_help_overlay};
-use super::library::{LibraryRenderCtx, render_library_view};
+use super::library::{LibraryWorkflow, render_library_view};
 use super::onboarding::{render_cancel_sync_modal, render_seed_reconcile_modal};
 use super::state::{
     ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, Notice, NoticeSeverity,
@@ -16,7 +16,10 @@ use std::time::Instant;
 /// Sync + notification banner snapshot displayed in the App Shell header/footer.
 pub struct ShellRenderState<'a> {
     pub active_view: ActiveView,
-    pub library: LibraryRenderCtx<'a>,
+    pub data: &'a LibraryData,
+    pub mode: &'a InputMode,
+    pub theme: Theme,
+    pub library: &'a LibraryWorkflow,
     pub sync_in_flight: bool,
     pub sync_progress: Option<&'a SyncLiveState>,
     pub notice: Option<&'a Notice>,
@@ -31,12 +34,12 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
 
     let bp = Breakpoint::from_size(area.width, area.height);
     if bp == Breakpoint::TooSmall {
-        render_too_small_guard(frame, area, state.library.theme);
+        render_too_small_guard(frame, area, state.theme);
         return;
     }
 
     let now = Instant::now();
-    let banner = active_notice_banner(state.library.data, state.notice);
+    let banner = active_notice_banner(state.data, state.notice);
     let priority_banner = banner
         .is_some_and(|(_, sev)| matches!(sev, NoticeSeverity::Error | NoticeSeverity::Warning));
     let show_live_strip = state.sync_in_flight && !priority_banner;
@@ -60,27 +63,21 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
         chunks[idx],
         &TopBarCtx {
             active: state.active_view,
-            data: state.library.data,
+            data: state.data,
             sync_in_flight: state.sync_in_flight,
             sync_progress: state.sync_progress,
             bp,
             now,
-            theme: state.library.theme,
+            theme: state.theme,
         },
     );
     idx += 1;
 
     if show_live_strip {
-        render_live_progress_strip(
-            frame,
-            chunks[idx],
-            state.sync_progress,
-            now,
-            state.library.theme,
-        );
+        render_live_progress_strip(frame, chunks[idx], state.sync_progress, now, state.theme);
         idx += 1;
     } else if let Some((text, severity)) = banner {
-        render_notice_strip(frame, chunks[idx], text, severity, state.library.theme);
+        render_notice_strip(frame, chunks[idx], text, severity, state.theme);
         idx += 1;
     }
 
@@ -88,44 +85,46 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
     let footer_area = chunks[idx + 1];
 
     match state.active_view {
-        ActiveView::Library => render_library_view(frame, body_area, &state.library),
+        ActiveView::Library => render_library_view(
+            frame,
+            body_area,
+            state.library,
+            state.data,
+            bp,
+            state.mode,
+            state.theme,
+        ),
         ActiveView::SyncAndServe => render_sync_view(
             frame,
             body_area,
             &SyncViewCtx {
-                data: state.library.data,
+                data: state.data,
                 sync_in_flight: state.sync_in_flight,
                 sync_progress: state.sync_progress,
                 bp,
                 now,
-                theme: state.library.theme,
+                theme: state.theme,
             },
         ),
-        ActiveView::Hygiene => render_hygiene_placeholder_view(
-            frame,
-            body_area,
-            state.library.data,
-            state.library.theme,
-        ),
-        ActiveView::DevicesAndTrash => render_devices_placeholder_view(
-            frame,
-            body_area,
-            state.library.data,
-            state.library.theme,
-        ),
+        ActiveView::Hygiene => {
+            render_hygiene_placeholder_view(frame, body_area, state.data, state.theme)
+        }
+        ActiveView::DevicesAndTrash => {
+            render_devices_placeholder_view(frame, body_area, state.data, state.theme)
+        }
     }
 
     render_footer(
         frame,
         footer_area,
         state.active_view,
-        state.library.focus,
-        state.library.mode,
-        state.library.batch_panel_active && !state.library.selected_track_ids.is_empty(),
-        state.library.theme,
+        state.library.focus(),
+        state.mode,
+        state.library.is_batch_mode(),
+        state.theme,
     );
 
-    match state.library.mode {
+    match state.mode {
         InputMode::ModalOverlay(ModalKind::Help { scroll }) => {
             render_help_overlay(
                 frame,
@@ -133,12 +132,11 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                 &HelpRenderCtx {
                     scroll: *scroll,
                     view: state.active_view,
-                    pane: state.library.focus,
-                    batch_active: state.library.batch_panel_active
-                        && !state.library.selected_track_ids.is_empty(),
+                    pane: state.library.focus(),
+                    batch_active: state.library.is_batch_mode(),
                     onboarding_stage: None,
-                    mode: state.library.mode,
-                    theme: state.library.theme,
+                    mode: state.mode,
+                    theme: state.theme,
                 },
             );
         }
@@ -146,13 +144,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
             summary,
             confirm_focused,
         }) => {
-            render_seed_reconcile_modal(
-                frame,
-                area,
-                summary,
-                *confirm_focused,
-                state.library.theme,
-            );
+            render_seed_reconcile_modal(frame, area, summary, *confirm_focused, state.theme);
         }
         InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { confirm_focused }) => {
             render_cancel_sync_modal(
@@ -162,7 +154,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                     .sync_progress
                     .and_then(|p| p.active_phase.map(|ph| ph.label())),
                 *confirm_focused,
-                state.library.theme,
+                state.theme,
             );
         }
         _ => {}
