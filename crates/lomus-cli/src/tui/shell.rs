@@ -118,7 +118,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
         frame,
         footer_area,
         state.active_view,
-        state.library.focus,
+        state.library.focus(),
         state.mode,
         state.library.is_batch_mode(),
         state.theme,
@@ -132,7 +132,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                 &HelpRenderCtx {
                     scroll: *scroll,
                     view: state.active_view,
-                    pane: state.library.focus,
+                    pane: state.library.focus(),
                     batch_active: state.library.is_batch_mode(),
                     onboarding_stage: None,
                     mode: state.mode,

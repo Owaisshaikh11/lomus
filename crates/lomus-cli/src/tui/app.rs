@@ -1,4 +1,4 @@
-use super::library::{LibraryAction, LibraryWorkflow};
+use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow};
 use super::onboarding::{
     LibraryRootProbe, MintedPairQr, OnboardingKeyCtx, OnboardingMode, OnboardingOutcome,
     OnboardingWorkflow, SeedReconcileModalCtx, SeedReconcileModalOutcome, build_qr_lines,
@@ -353,7 +353,7 @@ pub struct TuiApp {
     pub breakpoint: Breakpoint,
     pub mode: InputMode,
     pub data: LibraryData,
-    pub library: LibraryWorkflow,
+    library: LibraryWorkflow,
     pub latest_snapshot_req_id: u64,
     pub next_request_id: u64,
     pub sync: SyncCoordinator,
@@ -487,7 +487,7 @@ impl TuiApp {
                     &super::help::HelpRenderCtx {
                         scroll,
                         view: self.active_view,
-                        pane: self.library.focus,
+                        pane: self.library.focus(),
                         batch_active: false,
                         onboarding_stage: Some(onboarding.stage),
                         mode: &self.mode,
@@ -516,6 +516,10 @@ impl TuiApp {
 
     fn set_error_notice(&mut self, msg: impl Into<String>) {
         self.notice = Some(Notice::error(msg));
+    }
+
+    pub fn library(&self) -> &LibraryWorkflow {
+        &self.library
     }
 
     pub fn is_batch_mode(&self) -> bool {
@@ -790,7 +794,7 @@ impl TuiApp {
                 self.onboarding = None;
                 self.mode = InputMode::Browse;
                 self.active_view = ActiveView::Library;
-                self.library.focus = LibraryPane::Tracks;
+                self.library.set_focus(LibraryPane::Tracks);
                 self.reload_now();
                 if background_sync {
                     self.set_info_notice(
@@ -830,7 +834,7 @@ impl TuiApp {
             KeyCode::Esc
                 if !is_repeat
                     && (self.active_view != ActiveView::Library
-                        || self.library.filter_input.value.is_empty())
+                        || !self.library.has_active_filter())
                     && self.sync.is_in_flight() =>
             {
                 self.request_quit_or_confirm_cancel();
@@ -858,11 +862,13 @@ impl TuiApp {
 
         let action = self.library.handle_browse_key(
             key,
-            &self.data,
             self.breakpoint,
-            &mut self.mode,
-            &self.backend,
-            &mut self.notice,
+            LibraryCtx {
+                data: &self.data,
+                mode: &mut self.mode,
+                backend: &self.backend,
+                notice: &mut self.notice,
+            },
         );
         self.apply_library_action(action);
         None
@@ -946,10 +952,12 @@ impl TuiApp {
                 let action = self.library.handle_modal_key(
                     key,
                     library_modal,
-                    &self.data,
-                    &mut self.mode,
-                    &self.backend,
-                    &mut self.notice,
+                    LibraryCtx {
+                        data: &self.data,
+                        mode: &mut self.mode,
+                        backend: &self.backend,
+                        notice: &mut self.notice,
+                    },
                 );
                 self.apply_library_action(action);
             }
@@ -959,7 +967,7 @@ impl TuiApp {
 
     fn open_help_overlay(&mut self) {
         self.saved_mode_before_help = Some(Box::new(self.mode.clone()));
-        self.saved_focus_before_help = Some(self.library.focus);
+        self.saved_focus_before_help = Some(self.library.focus());
         self.mode = InputMode::ModalOverlay(ModalKind::Help { scroll: 0 });
     }
 
@@ -970,7 +978,7 @@ impl TuiApp {
             self.mode = InputMode::Browse;
         }
         if let Some(prev_focus) = self.saved_focus_before_help.take() {
-            self.library.focus = prev_focus;
+            self.library.set_focus(prev_focus);
         }
     }
 

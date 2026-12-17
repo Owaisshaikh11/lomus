@@ -1,25 +1,24 @@
 use super::LibraryWorkflow;
-use crate::tui::batch::render_batch_editor;
-use crate::tui::help::centered_rect;
+use super::batch::render_batch_editor;
+use super::modals::{
+    render_confirm_batch_tombstone_modal, render_confirm_tombstone_playlist_modal,
+    render_detail_drawer, render_narrow_playlist_drawer, render_playlist_name_modal,
+};
 use crate::tui::state::{
     Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, PlaylistFilterItem, TrackRow,
-    preview_playlist_sanitization,
 };
 use crate::tui::text::{display_width, truncate_end_graphemes, truncate_middle_graphemes};
 use crate::tui::theme::{Theme, glyphs};
-use lomus_core::MAX_PLAYLIST_NAME_BYTES;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{
-    Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
-};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Padding, Paragraph, Wrap};
 
-struct RenderEnv<'a> {
-    workflow: &'a LibraryWorkflow,
-    data: &'a LibraryData,
-    mode: &'a InputMode,
-    theme: Theme,
+pub(super) struct RenderEnv<'a> {
+    pub(super) workflow: &'a LibraryWorkflow,
+    pub(super) data: &'a LibraryData,
+    pub(super) mode: &'a InputMode,
+    pub(super) theme: Theme,
 }
 
 /// Renders View 1 (Library Browser) across `Wide`, `Medium`, and `Narrow` breakpoints.
@@ -172,7 +171,12 @@ fn render_narrow_breadcrumb(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>, is_focused: bool) {
+pub(super) fn render_playlists_pane(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    env: &RenderEnv<'_>,
+    is_focused: bool,
+) {
     let (border_type, border_style) = env.theme.pane_border(is_focused);
 
     let block = Block::default()
@@ -528,7 +532,7 @@ fn render_right_morphing_pane(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv
     render_right_pane_content(frame, area, env, is_focused);
 }
 
-fn render_right_pane_content(
+pub(super) fn render_right_pane_content(
     frame: &mut Frame<'_>,
     area: Rect,
     env: &RenderEnv<'_>,
@@ -741,229 +745,6 @@ fn push_kv_line(lines: &mut Vec<Line<'static>>, key: &str, value: &str, theme: T
         Span::styled(format!("  {key:<8} "), theme.ink_secondary),
         Span::styled(value.to_string(), theme.ink_primary),
     ]));
-}
-
-fn render_playlist_name_modal(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    title: &str,
-    original_name: Option<&str>,
-    raw_value: &str,
-    error: Option<&str>,
-    theme: Theme,
-) {
-    let popup = centered_rect(area, area.width.saturating_sub(6).clamp(36, 64), 11);
-    frame.render_widget(Clear, popup);
-
-    let (border_type, border_style) = theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::horizontal(1))
-        .title(Line::from(Span::styled(title, theme.accent)));
-
-    let inner = block.inner(popup);
-    frame.render_widget(block, popup);
-
-    let (clean, byte_len) = preview_playlist_sanitization(raw_value);
-    let budget = inner.width.saturating_sub(14) as usize;
-    let shown_input = truncate_end_graphemes(raw_value, budget);
-    let shown_preview = if clean.is_empty() {
-        "<empty>".to_string()
-    } else {
-        truncate_end_graphemes(&clean, budget)
-    };
-
-    let mut lines = Vec::new();
-    if let Some(orig) = original_name {
-        lines.push(Line::from(vec![
-            Span::styled("Current: ", theme.ink_secondary),
-            Span::styled(truncate_end_graphemes(orig, budget), theme.ink_primary),
-        ]));
-    } else {
-        lines.push(Line::from(Span::styled(
-            "Enter cross-OS safe Playlist folder name:",
-            theme.ink_secondary,
-        )));
-    }
-    lines.push(Line::from(vec![
-        Span::styled("Name:    ", theme.accent_soft),
-        Span::styled(format!("[{shown_input}_]"), theme.info),
-    ]));
-    let counter_style = if byte_len >= MAX_PLAYLIST_NAME_BYTES {
-        theme.status_warning
-    } else {
-        theme.ink_muted
-    };
-    lines.push(Line::from(vec![
-        Span::styled("Folder:  ", theme.ink_secondary),
-        Span::styled(shown_preview, theme.ink_primary),
-        Span::styled(
-            format!("  ({byte_len}/{MAX_PLAYLIST_NAME_BYTES}B)"),
-            counter_style,
-        ),
-    ]));
-    lines.push(Line::default());
-    if let Some(err) = error {
-        lines.push(Line::from(Span::styled(
-            truncate_end_graphemes(err, inner.width as usize),
-            theme.status_error,
-        )));
-    } else {
-        lines.push(Line::from(Span::styled(
-            "Enter Save · Esc Cancel (NFC normalized, 64B UTF-8 max)",
-            theme.ink_muted,
-        )));
-    }
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
-}
-
-struct ConfirmModalSpec<'a> {
-    title: &'a str,
-    body: Vec<Line<'a>>,
-    confirm_focused: bool,
-    width: u16,
-    height: u16,
-    theme: Theme,
-}
-
-fn render_confirm_modal(frame: &mut Frame<'_>, area: Rect, spec: ConfirmModalSpec<'_>) {
-    let popup = centered_rect(area, spec.width, spec.height);
-    frame.render_widget(Clear, popup);
-
-    let (border_type, border_style) = spec.theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::horizontal(1))
-        .title(Line::from(Span::styled(
-            spec.title,
-            spec.theme.status_error,
-        )));
-
-    let inner = block.inner(popup);
-    frame.render_widget(block, popup);
-
-    let cancel_style = if !spec.confirm_focused {
-        spec.theme.focused_row
-    } else {
-        spec.theme.ink_secondary
-    };
-    let confirm_style = if spec.confirm_focused {
-        spec.theme.focused_row
-    } else {
-        spec.theme.status_error
-    };
-
-    let mut lines = spec.body;
-    lines.push(Line::default());
-    lines.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(" [ Cancel ] ", cancel_style),
-        Span::raw("   "),
-        Span::styled(" [ Move to Trash ] ", confirm_style),
-    ]));
-    lines.push(Line::from(Span::styled(
-        "Tab/Left/Right choose · Enter confirm · Esc cancel",
-        spec.theme.ink_muted,
-    )));
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
-}
-
-fn render_confirm_tombstone_playlist_modal(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    playlist_name: &str,
-    membership_count: usize,
-    orphan_count: usize,
-    confirm_focused: bool,
-    theme: Theme,
-) {
-    let popup_w = area.width.saturating_sub(6).clamp(36, 64);
-    let clean_name = truncate_end_graphemes(playlist_name, popup_w.saturating_sub(18) as usize);
-    let body = vec![
-        Line::from(vec![
-            Span::styled("Playlist: ", theme.ink_secondary),
-            Span::styled(clean_name, theme.ink_primary),
-        ]),
-        Line::from(Span::styled(
-            format!("{membership_count} Playlist Membership(s) will be removed."),
-            theme.ink_primary,
-        )),
-        Line::from(Span::styled(
-            format!("{orphan_count} unique Track(s) will move to .lomus/trash/."),
-            if orphan_count > 0 {
-                theme.status_warning
-            } else {
-                theme.ink_secondary
-            },
-        )),
-    ];
-    render_confirm_modal(
-        frame,
-        area,
-        ConfirmModalSpec {
-            title: " Move Playlist to Trash ",
-            body,
-            confirm_focused,
-            width: popup_w,
-            height: 11,
-            theme,
-        },
-    );
-}
-
-fn render_confirm_batch_tombstone_modal(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    track_count: usize,
-    confirm_focused: bool,
-    theme: Theme,
-) {
-    let popup_w = area.width.saturating_sub(6).clamp(34, 58);
-    let body = vec![Line::from(Span::styled(
-        format!(
-            "Quarantine {track_count} selected Track(s) into .lomus/trash/ and remove their Catalog memberships?"
-        ),
-        theme.ink_primary,
-    ))];
-    render_confirm_modal(
-        frame,
-        area,
-        ConfirmModalSpec {
-            title: " Move Selected Tracks to Trash ",
-            body,
-            confirm_focused,
-            width: popup_w,
-            height: 9,
-            theme,
-        },
-    );
-}
-
-fn render_narrow_playlist_drawer(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
-    let popup = centered_rect(
-        area,
-        area.width.saturating_sub(4).clamp(32, 56),
-        area.height.saturating_sub(4).clamp(8, 18),
-    );
-    frame.render_widget(Clear, popup);
-    // Highlight Playlists pane inside modal drawer using Browse rendering logic.
-    render_playlists_pane(frame, popup, env, true);
-}
-
-fn render_detail_drawer(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
-    let popup = centered_rect(
-        area,
-        area.width.saturating_sub(4).clamp(36, 68),
-        area.height.saturating_sub(3).clamp(10, 24),
-    );
-    frame.render_widget(Clear, popup);
-    render_right_pane_content(frame, popup, env, true);
 }
 
 fn format_membership_badge(tr: &TrackRow, in_all_tracks: bool, badge_budget: usize) -> String {
