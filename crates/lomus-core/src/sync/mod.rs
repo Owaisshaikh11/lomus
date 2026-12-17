@@ -126,7 +126,7 @@ fn resolve_sync_mode(
 
 pub(super) async fn run_sync(
     session: &SyncSessionInner,
-    opts: SyncRunOptions<'_>,
+    opts: SyncRunOptions,
 ) -> Result<SyncSummary, CoreError> {
     let reporter = SyncReporter::new(opts.progress, opts.cancel);
     reporter.check_cancelled()?;
@@ -135,10 +135,6 @@ pub(super) async fn run_sync(
     match run_sync_interactive_with_reporter(session, sync_mode, &reporter).await? {
         SyncOutcome::Completed(summary) => Ok(summary),
         SyncOutcome::NeedsSeedReconcileConfirm(plan) => {
-            let confirmed = opts.reconcile_confirm.is_none_or(|cb| cb(&plan.summary));
-            if !confirmed {
-                return Err(CoreError::ReconcileAborted);
-            }
             let mut disk_ctx = session.disk_context();
             apply_seed_reconciliation_and_sync_with_reporter(
                 session,
@@ -155,7 +151,7 @@ pub(super) async fn run_sync(
 
 pub(super) async fn run_sync_interactive(
     session: &SyncSessionInner,
-    opts: SyncRunOptions<'_>,
+    opts: SyncRunOptions,
 ) -> Result<SyncOutcome, CoreError> {
     let reporter = SyncReporter::new(opts.progress, opts.cancel);
     reporter.check_cancelled()?;
@@ -166,7 +162,7 @@ pub(super) async fn run_sync_interactive(
 pub(super) async fn apply_seed_reconciliation_and_sync(
     session: &SyncSessionInner,
     plan: SeedReconcilePlan,
-    opts: SyncRunOptions<'_>,
+    opts: SyncRunOptions,
 ) -> Result<SyncSummary, CoreError> {
     let reporter = SyncReporter::new(opts.progress, opts.cancel);
     reporter.check_cancelled()?;

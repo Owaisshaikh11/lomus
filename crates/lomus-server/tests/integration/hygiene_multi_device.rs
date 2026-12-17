@@ -94,7 +94,7 @@ fn test_session_adapters(discovery: Arc<dyn DeviceDiscovery>) -> SessionAdapters
     }
 }
 
-fn local_only_sync_opts() -> SyncRunOptions<'static> {
+fn local_only_sync_opts() -> SyncRunOptions {
     SyncRunOptions {
         sync_mode: Some(SyncMode::LocalOnly),
         ..SyncRunOptions::default()

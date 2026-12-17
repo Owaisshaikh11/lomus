@@ -17,7 +17,7 @@ const EMA_ALPHA: f64 = 0.35;
 /// Origin of the active sync run (onboarding Stage 4 or background View 1–4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncOrigin {
-    FirstRun,
+    Onboarding,
     Background,
 }
 
@@ -102,45 +102,6 @@ impl SyncLiveState {
             failed_error: None,
             steps,
         }
-    }
-
-    /// Re-seeds a new sync run while optionally preserving an already-completed `PlanningSeed` step.
-    pub fn reset_for_followup_sync(
-        &mut self,
-        initial_phase: SyncPhase,
-        keep_planning_done: bool,
-        now: Instant,
-    ) {
-        let prev_planning = if keep_planning_done {
-            self.steps
-                .iter()
-                .find(|s| s.phase == SyncPhase::PlanningSeed)
-                .cloned()
-        } else {
-            None
-        };
-        self.phase_started_at = now;
-        self.last_sample_at = None;
-        self.last_sample_items = 0;
-        self.last_sample_bytes = 0;
-        self.ema_items_per_sec = None;
-        self.ema_bytes_per_sec = None;
-        self.active_phase = Some(initial_phase);
-        self.current_item = None;
-        self.items_done = 0;
-        self.items_total = None;
-        self.bytes_done = 0;
-        self.bytes_total = None;
-        self.cancelling = false;
-        self.finished_ok = None;
-        self.failed_error = None;
-        let mut steps = default_pipeline_steps(initial_phase);
-        if let Some(plan_step) = prev_planning
-            && !steps.iter().any(|s| s.phase == SyncPhase::PlanningSeed)
-        {
-            steps.insert(0, plan_step);
-        }
-        self.steps = steps;
     }
 
     pub fn is_active(&self) -> bool {
@@ -849,8 +810,12 @@ mod tests {
     #[test]
     fn eta_respects_warmup_and_computes_ema_after_threshold() {
         let t0 = Instant::now();
-        let mut live =
-            SyncLiveState::new_at(SyncOrigin::FirstRun, SyncPhase::ScanningLibrary, false, t0);
+        let mut live = SyncLiveState::new_at(
+            SyncOrigin::Onboarding,
+            SyncPhase::ScanningLibrary,
+            false,
+            t0,
+        );
 
         // Before warm-up (< 1.5s), ETA stays suppressed even if items advance.
         live.apply_event(

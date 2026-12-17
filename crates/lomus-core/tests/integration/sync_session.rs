@@ -13,7 +13,7 @@ use lomus_core::{
     PushMutationsOutcome, RealFsOps, ResolveConflictRequest, ResolveConflictResponse,
     RestoreTrashedTrackResponse, RevokeDeviceResponse, RotateTlsFingerprintRequest, ServeOptions,
     SessionAdapters, StageCompleteRequest, StageCompleteResponse, SyncConflict, SyncMode,
-    SyncRunOptions, SyncSession, TlsIdentity, Track, TransferRetryPolicy,
+    SyncOutcome, SyncRunOptions, SyncSession, TlsIdentity, Track, TransferRetryPolicy,
     UpdateDeviceEndpointRequest, inspect_audio_file,
 };
 use std::collections::VecDeque;
@@ -853,13 +853,16 @@ async fn sync_session_covers_tags_filename_serve_and_sync_with() {
         },
     )
     .unwrap();
-    let sum2 = session2
-        .sync_with(SyncRunOptions {
-            reconcile_confirm: Some(&|_| false),
-            ..SyncRunOptions::default()
-        })
+    let sum2 = match session2
+        .sync_interactive(SyncRunOptions::default())
         .await
-        .unwrap();
+        .unwrap()
+    {
+        SyncOutcome::Completed(sum) => sum,
+        SyncOutcome::NeedsSeedReconcileConfirm(_) => {
+            panic!("empty snapshot must not trigger seed reconciliation prompt")
+        }
+    };
     assert_eq!(sum2.last_pulled_seq, 0);
     assert!(spy2.calls().contains(&"fetch_catalog_snapshot"));
     assert!(spy2.calls().contains(&"pull_catalog_deltas"));

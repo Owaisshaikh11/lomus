@@ -5,8 +5,8 @@ use lomus_core::{
     CoreError, CredentialStore, LocalStore, MemoryCatalogRemote, MemoryCatalogServer,
     MemoryCredentialStore, MemoryDeviceDiscovery, MutationItem, MutationOp, Playlist,
     PresignBlobRequest, PresignUploadStatus, PushMutationsOutcome, RemoteFault, RemoteMethod,
-    ServeOptions, SessionAdapters, StageCompleteRequest, SyncMode, SyncRunOptions, SyncSession,
-    inspect_audio_file,
+    ServeOptions, SessionAdapters, StageCompleteRequest, SyncMode, SyncOutcome, SyncRunOptions,
+    SyncSession, inspect_audio_file,
 };
 use std::fs;
 use std::path::Path;
@@ -432,29 +432,35 @@ async fn seed_reconciliation_confirm_hook_accept_and_decline() {
     let seed_file = dev_b.lib_root.join("USB_Dump").join("01_wrong_name.flac");
     write_minimal_flac(&seed_file, [0x77; 16]);
 
-    // 1. Declining via SyncRunOptions returns ReconcileAborted without touching disk or cursor.
-    let err_run = dev_b
+    // 1. Declining interactive Seed Reconciliation leaves disk and cursor untouched.
+    let outcome = dev_b
         .session
-        .sync_with(SyncRunOptions {
-            reconcile_confirm: Some(&|summary| {
-                assert_eq!(summary.matched_tracks, 1);
-                false
-            }),
-            ..SyncRunOptions::default()
-        })
+        .sync_interactive(SyncRunOptions::default())
         .await
-        .unwrap_err();
-    assert!(matches!(err_run, CoreError::ReconcileAborted));
+        .unwrap();
+    let plan = match outcome {
+        SyncOutcome::NeedsSeedReconcileConfirm(plan) => plan,
+        SyncOutcome::Completed(_) => panic!("expected interactive seed reconciliation prompt"),
+    };
+    assert_eq!(plan.summary.matched_tracks, 1);
+    drop(plan);
     assert!(seed_file.is_file());
     assert_eq!(dev_b.store.get_last_pulled_seq().unwrap(), 0);
 
-    // 2. Accepting via SyncRunOptions aligns the file, advances seq, and acks delivery on server.
+    // 2. Confirming and applying via apply_seed_reconciliation_and_sync aligns the file, advances seq, and acks delivery.
+    let plan = match dev_b
+        .session
+        .sync_interactive(SyncRunOptions::default())
+        .await
+        .unwrap()
+    {
+        SyncOutcome::NeedsSeedReconcileConfirm(plan) => plan,
+        SyncOutcome::Completed(_) => panic!("expected interactive seed reconciliation prompt"),
+    };
+    assert_eq!(plan.summary.matched_tracks, 1);
     let summary = dev_b
         .session
-        .sync_with(SyncRunOptions {
-            reconcile_confirm: Some(&|s| s.matched_tracks == 1),
-            ..SyncRunOptions::default()
-        })
+        .apply_seed_reconciliation_and_sync(plan, SyncRunOptions::default())
         .await
         .unwrap();
     let reconcile = summary.seed_reconcile.expect("seed reconciliation outcome");
@@ -906,12 +912,18 @@ async fn stress_batch_25_tracks_deletes_and_changelog_pruning_410_recovery() {
         &dev_c.lib_root.join("USB_Seed").join("Song_2_0.flac"),
         [2 * 10 + 1; 16],
     );
+    let plan_c = match dev_c
+        .session
+        .sync_interactive(SyncRunOptions::default())
+        .await
+        .unwrap()
+    {
+        SyncOutcome::NeedsSeedReconcileConfirm(plan) => plan,
+        SyncOutcome::Completed(_) => panic!("expected seed reconciliation prompt for dev_c"),
+    };
     let summary_c = dev_c
         .session
-        .sync_with(SyncRunOptions {
-            reconcile_confirm: Some(&|_| true),
-            ..SyncRunOptions::default()
-        })
+        .apply_seed_reconciliation_and_sync(plan_c, SyncRunOptions::default())
         .await
         .unwrap();
     assert!(summary_c.seed_reconcile.is_some());
