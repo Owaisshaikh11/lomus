@@ -122,6 +122,18 @@ impl OnboardingWorkflow {
         &self.state.sync_status
     }
 
+    pub fn is_animation_settled(&self) -> bool {
+        self.state.anim_settled
+    }
+
+    pub fn stage(&self) -> OnboardingStage {
+        self.state.stage
+    }
+
+    pub fn apply_env_defaults(&mut self) {
+        self.state.apply_env_defaults();
+    }
+
     pub fn tick(&mut self, now: Instant) {
         self.state.tick(now);
     }

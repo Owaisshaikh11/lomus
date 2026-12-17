@@ -6,7 +6,7 @@ use common::{
 use crossterm::event::KeyCode;
 use lomus_cli::tui::state::{ActiveView, InputMode, LibraryPane, ModalKind, Notice};
 use lomus_cli::tui::theme::Theme;
-use lomus_cli::tui::{AppEffect, AppMessage, SyncOrigin, TuiApp, TuiBackend, TuiEffectRunner};
+use lomus_cli::tui::{AppEffect, AppMessage, SyncOrigin, TuiApp, TuiBackend};
 use lomus_core::{
     CoreError, CredentialStore, FsOps, LocalStore, MemoryCatalogServer, MemoryCredentialStore,
     MemoryDeviceDiscovery, RealFsOps, SessionAdapters, SyncMode, SyncPhase, SyncProgressEvent,
@@ -677,18 +677,17 @@ async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
         Some(AppEffect::LoadSnapshot { request_id }) => *request_id,
         _ => panic!("expected LoadSnapshot"),
     };
-    let mut runner = TuiEffectRunner::new(app.backend().clone());
-    runner.spawn(initial_refresh.unwrap());
-    let snap_msg = runner.recv().await.unwrap();
-    let queued_refresh = app.apply_message(snap_msg);
+    let mut driver = TuiTestDriver::new(app);
+    driver.spawn_effect(initial_refresh.unwrap());
+    let queued_refresh = driver.step_next_message().await;
     assert!(matches!(
         queued_refresh,
         Some(AppEffect::LoadSnapshot { .. })
     ));
 
-    runner.spawn(queued_refresh.unwrap());
-    let snap_msg2 = runner.recv().await.unwrap();
-    assert!(app.apply_message(snap_msg2).is_none());
+    driver.spawn_effect(queued_refresh.unwrap());
+    assert!(driver.step_next_message().await.is_none());
+    let app = &mut driver.app;
     assert!(app.is_batch_mode());
     assert_eq!(app.library().filter_query(), "blue");
     assert!(app.library().selected_track_ids().contains(&selected_id));

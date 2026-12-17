@@ -2,7 +2,7 @@ mod common;
 
 use clap::Parser;
 use common::{
-    TuiTestDriver, ctrl, initialized_backend, press, render_frame, spawn_test_server, type_str,
+    TuiTestDriver, ctrl, initialized_backend, press, render_frame, spawn_test_server,
     uninitialized_backend, write_minimal_flac,
 };
 use crossterm::event::KeyCode;
@@ -11,7 +11,6 @@ use lomus_cli::tui::state::{InputMode, ModalKind};
 use lomus_cli::tui::theme::Theme;
 use lomus_cli::tui::{
     AppEffect, AppMessage, ClipboardPort, DirectoryPicker, SyncOrigin, TuiApp, TuiBackend,
-    TuiEffectRunner,
 };
 use lomus_cli::{Cli, Command, DesktopCredentialStore};
 use lomus_core::{
@@ -196,18 +195,19 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
         chosen: Some(picked_dir.clone()),
     }));
 
-    let mut app =
-        TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, false, true).unwrap();
-    let mut runner = TuiEffectRunner::new(backend).without_progress();
+    let mut driver = TuiTestDriver::new(
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, false, true).unwrap(),
+    )
+    .without_progress();
 
     // Default choice 0 on Welcome opens Initialize first Device!
-    let default_eff = app.handle_key_event(press(KeyCode::Enter));
+    let default_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         default_eff,
         Some(AppEffect::ProbeLibraryRoot { .. })
     ));
-    runner.dispatch_until_idle(&mut app, default_eff).await;
-    let (t_default_init, _) = render_frame(&app, 120, 40);
+    driver.dispatch_until_idle(default_eff).await;
+    let (t_default_init, _) = driver.render_frame(120, 40);
     assert!(t_default_init.contains("Initialize first Device"));
     assert!(t_default_init.contains("Bootstrap Secret   From server LOMUS_BOOTSTRAP_SECRET"));
     assert!(t_default_init.contains("ℹ Address of your self-hosted lomus-server"));
@@ -221,11 +221,11 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     assert_eq!(dotenv_secret.as_deref(), Some("dev-secret"));
 
     // Esc out of [EDIT] -> [NORMAL], then Esc back to Stage 1 Welcome.
-    app.handle_key_event(press(KeyCode::Esc));
-    app.handle_key_event(press(KeyCode::Esc));
+    driver.press_key(press(KeyCode::Esc));
+    driver.press_key(press(KeyCode::Esc));
 
     // Verify env prefill helper populates blank fields and respects already-entered values.
-    if let Some(onboarding) = app.onboarding_mut() {
+    if let Some(onboarding) = driver.app.onboarding_mut() {
         onboarding.apply_env_prefill(Some("http://127.0.0.1:8080"), Some("env-secret"));
         assert_eq!(onboarding.server_url(), "http://127.0.0.1:8080");
         assert_eq!(onboarding.bootstrap_secret(), "env-secret");
@@ -233,12 +233,12 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     }
 
     // Choose "2. Pair with an existing Device" -> opens Stage 2 in Pair mode.
-    app.handle_key_event(press(KeyCode::Char('2')));
-    let eff = app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Char('2')));
+    let eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(eff, Some(AppEffect::ProbeLibraryRoot { .. })));
-    runner.dispatch_until_idle(&mut app, eff).await;
+    driver.dispatch_until_idle(eff).await;
 
-    let (t0, _) = render_frame(&app, 120, 40);
+    let (t0, _) = driver.render_frame(120, 40);
     assert!(t0.contains("Pair with an existing Device"));
     assert!(t0.contains("Server URL"));
     assert!(t0.contains("Pairing Code"));
@@ -248,99 +248,96 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     assert!(t0.contains("[EDIT]"));
 
     // Modal EditField isolation: printable keys q, j, k, /, s, 1-4, ? must insert literally.
-    type_str(&mut app, "https://qjk/s1234?");
-    assert!(!app.should_quit());
-    assert!(app.is_onboarding());
-    let (t_iso, _) = render_frame(&app, 120, 40);
+    driver.type_str("https://qjk/s1234?");
+    assert!(!driver.app.should_quit());
+    assert!(driver.app.is_onboarding());
+    let (t_iso, _) = driver.render_frame(120, 40);
     assert!(t_iso.contains("https://qjk/s1234?"));
     assert!(!t_iso.contains("Keyboard Shortcuts"));
 
     // First Esc discards uncommitted edit and drops from [EDIT] to [NORMAL].
-    app.handle_key_event(press(KeyCode::Esc));
-    let (t_esc, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Esc));
+    let (t_esc, _) = driver.render_frame(120, 40);
     assert!(t_esc.contains("[NORMAL]"));
     assert!(!t_esc.contains("https://qjk/s1234?"));
 
     // Re-enter edit on ServerUrl, enter URL, Tab to SecretOrCode, check mask + Ctrl+R reveal.
-    app.handle_key_event(press(KeyCode::Enter));
-    type_str(&mut app, "http://placeholder:8080");
-    app.handle_key_event(press(KeyCode::Tab));
+    driver.press_key(press(KeyCode::Enter));
+    driver.type_str("http://placeholder:8080");
+    driver.press_key(press(KeyCode::Tab));
 
     // Now editing Pairing Code (masked by default).
-    type_str(&mut app, "SECRET1");
-    let (t_masked, _) = render_frame(&app, 120, 40);
+    driver.type_str("SECRET1");
+    let (t_masked, _) = driver.render_frame(120, 40);
     assert!(t_masked.contains("[show]"));
     assert!(!t_masked.contains("SECRET1"));
 
     // Ctrl+R reveals secret while still in [EDIT].
-    app.handle_key_event(ctrl('r'));
-    let (t_shown, _) = render_frame(&app, 120, 40);
+    driver.press_key(ctrl('r'));
+    let (t_shown, _) = driver.render_frame(120, 40);
     assert!(t_shown.contains("[hide]"));
     assert!(t_shown.contains("SECRET1"));
 
     // Replace with lomus://pair URI and Tab away -> parses Server URL + Pairing Code automatically!
     for _ in 0..7 {
-        app.handle_key_event(press(KeyCode::Backspace));
+        driver.press_key(press(KeyCode::Backspace));
     }
-    type_str(
-        &mut app,
-        "lomus://pair?server=https%3A%2F%2Fpair.example.com&code=PAIR-7788",
-    );
-    app.handle_key_event(press(KeyCode::Tab)); // now editing Device Name
+    driver.type_str("lomus://pair?server=https%3A%2F%2Fpair.example.com&code=PAIR-7788");
+    driver.press_key(press(KeyCode::Tab)); // now editing Device Name
 
-    let (t_parsed, _) = render_frame(&app, 120, 40);
+    let (t_parsed, _) = driver.render_frame(120, 40);
     assert!(t_parsed.contains("https://pair.example.com"));
     assert!(t_parsed.contains("PAIR-7788"));
 
     // Tab to Platform (non-text field -> drops to [NORMAL]), toggle with Right/Left.
-    app.handle_key_event(press(KeyCode::Tab));
-    let (t_plat1, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Tab));
+    let (t_plat1, _) = driver.render_frame(120, 40);
     assert!(t_plat1.contains("[NORMAL]"));
-    app.handle_key_event(press(KeyCode::Right));
-    let (t_plat2, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Right));
+    let (t_plat2, _) = driver.render_frame(120, 40);
     assert_ne!(t_plat1, t_plat2);
 
     // Move to LibraryRoot (j) and trigger mock DirectoryPicker with 'b' -> probes picked dir!
-    app.handle_key_event(press(KeyCode::Char('j')));
-    let browse_eff = app.handle_key_event(press(KeyCode::Char('b')));
+    driver.press_key(press(KeyCode::Char('j')));
+    let browse_eff = driver.press_key(press(KeyCode::Char('b')));
     assert!(matches!(
         browse_eff,
         Some(AppEffect::BrowseLibraryRoot { .. })
     ));
-    runner.dispatch_until_idle(&mut app, browse_eff).await;
+    driver.dispatch_until_idle(browse_eff).await;
 
-    let (t_probed, _) = render_frame(&app, 120, 40);
+    let (t_probed, _) = driver.render_frame(120, 40);
     assert!(t_probed.contains("picked-music"));
     assert!(t_probed.contains("1 audio file detected"));
 
     // Validation error when Server URL is cleared preserves Pairing Code & Device Name!
     // Navigate back to ServerUrl via BackTab/k, clear it, navigate to Submit, press Enter.
     for _ in 0..4 {
-        app.handle_key_event(press(KeyCode::Char('k')));
+        driver.press_key(press(KeyCode::Char('k')));
     }
-    app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Enter));
     for _ in 0..30 {
-        app.handle_key_event(press(KeyCode::Backspace));
+        driver.press_key(press(KeyCode::Backspace));
     }
-    app.handle_key_event(press(KeyCode::Enter)); // commits empty ServerUrl -> [NORMAL]
+    driver.press_key(press(KeyCode::Enter)); // commits empty ServerUrl -> [NORMAL]
     for _ in 0..5 {
-        app.handle_key_event(press(KeyCode::Char('j')));
+        driver.press_key(press(KeyCode::Char('j')));
     }
-    app.handle_key_event(press(KeyCode::Enter)); // activates Submit
+    driver.press_key(press(KeyCode::Enter)); // activates Submit
 
-    let (t_err, _) = render_frame(&app, 120, 40);
+    let (t_err, _) = driver.render_frame(120, 40);
     assert!(t_err.contains("✗ Server URL must start with http:// or https://"));
     assert!(t_err.contains("PAIR-7788"));
 
     // Esc in [NORMAL] Stage 2 returns to Stage 1 Welcome; pressing 1 + Enter opens Init.
-    app.handle_key_event(press(KeyCode::Esc));
-    let (t_back, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Esc));
+    let (t_back, _) = driver.render_frame(120, 40);
     assert!(t_back.contains("Your music, bit-exact across every device."));
 
-    app.handle_key_event(press(KeyCode::Char('1')));
-    let init_eff = app.handle_key_event(press(KeyCode::Enter));
-    runner.dispatch_until_idle(&mut app, init_eff).await;
-    let (t_init_form, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('1')));
+    let init_eff = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(init_eff).await;
+    let (t_init_form, _) = driver.render_frame(120, 40);
     assert!(t_init_form.contains("Bootstrap Secret"));
     assert!(t_init_form.contains("Connect & Initialize Device"));
 }
@@ -372,64 +369,65 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
         }))
         .with_clipboard(spy_clip.clone());
 
-    let mut app =
-        TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, false, true).unwrap();
-    let mut runner = TuiEffectRunner::new(backend).without_progress();
+    let mut driver = TuiTestDriver::new(
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, false, true).unwrap(),
+    )
+    .without_progress();
 
     // Default choice 0 ("1. Initialize first Device") -> opens Stage 2 in Init mode directly.
-    let enter_form = app.handle_key_event(press(KeyCode::Enter));
-    runner.dispatch_until_idle(&mut app, enter_form).await;
+    let enter_form = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(enter_form).await;
 
     // Fill ServerUrl + wrong secret + LibraryRoot via Ctrl+O picker.
-    type_str(&mut app, &server_url);
-    app.handle_key_event(press(KeyCode::Tab));
-    type_str(&mut app, "wrong-secret");
-    let browse_eff = app.handle_key_event(ctrl('o'));
-    runner.dispatch_until_idle(&mut app, browse_eff).await;
+    driver.type_str(&server_url);
+    driver.press_key(press(KeyCode::Tab));
+    driver.type_str("wrong-secret");
+    let browse_eff = driver.press_key(ctrl('o'));
+    driver.dispatch_until_idle(browse_eff).await;
 
     // Move from LibraryRoot to Submit ('j') and submit invalid secret -> preserves typed URL!
-    app.handle_key_event(press(KeyCode::Char('j')));
-    let bad_submit = app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Char('j')));
+    let bad_submit = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(bad_submit, Some(AppEffect::OnboardingInit { .. })));
-    runner.dispatch_until_idle(&mut app, bad_submit).await;
+    driver.dispatch_until_idle(bad_submit).await;
 
-    let (t_bad, _) = render_frame(&app, 120, 40);
+    let (t_bad, _) = driver.render_frame(120, 40);
     assert!(t_bad.contains("✗ "));
     assert!(t_bad.contains(&server_url));
     assert!(t_bad.contains("init-music"));
 
     // Navigate up to Bootstrap Secret (4x k), replace with correct secret, resubmit.
     for _ in 0..4 {
-        app.handle_key_event(press(KeyCode::Char('k')));
+        driver.press_key(press(KeyCode::Char('k')));
     }
-    app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Enter));
     for _ in 0..16 {
-        app.handle_key_event(press(KeyCode::Backspace));
+        driver.press_key(press(KeyCode::Backspace));
     }
-    type_str(&mut app, "boot-secret-81");
-    app.handle_key_event(press(KeyCode::Enter)); // [NORMAL]
+    driver.type_str("boot-secret-81");
+    driver.press_key(press(KeyCode::Enter)); // [NORMAL]
     for _ in 0..4 {
-        app.handle_key_event(press(KeyCode::Char('j')));
+        driver.press_key(press(KeyCode::Char('j')));
     }
-    let good_submit = app.handle_key_event(press(KeyCode::Enter));
+    let good_submit = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         good_submit,
         Some(AppEffect::OnboardingInit { .. })
     ));
-    runner.dispatch_until_idle(&mut app, good_submit).await;
+    driver.dispatch_until_idle(good_submit).await;
 
     // Lands in Stage 3 Post-Init Gate confirming credential backend.
-    let (t_gate, _) = render_frame(&app, 120, 40);
+    let (t_gate, _) = driver.render_frame(120, 40);
     assert!(t_gate.contains("First Device initialized · TLS identity saved to local 0600 file"));
     assert!(t_gate.contains("Pair another Device now"));
     assert!(t_gate.contains("Continue to Library & Sync"));
 
     // Activate "Pair another Device now" -> real mint_pairing_code against lomus-server.
-    let mint_eff = app.handle_key_event(press(KeyCode::Enter));
+    let mint_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(mint_eff, Some(AppEffect::MintPairingCode { .. })));
-    runner.dispatch_until_idle(&mut app, mint_eff).await;
+    driver.dispatch_until_idle(mint_eff).await;
 
-    let (t_qr, _) = render_frame(&app, 120, 40);
+    let (t_qr, _) = driver.render_frame(120, 40);
     assert!(t_qr.chars().any(|c| matches!(c, '▀' | '▄' | '█')));
     assert!(t_qr.contains("Pairing Code"));
     assert!(t_qr.contains("lomus://pair?"));
@@ -437,42 +435,42 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
     assert!(t_qr.contains("[c] Copy URI"));
 
     // Narrow breakpoint renders compact copyable URI fallback without panicking.
-    app.handle_resize(60, 24);
-    let (t_qr_narrow, _) = render_frame(&app, 60, 24);
+    driver.app.handle_resize(60, 24);
+    let (t_qr_narrow, _) = driver.render_frame(60, 24);
     assert!(t_qr_narrow.contains("lomus://pair?"));
-    app.handle_resize(120, 40);
+    driver.app.handle_resize(120, 40);
 
     // Press 'c' -> copies URI via ClipboardPort spy and marks UI Copied.
-    app.handle_key_event(press(KeyCode::Char('c')));
+    driver.press_key(press(KeyCode::Char('c')));
     {
         let clips = spy_clip.recorded.lock().unwrap();
         assert_eq!(clips.len(), 1);
         assert!(clips[0].starts_with("lomus://pair?"));
     }
-    let (t_copied, _) = render_frame(&app, 120, 40);
+    let (t_copied, _) = driver.render_frame(120, 40);
     assert!(t_copied.contains("Copied URI"));
 
     // Advance to "Continue to Library & Sync" -> transitions to Stage 4 Device Ready.
-    app.handle_key_event(press(KeyCode::Char('j')));
-    app.handle_key_event(press(KeyCode::Enter));
-    let (t_ready, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('j')));
+    driver.press_key(press(KeyCode::Enter));
+    let (t_ready, _) = driver.render_frame(120, 40);
     assert!(t_ready.contains("Device ready"));
     assert!(t_ready.contains("Run First Sync / Seed Reconciliation"));
     assert!(!t_ready.contains("replay"));
     assert!(!t_ready.contains("[NORMAL]"));
 
     // Press Enter on clean empty Library -> runs interactive sync without Confirm modal.
-    let sync_eff = app.handle_key_event(press(KeyCode::Enter));
+    let sync_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         sync_eff,
         Some(AppEffect::RunInteractiveSync { .. })
     ));
-    runner.dispatch_until_idle(&mut app, sync_eff).await;
+    driver.dispatch_until_idle(sync_eff).await;
 
     // Press 'l' -> opens View 1 (Library).
-    app.handle_key_event(press(KeyCode::Char('l')));
-    assert!(!app.is_onboarding());
-    let (t_lib, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('l')));
+    assert!(!driver.app.is_onboarding());
+    let (t_lib, _) = driver.render_frame(120, 40);
     assert!(t_lib.contains("[1] Library"));
 }
 
@@ -540,28 +538,28 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     let backend2 = base_backend2.with_directory_picker(Arc::new(MockDirectoryPicker {
         chosen: Some(lib2.clone()),
     }));
-    let mut app =
-        TuiApp::new_with_options(backend2.clone(), Theme::new(false), 120, 40, false, true)
-            .unwrap();
-    let mut runner = TuiEffectRunner::new(backend2).without_progress();
+    let mut driver = TuiTestDriver::new(
+        TuiApp::new_with_options(backend2, Theme::new(false), 120, 40, false, true).unwrap(),
+    )
+    .without_progress();
 
     // Choose "2. Pair with an existing Device" -> fill ServerUrl + Pairing Code + LibraryRoot via Ctrl+O.
-    app.handle_key_event(press(KeyCode::Char('2')));
-    let enter_form = app.handle_key_event(press(KeyCode::Enter));
-    runner.dispatch_until_idle(&mut app, enter_form).await;
-    type_str(&mut app, &server_url);
-    app.handle_key_event(press(KeyCode::Tab));
-    type_str(&mut app, &minted.code);
-    let browse_eff = app.handle_key_event(ctrl('o'));
-    runner.dispatch_until_idle(&mut app, browse_eff).await;
+    driver.press_key(press(KeyCode::Char('2')));
+    let enter_form = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(enter_form).await;
+    driver.type_str(&server_url);
+    driver.press_key(press(KeyCode::Tab));
+    driver.type_str(&minted.code);
+    let browse_eff = driver.press_key(ctrl('o'));
+    driver.dispatch_until_idle(browse_eff).await;
 
     // Submit -> real pair_device skips Stage 3 and lands directly in Stage 4 Device Ready!
-    app.handle_key_event(press(KeyCode::Char('j')));
-    let pair_eff = app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Char('j')));
+    let pair_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(pair_eff, Some(AppEffect::OnboardingPair { .. })));
-    runner.dispatch_until_idle(&mut app, pair_eff).await;
+    driver.dispatch_until_idle(pair_eff).await;
 
-    let (t_ready, _) = render_frame(&app, 120, 40);
+    let (t_ready, _) = driver.render_frame(120, 40);
     assert!(t_ready.contains("Device ready"));
     assert!(t_ready.contains("2 audio files detected"));
     assert!(t_ready.contains("Seed Reconciliation pending"));
@@ -569,14 +567,14 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     assert!(!t_ready.contains("Pair another Device now"));
 
     // Press Enter -> RunInteractiveSync opens ADR-0009 modal with [Cancel] default focus.
-    let plan_eff = app.handle_key_event(press(KeyCode::Enter));
+    let plan_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         plan_eff,
         Some(AppEffect::RunInteractiveSync { .. })
     ));
-    runner.dispatch_until_idle(&mut app, plan_eff).await;
+    driver.dispatch_until_idle(plan_eff).await;
 
-    let (t_modal, _) = render_frame(&app, 120, 40);
+    let (t_modal, _) = driver.render_frame(120, 40);
     assert!(t_modal.contains("Confirm Seed Reconciliation (ADR-0009)"));
     assert!(t_modal.contains("Matched Tracks (zero download):  1"));
     assert!(t_modal.contains("Tombstoned -> .lomus/trash/:     1"));
@@ -584,30 +582,30 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     assert!(t_modal.contains("[Apply Reconciliation]"));
 
     // Pressing Enter immediately aborts ([Cancel] is default focus) with zero disk/DB mutation.
-    let cancel_eff = app.handle_key_event(press(KeyCode::Enter));
+    let cancel_eff = driver.press_key(press(KeyCode::Enter));
     assert!(cancel_eff.is_none());
     assert!(obsolete2.exists());
-    assert_eq!(app.data().last_pulled_seq, 0);
+    assert_eq!(driver.app.data().last_pulled_seq, 0);
 
     // Re-trigger Seed Reconciliation, switch focus to [Apply Reconciliation], confirm!
-    let replan_eff = app.handle_key_event(press(KeyCode::Enter));
-    runner.dispatch_until_idle(&mut app, replan_eff).await;
-    app.handle_key_event(press(KeyCode::Tab));
-    let apply_eff = app.handle_key_event(press(KeyCode::Enter));
+    let replan_eff = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(replan_eff).await;
+    driver.press_key(press(KeyCode::Tab));
+    let apply_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         apply_eff,
         Some(AppEffect::ApplySeedReconcileAndSync { .. })
     ));
-    runner.dispatch_until_idle(&mut app, apply_eff).await;
+    driver.dispatch_until_idle(apply_eff).await;
 
     assert!(dawn2.exists());
     assert!(!obsolete2.exists());
-    assert!(app.data().last_pulled_seq > 0);
+    assert!(driver.app.data().last_pulled_seq > 0);
 
     // Open Library (View 1) and confirm dawn.flac appears!
-    app.handle_key_event(press(KeyCode::Char('l')));
-    assert!(!app.is_onboarding());
-    let (t_lib, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('l')));
+    assert!(!driver.app.is_onboarding());
+    let (t_lib, _) = driver.render_frame(120, 40);
     assert!(t_lib.contains("dawn.flac"));
     assert!(!t_lib.contains("obsolete.flac"));
 }

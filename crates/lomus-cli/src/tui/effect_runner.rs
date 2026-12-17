@@ -85,7 +85,7 @@ impl TuiEffectRunner {
             idle_notify: Arc::clone(&self.idle_notify),
         };
         let progress_tx = self.stream_progress.then_some(&self.tx);
-        spawn_effect_with_guard(&self.backend, &self.tx, progress_tx, effect, Some(guard));
+        spawn_effect_with_guard(&self.backend, &self.tx, progress_tx, effect, guard);
     }
 
     /// Spawns `effect` if `Some`.
@@ -113,6 +113,12 @@ impl TuiEffectRunner {
         }
     }
 
+    /// Applies `msg`, records it in `report`, and spawns any resulting follow-up effect.
+    fn record_and_apply(&self, app: &mut TuiApp, msg: AppMessage, report: &mut EffectDrainReport) {
+        report.record(&msg);
+        self.spawn_opt(app.apply_message(msg));
+    }
+
     /// Dispatches `initial` (if any) and drives all resulting messages and follow-up effects until idle.
     pub async fn dispatch_until_idle(
         &mut self,
@@ -124,8 +130,7 @@ impl TuiEffectRunner {
 
         loop {
             while let Ok(msg) = self.rx.try_recv() {
-                report.record(&msg);
-                self.spawn_opt(app.apply_message(msg));
+                self.record_and_apply(app, msg, &mut report);
             }
 
             let notified = self.idle_notify.notified();
@@ -134,8 +139,7 @@ impl TuiEffectRunner {
 
             if self.in_flight.load(Ordering::SeqCst) == 0 {
                 if let Ok(msg) = self.rx.try_recv() {
-                    report.record(&msg);
-                    self.spawn_opt(app.apply_message(msg));
+                    self.record_and_apply(app, msg, &mut report);
                     continue;
                 }
                 break;
@@ -144,8 +148,7 @@ impl TuiEffectRunner {
             tokio::select! {
                 maybe_msg = self.rx.recv() => {
                     if let Some(msg) = maybe_msg {
-                        report.record(&msg);
-                        self.spawn_opt(app.apply_message(msg));
+                        self.record_and_apply(app, msg, &mut report);
                     } else {
                         break;
                     }
@@ -156,15 +159,6 @@ impl TuiEffectRunner {
 
         report
     }
-}
-
-/// Spawns non-blocking background work for an [`AppEffect`] without intermediate progress messages.
-pub fn spawn_effect(
-    backend: &TuiBackend,
-    tx: &mpsc::UnboundedSender<AppMessage>,
-    effect: AppEffect,
-) {
-    spawn_effect_with_progress(backend, tx, None, effect);
 }
 
 fn build_progress_observer(
@@ -179,22 +173,12 @@ fn build_progress_observer(
     })
 }
 
-/// Spawns non-blocking background work for an [`AppEffect`], optionally streaming live progress events.
-pub fn spawn_effect_with_progress(
-    backend: &TuiBackend,
-    tx: &mpsc::UnboundedSender<AppMessage>,
-    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
-    effect: AppEffect,
-) {
-    spawn_effect_with_guard(backend, tx, progress_tx, effect, None);
-}
-
 fn spawn_effect_with_guard(
     backend: &TuiBackend,
     tx: &mpsc::UnboundedSender<AppMessage>,
     progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
     effect: AppEffect,
-    guard: Option<InFlightGuard>,
+    guard: InFlightGuard,
 ) {
     let backend = backend.clone();
     let tx = tx.clone();

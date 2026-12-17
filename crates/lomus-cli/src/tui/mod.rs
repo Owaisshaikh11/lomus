@@ -15,7 +15,5 @@ pub use app::{
     AppEffect, AppMessage, ClipboardPort, DirectoryPicker, TuiApp, TuiBackend, run_interactive_tui,
     run_interactive_tui_with_options,
 };
-pub use effect_runner::{
-    EffectDrainReport, TuiEffectRunner, spawn_effect, spawn_effect_with_progress,
-};
+pub use effect_runner::{EffectDrainReport, TuiEffectRunner};
 pub use sync_coordinator::{ActiveSync, SyncCoordinator, SyncOrigin};

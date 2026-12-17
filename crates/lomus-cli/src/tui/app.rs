@@ -438,7 +438,7 @@ impl TuiApp {
     pub fn onboarding_animation_settled(&self) -> bool {
         self.onboarding
             .as_ref()
-            .is_none_or(|o| o.state.anim_settled)
+            .is_none_or(OnboardingWorkflow::is_animation_settled)
     }
 
     pub fn tick(&mut self, now: Instant) {
@@ -490,7 +490,7 @@ impl TuiApp {
                         view: self.active_view,
                         pane: self.library.focus(),
                         batch_active: false,
-                        onboarding_stage: Some(onboarding.state.stage),
+                        onboarding_stage: Some(onboarding.stage()),
                         mode: &self.mode,
                         theme: self.theme,
                     },
@@ -1078,7 +1078,7 @@ pub async fn run_interactive_tui_with_options(
         reduced_motion,
     )?;
     if let Some(onboarding) = app.onboarding.as_mut() {
-        onboarding.state.apply_env_defaults();
+        onboarding.apply_env_defaults();
     }
 
     let mut terminal = ratatui::init();
