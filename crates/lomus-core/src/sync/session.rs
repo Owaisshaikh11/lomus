@@ -76,18 +76,16 @@ impl fmt::Debug for SessionAdapters {
 
 /// Per-run options for [`SyncSession::sync_with`] that never override session adapters.
 #[derive(Default)]
-pub struct SyncRunOptions<'a> {
+pub struct SyncRunOptions {
     pub sync_mode: Option<SyncMode>,
-    pub reconcile_confirm: Option<&'a (dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
     pub progress: Option<SyncObserver>,
     pub cancel: Option<SyncCancelToken>,
 }
 
-impl fmt::Debug for SyncRunOptions<'_> {
+impl fmt::Debug for SyncRunOptions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SyncRunOptions")
             .field("sync_mode", &self.sync_mode)
-            .field("has_reconcile_confirm", &self.reconcile_confirm.is_some())
             .field("has_progress", &self.progress.is_some())
             .field("has_cancel", &self.cancel.is_some())
             .finish()
@@ -303,16 +301,13 @@ impl SyncSession {
     }
 
     /// Runs a full trigger-first sync session with per-run [`SyncRunOptions`] while preserving session adapters.
-    pub async fn sync_with(&self, opts: SyncRunOptions<'_>) -> Result<SyncSummary, CoreError> {
+    pub async fn sync_with(&self, opts: SyncRunOptions) -> Result<SyncSummary, CoreError> {
         run_sync(&self.inner, opts).await
     }
 
     /// Runs a non-blocking sync session that pauses before mutating DB or disk when seed
     /// reconciliation confirmation is needed.
-    pub async fn sync_interactive(
-        &self,
-        opts: SyncRunOptions<'_>,
-    ) -> Result<SyncOutcome, CoreError> {
+    pub async fn sync_interactive(&self, opts: SyncRunOptions) -> Result<SyncOutcome, CoreError> {
         run_sync_interactive(&self.inner, opts).await
     }
 
@@ -320,7 +315,7 @@ impl SyncSession {
     pub async fn apply_seed_reconciliation_and_sync(
         &self,
         plan: SeedReconcilePlan,
-        opts: SyncRunOptions<'_>,
+        opts: SyncRunOptions,
     ) -> Result<SyncSummary, CoreError> {
         apply_seed_reconciliation_and_sync(&self.inner, plan, opts).await
     }

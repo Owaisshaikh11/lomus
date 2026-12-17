@@ -17,7 +17,7 @@ const EMA_ALPHA: f64 = 0.35;
 /// Origin of the active sync run (onboarding Stage 4 or background View 1–4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncOrigin {
-    FirstRun,
+    Onboarding,
     Background,
 }
 
@@ -849,8 +849,12 @@ mod tests {
     #[test]
     fn eta_respects_warmup_and_computes_ema_after_threshold() {
         let t0 = Instant::now();
-        let mut live =
-            SyncLiveState::new_at(SyncOrigin::FirstRun, SyncPhase::ScanningLibrary, false, t0);
+        let mut live = SyncLiveState::new_at(
+            SyncOrigin::Onboarding,
+            SyncPhase::ScanningLibrary,
+            false,
+            t0,
+        );
 
         // Before warm-up (< 1.5s), ETA stays suppressed even if items advance.
         live.apply_event(

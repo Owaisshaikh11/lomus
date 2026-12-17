@@ -1,4 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use lomus_cli::tui::SyncOrigin;
 use lomus_cli::tui::app::{
     AppEffect, AppMessage, TuiApp, TuiBackend, spawn_effect, spawn_effect_with_progress,
 };
@@ -232,7 +233,7 @@ fn strict_input_isolation_and_live_filter() {
     type_str(&mut app, "qjs1");
     assert!(!app.should_quit);
     assert_eq!(app.active_view, ActiveView::Library);
-    assert!(app.sync_in_flight_req_id.is_none());
+    assert!(!app.sync.is_in_flight());
     assert_eq!(app.filter_input.value, "qjs1");
     assert_eq!(app.filtered_track_indices.len(), 0);
 
@@ -332,7 +333,7 @@ fn space_ignores_repeat_and_morphing_batch_editor_applies_across_breakpoints() {
     // Modal input isolation inside EditField: q/j///s stay inside text buffer and do not trigger global shortcuts!
     type_str(&mut app, "q/s j ");
     assert!(!app.should_quit);
-    assert!(app.sync_in_flight_req_id.is_none());
+    assert!(!app.sync.is_in_flight());
     let edit_frame = render_text(&app, 140, 40);
     assert!(edit_frame.contains("[EDIT]"));
     // Discard unsaved field edit with Esc and re-enter with clean Miles Davis value.
@@ -393,15 +394,15 @@ async fn async_sync_with_server_and_monotonic_request_id_discards_stale_snapshot
 
     // Trigger background sync via 's'.
     let effect = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
-    assert!(matches!(effect, AppEffect::RunSync { .. }));
-    assert!(app.sync_in_flight_req_id.is_some());
+    assert!(matches!(effect, AppEffect::RunInteractiveSync { .. }));
+    assert!(app.sync.is_in_flight());
 
     let (tx, mut rx) = mpsc::unbounded_channel();
     spawn_effect(&app.backend, &tx, effect);
     let msg = rx.recv().await.unwrap();
     app.apply_message(msg);
 
-    assert!(app.sync_in_flight_req_id.is_none());
+    assert!(!app.sync.is_in_flight());
     assert!(app.data.last_pulled_seq > 0);
     assert_eq!(app.data.pending_outbox_count, 0);
     assert_eq!(h.server.snapshot().tracks.len(), 4);
@@ -672,10 +673,10 @@ async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
     assert_eq!(app.filter_input.value, "blue");
     assert!(app.selected_track_ids.contains(&selected_id));
 
-    // Press 's' to initiate background sync while keeping RunSync in flight.
+    // Press 's' to initiate background sync while keeping RunInteractiveSync in flight.
     let eff = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
-    assert!(matches!(eff, AppEffect::RunSync { .. }));
-    let req_id = app.sync_in_flight_req_id.expect("sync_in_flight_req_id");
+    assert!(matches!(eff, AppEffect::RunInteractiveSync { .. }));
+    let req_id = app.sync.active_request_id().expect("active sync req_id");
 
     // Emit determinate DownloadingTracks event -> Top Bar badge + 1-line Strip in View 1,
     // and triggers the initial non-blocking LoadSnapshot live refresh.
@@ -767,7 +768,7 @@ async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
     assert!(matches!(app.mode, InputMode::Browse));
 
     // q opens ConfirmCancelSync ([Keep Syncing] default); Tab + Enter sets cancel token and awaits clean SyncCancelled quit.
-    let cancel_token = app.active_sync_cancel.clone().unwrap();
+    let cancel_token = app.sync.active_cancel_token().cloned().unwrap();
     app.handle_key_event(press(KeyCode::Char('q')));
     assert!(matches!(
         app.mode,
@@ -785,6 +786,7 @@ async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
         request_id: req_id,
         result: Err(CoreError::SyncCancelled.to_string()),
         refreshed,
+        probe: None,
     });
     assert!(app.should_quit);
     // An older in-flight LoadSnapshot reply arriving after SyncFinished must be ignored.
@@ -852,7 +854,7 @@ async fn tui_sync_streams_live_progress_with_spawn_effect_with_progress(pool: Pg
     spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
 
     let mut seen_progress = 0usize;
-    while app.sync_in_flight_req_id.is_some() {
+    while app.sync.is_in_flight() {
         let msg = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
             .await
             .expect("timeout waiting for RunSync live progress")
@@ -872,4 +874,102 @@ async fn tui_sync_streams_live_progress_with_spawn_effect_with_progress(pool: Pg
     let after = render_text(&app, 120, 40);
     assert!(after.contains("Synced"));
     assert!(after.contains("live_stream.flac"));
+}
+
+#[tokio::test]
+async fn background_sync_triggers_seed_reconcile_modal_and_applies_on_confirm() {
+    let server = MemoryCatalogServer::new();
+    let discovery = Arc::new(MemoryDeviceDiscovery::new());
+
+    // Device A seeds 1 track into the catalog.
+    let tmp_a = TempDir::new().unwrap();
+    let lib_a = tmp_a.path().join("lib_a");
+    fs::create_dir_all(&lib_a).unwrap();
+    write_minimal_flac(&lib_a.join("Favorites").join("Anthem.flac"), [0x77; 16]);
+    let dev_a_id = Uuid::new_v4();
+    server.register_device(dev_a_id, "device-a", "linux");
+    let store_a = LocalStore::open(tmp_a.path().join("a.db")).unwrap();
+    store_a
+        .set_device_registration(dev_a_id, "https://memory.catalog.test", &lib_a)
+        .unwrap();
+    store_a.set_sync_mode(SyncMode::LocalOnly).unwrap();
+    let creds_a: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    creds_a.save_token(dev_a_id, "tok-a").unwrap();
+    let session_a = SyncSession::open_with(
+        store_a,
+        creds_a,
+        SessionAdapters {
+            remote: Some(Arc::new(server.connect(dev_a_id))),
+            fs_ops: Arc::new(RealFsOps),
+            discovery: discovery.clone(),
+            ..SessionAdapters::default()
+        },
+    )
+    .unwrap();
+    session_a.scan_library().unwrap();
+    session_a.sync().await.unwrap();
+
+    // Device B is already initialized (last_pulled_seq == 0) with a pre-placed USB seed file on disk.
+    let tmp_b = TempDir::new().unwrap();
+    let lib_b = tmp_b.path().join("lib_b");
+    let seed_file = lib_b.join("USB_Dump").join("01_wrong_name.flac");
+    write_minimal_flac(&seed_file, [0x77; 16]);
+    let dev_b_id = Uuid::new_v4();
+    server.register_device(dev_b_id, "device-b", "linux");
+    let store_b = LocalStore::open(tmp_b.path().join("b.db")).unwrap();
+    store_b
+        .set_device_registration(dev_b_id, "https://memory.catalog.test", &lib_b)
+        .unwrap();
+    store_b.set_sync_mode(SyncMode::LocalOnly).unwrap();
+    let creds_b: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
+    creds_b.save_token(dev_b_id, "tok-b").unwrap();
+
+    let mut backend_b = TuiBackend::from_store(store_b, creds_b);
+    backend_b.remote_override = Some(Arc::new(server.connect(dev_b_id)));
+    backend_b.discovery_override = Some(discovery);
+    let mut app = TuiApp::new(backend_b, Theme::new(false), 120, 40).unwrap();
+    assert!(!app.is_onboarding());
+
+    // Pressing 's' in Library invokes sync_interactive -> ConfirmSeedReconcile modal!
+    let eff = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
+    assert!(matches!(eff, AppEffect::RunInteractiveSync { .. }));
+    assert_eq!(app.sync.active_origin(), Some(SyncOrigin::Background));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    spawn_effect(&app.backend, &tx, eff);
+    let msg = rx.recv().await.unwrap();
+    assert!(app.apply_message(msg).is_none());
+    assert!(matches!(
+        app.mode,
+        InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
+            confirm_focused: false,
+            ..
+        })
+    ));
+    assert!(app.sync.pending_reconcile_plan.is_some());
+
+    // Pressing Enter on default [Cancel] aborts without mutating disk or seq.
+    assert!(app.handle_key_event(press(KeyCode::Enter)).is_none());
+    assert!(seed_file.is_file());
+    assert_eq!(app.data.last_pulled_seq, 0);
+    assert!(app.sync.pending_reconcile_plan.is_none());
+
+    // Re-trigger 's', switch focus to [Apply Reconciliation], and confirm!
+    let eff2 = app.handle_key_event(press(KeyCode::Char('s'))).unwrap();
+    spawn_effect(&app.backend, &tx, eff2);
+    let msg2 = rx.recv().await.unwrap();
+    app.apply_message(msg2);
+    app.handle_key_event(press(KeyCode::Tab));
+    let apply_eff = app.handle_key_event(press(KeyCode::Enter)).unwrap();
+    assert!(matches!(
+        apply_eff,
+        AppEffect::ApplySeedReconcileAndSync { .. }
+    ));
+    spawn_effect(&app.backend, &tx, apply_eff);
+    let done_msg = rx.recv().await.unwrap();
+    app.apply_message(done_msg);
+
+    assert!(!app.sync.is_in_flight());
+    assert!(app.data.last_pulled_seq > 0);
+    assert!(lib_b.join("Favorites").join("Anthem.flac").is_file());
+    assert!(!seed_file.exists());
 }

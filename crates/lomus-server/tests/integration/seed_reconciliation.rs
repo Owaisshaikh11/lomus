@@ -1,7 +1,7 @@
 use lomus_core::{
     CatalogSnapshotResponse, CoreError, CredentialStore, DeviceDiscovery, InitOptions, LocalStore,
     MemoryCredentialStore, MemoryDeviceDiscovery, PairOptions, PendingBlobsResponse, ServeOptions,
-    SessionAdapters, SyncRunOptions, SyncSession, inspect_audio_file,
+    SessionAdapters, SyncOutcome, SyncRunOptions, SyncSession, inspect_audio_file,
 };
 use lomus_server::{ServerConfig, router};
 use sqlx::PgPool;
@@ -469,24 +469,25 @@ async fn sync_auto_triggers_seed_reconciliation_when_last_pulled_seq_zero_and_ca
         .await
         .unwrap();
 
-    let confirmed_called = std::sync::atomic::AtomicBool::new(false);
+    let plan = match session_b
+        .sync_interactive(SyncRunOptions::default())
+        .await
+        .unwrap()
+    {
+        SyncOutcome::NeedsSeedReconcileConfirm(plan) => plan,
+        SyncOutcome::Completed(_) => panic!("expected seed reconciliation confirmation"),
+    };
+    assert_eq!(plan.summary.matched_tracks, 1);
+    assert_eq!(plan.summary.tombstoned_files, 1);
+    assert_eq!(plan.summary.unknown_files, 1);
+
     let summary = session_b
-        .sync_with(SyncRunOptions {
-            reconcile_confirm: Some(&|s| {
-                confirmed_called.store(true, std::sync::atomic::Ordering::SeqCst);
-                assert_eq!(s.matched_tracks, 1);
-                assert_eq!(s.tombstoned_files, 1);
-                assert_eq!(s.unknown_files, 1);
-                true
-            }),
-            ..SyncRunOptions::default()
-        })
+        .apply_seed_reconciliation_and_sync(plan, SyncRunOptions::default())
         .await
         .unwrap();
 
     serve_session.shutdown().await;
 
-    assert!(confirmed_called.load(std::sync::atomic::Ordering::SeqCst));
     let reconcile = summary
         .seed_reconcile
         .expect("seed reconciliation should auto-trigger");
@@ -526,14 +527,13 @@ async fn sync_auto_reconcile_aborts_cleanly_when_confirmation_declined(pool: PgP
         _remote_track_id,
     ) = setup_catalog_with_live_tombstone_and_remote_track(pool).await;
 
-    let res = session_b
-        .sync_with(SyncRunOptions {
-            reconcile_confirm: Some(&|_| false),
-            ..SyncRunOptions::default()
-        })
-        .await;
-
-    assert!(matches!(res, Err(CoreError::ReconcileAborted)));
+    // Declining interactive Seed Reconciliation (dropping the plan) leaves disk and cursor untouched.
+    let outcome = session_b
+        .sync_interactive(SyncRunOptions::default())
+        .await
+        .unwrap();
+    assert!(matches!(outcome, SyncOutcome::NeedsSeedReconcileConfirm(_)));
+    drop(outcome);
     assert_eq!(store_b.get_last_pulled_seq().unwrap(), 0);
     assert!(
         lib_b

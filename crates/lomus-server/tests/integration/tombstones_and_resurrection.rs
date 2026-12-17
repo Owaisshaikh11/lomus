@@ -1165,7 +1165,7 @@ fn test_session_adapters(
     }
 }
 
-fn cloud_only_sync_opts() -> SyncRunOptions<'static> {
+fn cloud_only_sync_opts() -> SyncRunOptions {
     SyncRunOptions {
         sync_mode: Some(SyncMode::CloudOnly),
         ..SyncRunOptions::default()

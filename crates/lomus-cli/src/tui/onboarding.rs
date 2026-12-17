@@ -10,7 +10,7 @@ use super::text::{
 use super::theme::{Theme, glyphs};
 use super::wordmark::{WORDMARK_ANIM_MS, cached_raster, render_wordmark};
 use chrono::{DateTime, Utc};
-use lomus_core::{SeedReconcilePlan, SeedReconcileSummary, is_supported_audio_file};
+use lomus_core::{SeedReconcileSummary, is_supported_audio_file};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::Modifier;
@@ -112,7 +112,6 @@ pub struct MintedPairQr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadySyncStatus {
     Idle,
-    Planning,
     Syncing,
     Done(String),
     Error(String),
@@ -147,7 +146,6 @@ pub struct OnboardingState {
     pub qr_now: DateTime<Utc>,
     pub ready_choice: usize,
     pub sync_status: ReadySyncStatus,
-    pub pending_reconcile_plan: Option<SeedReconcilePlan>,
     pub catalog_seq: i64,
     pub replayed_from_initialized: bool,
 }
@@ -191,7 +189,6 @@ impl OnboardingState {
             qr_now: Utc::now(),
             ready_choice: 0,
             sync_status: ReadySyncStatus::Idle,
-            pending_reconcile_plan: None,
             catalog_seq: 0,
             replayed_from_initialized,
         }
@@ -294,10 +291,7 @@ impl OnboardingState {
         (self.stage == OnboardingStage::PostInitGate && self.qr.is_some())
             || self.connect_in_flight
             || self.mint_in_flight
-            || matches!(
-                self.sync_status,
-                ReadySyncStatus::Planning | ReadySyncStatus::Syncing
-            )
+            || matches!(self.sync_status, ReadySyncStatus::Syncing)
     }
 
     pub fn form_field_value(&self, field: OnboardingFormField) -> &str {
@@ -1727,7 +1721,7 @@ fn render_stage_ready_sync_card(
     theme: Theme,
 ) {
     let title = match &state.sync_status {
-        ReadySyncStatus::Planning | ReadySyncStatus::Syncing => " FIRST-RUN SYNC ",
+        ReadySyncStatus::Syncing => " FIRST-RUN SYNC ",
         ReadySyncStatus::Done(_) => " SYNC COMPLETE ",
         ReadySyncStatus::Error(_) => " SYNC INTERRUPTED ",
         ReadySyncStatus::Idle => " FIRST-RUN SYNC ",
@@ -1760,7 +1754,7 @@ fn render_stage_ready_sync_card(
 
     lines.push(Line::default());
     match &state.sync_status {
-        ReadySyncStatus::Planning | ReadySyncStatus::Syncing => {
+        ReadySyncStatus::Syncing => {
             lines.push(Line::from(vec![
                 Span::styled(format!("{} ", glyphs::FOCUS), theme.accent),
                 Span::styled("[b] Run in Background & Open Library", theme.accent_soft),
@@ -2009,9 +2003,7 @@ fn render_onboarding_footer(
         },
         OnboardingStage::PostInitGate => ("↑↓ select · Enter confirm · c copy URI", "Esc Back"),
         OnboardingStage::DeviceReady => match state.sync_status {
-            ReadySyncStatus::Planning | ReadySyncStatus::Syncing => {
-                ("b Run in Background & Open Library · ? Help", "q Cancel")
-            }
+            ReadySyncStatus::Syncing => ("b Run in Background & Open Library · ? Help", "q Cancel"),
             ReadySyncStatus::Done(_) => ("Enter Open Library · l Library · ? Help", "q Quit"),
             ReadySyncStatus::Error(_) => ("Enter Retry Sync · l Open Library · ? Help", "q Quit"),
             ReadySyncStatus::Idle => ("Enter Seed Reconciliation · l Open Library", "q Quit"),

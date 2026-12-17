@@ -6,7 +6,7 @@ use lomus_cli::tui::onboarding::{
 };
 use lomus_cli::tui::state::{InputMode, ModalKind};
 use lomus_cli::tui::theme::Theme;
-use lomus_cli::tui::{ClipboardPort, DirectoryPicker, TuiApp, TuiBackend};
+use lomus_cli::tui::{ClipboardPort, DirectoryPicker, SyncOrigin, TuiApp, TuiBackend};
 use lomus_cli::{Cli, Command, DesktopCredentialStore};
 use lomus_core::{
     BatchTrackUpdate, CredentialStore, InitOptions, LocalStore, MemoryCatalogServer,
@@ -566,11 +566,11 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
     assert!(!t_ready.contains("replay"));
     assert!(!t_ready.contains("[NORMAL]"));
 
-    // Press Enter on clean empty Library -> plans + runs first sync without Confirm modal.
+    // Press Enter on clean empty Library -> runs interactive sync without Confirm modal.
     let sync_eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(matches!(
         sync_eff,
-        Some(AppEffect::PlanOnboardingReconcile { .. })
+        Some(AppEffect::RunInteractiveSync { .. })
     ));
     run_effects(&backend, &mut app, sync_eff).await;
 
@@ -672,11 +672,11 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     assert!(!t_ready.contains("synced"));
     assert!(!t_ready.contains("Pair another Device now"));
 
-    // Press Enter -> PlanOnboardingReconcile opens ADR-0009 modal with [Cancel] default focus.
+    // Press Enter -> RunInteractiveSync opens ADR-0009 modal with [Cancel] default focus.
     let plan_eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(matches!(
         plan_eff,
-        Some(AppEffect::PlanOnboardingReconcile { .. })
+        Some(AppEffect::RunInteractiveSync { .. })
     ));
     run_effects(&backend2, &mut app, plan_eff).await;
 
@@ -700,7 +700,7 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     let apply_eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(matches!(
         apply_eff,
-        Some(AppEffect::ApplyOnboardingReconcile { .. })
+        Some(AppEffect::ApplySeedReconcileAndSync { .. })
     ));
     run_effects(&backend2, &mut app, apply_eff).await;
 
@@ -723,13 +723,14 @@ fn stage4_sync_status_card_sanitization_no_color_and_breakpoints() {
         TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
     app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
 
-    // Trigger Stage 4 first sync when last_pulled_seq == 0 -> Planning Seed Reconciliation.
+    // Trigger Stage 4 first sync -> RunInteractiveSync owned by SyncCoordinator.
     let eff = app.handle_key_event(press(KeyCode::Enter));
-    assert!(matches!(
-        eff,
-        Some(AppEffect::PlanOnboardingReconcile { .. })
-    ));
-    let req_id = app.onboarding_req_id.expect("onboarding_req_id");
+    assert!(matches!(eff, Some(AppEffect::RunInteractiveSync { .. })));
+    let req_id = app
+        .sync
+        .active_request_id()
+        .expect("active sync request_id");
+    assert!(app.onboarding_req_id.is_none());
 
     let (t_plan, _) = render_frame(&app, 120, 40);
     assert!(t_plan.contains("FIRST-RUN SYNC"));
@@ -829,10 +830,12 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
         TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
     app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
 
-    // Start Planning -> emit live ScanningLibrary progress, then hand off via [b].
+    // Start interactive sync -> emit live ScanningLibrary progress, then hand off via [b].
     let eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(eff.is_some());
-    let req_id = app.onboarding_req_id.expect("onboarding req id");
+    assert!(app.onboarding_req_id.is_none());
+    let req_id = app.sync.active_request_id().expect("active sync req id");
+    assert_eq!(app.sync.active_origin(), Some(SyncOrigin::Onboarding));
     app.apply_message(AppMessage::SyncProgress {
         request_id: req_id,
         event: SyncProgressEvent {
@@ -849,7 +852,8 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
     assert!(app.handle_key_event(press(KeyCode::Char('b'))).is_none());
     assert!(!app.is_onboarding());
     assert!(app.onboarding_req_id.is_none());
-    assert_eq!(app.sync_in_flight_req_id, Some(req_id));
+    assert_eq!(app.sync.active_request_id(), Some(req_id));
+    assert_eq!(app.sync.active_origin(), Some(SyncOrigin::Background));
     assert!(
         app.data
             .tracks
@@ -861,15 +865,15 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
     assert!(t_shell.contains("early_scan.flac"));
     assert!(t_shell.contains("Hashing") || t_shell.contains("33%"));
 
-    // Terminal OnboardingSyncFinished routes cleanly into background completion.
+    // Terminal SyncFinished routes cleanly into background completion.
     let refreshed = app.backend.load_library_data().map_err(|e| e.to_string());
-    app.apply_message(AppMessage::OnboardingSyncFinished {
+    app.apply_message(AppMessage::SyncFinished {
         request_id: req_id,
         result: Ok("Synced ok".to_string()),
         refreshed,
         probe: None,
     });
-    assert!(app.sync_in_flight_req_id.is_none());
+    assert!(!app.sync.is_in_flight());
     assert!(render_frame(&app, 120, 40).0.contains("Synced ok"));
 
     // Verify [l] also performs background handoff when in Stage 4 Syncing.
@@ -878,10 +882,12 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
             .unwrap();
     app_l.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
     let _ = app_l.handle_key_event(press(KeyCode::Enter));
-    let req_l = app_l.onboarding_req_id.expect("req_l");
+    let req_l = app_l.sync.active_request_id().expect("req_l");
+    assert_eq!(app_l.sync.active_origin(), Some(SyncOrigin::Onboarding));
     assert!(app_l.handle_key_event(press(KeyCode::Char('l'))).is_none());
     assert!(!app_l.is_onboarding());
-    assert_eq!(app_l.sync_in_flight_req_id, Some(req_l));
+    assert_eq!(app_l.sync.active_request_id(), Some(req_l));
+    assert_eq!(app_l.sync.active_origin(), Some(SyncOrigin::Background));
 }
 
 #[test]
@@ -892,8 +898,8 @@ fn stage4_mid_sync_error_recovery_and_cancel_modal() {
     app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
 
     let _ = app.handle_key_event(press(KeyCode::Enter));
-    let req_id = app.onboarding_req_id.unwrap();
-    let cancel_token = app.active_sync_cancel.clone().unwrap();
+    let req_id = app.sync.active_request_id().unwrap();
+    let cancel_token = app.sync.active_cancel_token().cloned().unwrap();
 
     // q opens ConfirmCancelSync with [Keep Syncing] default; Enter leaves sync alive.
     assert!(app.handle_key_event(press(KeyCode::Char('q'))).is_none());
@@ -925,7 +931,7 @@ fn stage4_mid_sync_error_recovery_and_cancel_modal() {
         },
     });
     let refreshed = app.backend.load_library_data().map_err(|e| e.to_string());
-    app.apply_message(AppMessage::OnboardingSyncFinished {
+    app.apply_message(AppMessage::SyncFinished {
         request_id: req_id,
         result: Err("connection reset by server".to_string()),
         refreshed,
@@ -940,7 +946,7 @@ fn stage4_mid_sync_error_recovery_and_cancel_modal() {
     // Retrying via Enter starts a fresh sync, then Esc -> Tab -> Enter triggers cancel token + second q force-quits.
     let retry_eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(retry_eff.is_some());
-    let retry_token = app.active_sync_cancel.clone().unwrap();
+    let retry_token = app.sync.active_cancel_token().cloned().unwrap();
     app.handle_key_event(press(KeyCode::Esc));
     app.handle_key_event(press(KeyCode::Tab));
     app.handle_key_event(press(KeyCode::Enter));
