@@ -279,7 +279,6 @@ impl OnboardingState {
         (self.stage == OnboardingStage::PostInitGate && self.qr.is_some())
             || self.connect_in_flight
             || self.mint_in_flight
-            || matches!(self.sync_status, ReadySyncStatus::Syncing)
     }
 
     pub fn form_field_value(&self, field: OnboardingFormField) -> &str {
