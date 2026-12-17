@@ -1762,3 +1762,159 @@ fn sync_session_create_playlist_routes_directory_creation_through_fs_ops() {
     assert!(!lib_root.join("Blocked Folder").exists());
     assert_eq!(store.pending_outbox().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn sync_interactive_pauses_before_mutating_and_apply_completes_sync() {
+    use lomus_core::{SyncOutcome, SyncPhase, SyncProgressEvent};
+
+    let tmp = TempDir::new().unwrap();
+    let lib_root = tmp.path().join("lib");
+    let file_a = lib_root.join("Incoming").join("Matched.flac");
+    write_minimal_flac(&file_a, [0x66; 16]);
+    let hash_a = inspect_audio_file(&file_a).unwrap().stream_hash;
+
+    let now = Utc::now();
+    let device_id = Uuid::new_v4();
+    let playlist_id = Uuid::new_v4();
+    let track_id = Uuid::new_v4();
+    let state = SpyRemoteState {
+        snapshot: Some(CatalogSnapshotResponse {
+            current_seq: 5,
+            playlists: vec![Playlist {
+                playlist_id,
+                name: "CatalogMix".to_string(),
+                name_edited_at: now,
+                name_edited_by: device_id,
+                version: 1,
+                deleted_at: None,
+                deleted_by: None,
+            }],
+            tracks: vec![Track {
+                track_id,
+                codec: "flac".to_string(),
+                stream_hash: hash_a,
+                byte_size: 42,
+                duration_ms: Some(1000),
+                sample_rate_hz: Some(44100),
+                channels: Some(2),
+                bit_depth: Some(16),
+                canonical_filename: "Matched.flac".to_string(),
+                filename_edited_at: now,
+                filename_edited_by: device_id,
+                blob_state: "present".to_string(),
+                date_added: now,
+                version: 1,
+                deleted_at: None,
+                deleted_by: None,
+            }],
+            playlist_memberships: vec![PlaylistMembership {
+                playlist_id,
+                track_id,
+                added_at: now,
+                added_by: device_id,
+                version: 1,
+                deleted_at: None,
+                deleted_by: None,
+            }],
+            track_tags: Vec::new(),
+            cover_art_blobs: Vec::new(),
+            sync_conflicts: Vec::new(),
+            duplicate_ignores: Vec::new(),
+            tombstoned_tracks: Vec::new(),
+        }),
+        deltas_queue: VecDeque::from([CatalogDeltasResponse {
+            current_seq: 5,
+            deltas: Vec::new(),
+        }]),
+        ..Default::default()
+    };
+
+    let spy = Arc::new(SpyCatalogRemote::with_state(state));
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let creds = Arc::new(MemoryCredentialStore::new());
+    store
+        .set_device_registration(device_id, "https://catalog.example.test", &lib_root)
+        .unwrap();
+    creds.save_token(device_id, "tok-interactive").unwrap();
+    let session = SyncSession::open_with(
+        store.clone(),
+        creds,
+        SessionAdapters {
+            remote: Some(spy),
+            discovery: Arc::new(MemoryDeviceDiscovery::new()),
+            ..SessionAdapters::default()
+        },
+    )
+    .unwrap();
+
+    let plan = match session
+        .sync_interactive(SyncRunOptions::default())
+        .await
+        .unwrap()
+    {
+        SyncOutcome::NeedsSeedReconcileConfirm(plan) => plan,
+        SyncOutcome::Completed(_) => panic!("expected NeedsSeedReconcileConfirm"),
+    };
+    assert_eq!(plan.summary.matched_tracks, 1);
+
+    // Pause must occur before any DB or disk mutation.
+    assert_eq!(store.get_last_pulled_seq().unwrap(), 0);
+    assert!(store.list_local_files().unwrap().is_empty());
+    assert!(store.pending_outbox().unwrap().is_empty());
+    assert!(file_a.exists());
+    assert!(!lib_root.join("CatalogMix").join("Matched.flac").exists());
+
+    let events = Arc::new(Mutex::new(Vec::<SyncProgressEvent>::new()));
+    let sink = events.clone();
+    let summary = session
+        .apply_seed_reconciliation_and_sync(
+            plan,
+            SyncRunOptions {
+                progress: Some(Arc::new(move |ev| {
+                    sink.lock().unwrap().push(ev);
+                })),
+                ..SyncRunOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let outcome = summary
+        .seed_reconcile
+        .as_ref()
+        .expect("seed_reconcile outcome");
+    assert_eq!(outcome.summary.matched_tracks, 1);
+    assert_eq!(summary.last_pulled_seq, 5);
+    assert_eq!(store.get_last_pulled_seq().unwrap(), 5);
+    assert!(lib_root.join("CatalogMix").join("Matched.flac").exists());
+
+    let recorded = events.lock().unwrap();
+    assert!(recorded.iter().any(|e| e.phase == SyncPhase::ApplyingSeed));
+    assert!(recorded.iter().any(|e| e.phase == SyncPhase::CleaningUp));
+}
+
+#[tokio::test]
+async fn sync_interactive_completes_directly_when_seed_reconcile_not_needed() {
+    use lomus_core::SyncOutcome;
+
+    let tmp = TempDir::new().unwrap();
+    let fs_ops = Arc::new(RecordingFsOps::default());
+    let remote = Arc::new(SpyCatalogRemote::default());
+    let discovery = Arc::new(MemoryDeviceDiscovery::default());
+    let (session, _store, _creds, _device_id, _lib_root) =
+        open_test_session(&tmp, remote, fs_ops, discovery);
+
+    let outcome = session
+        .sync_interactive(SyncRunOptions::default())
+        .await
+        .unwrap();
+    match outcome {
+        SyncOutcome::Completed(summary) => {
+            assert!(summary.seed_reconcile.is_none());
+            assert_eq!(summary.last_pulled_seq, 0);
+        }
+        SyncOutcome::NeedsSeedReconcileConfirm(_) => {
+            panic!("empty library should not require seed reconcile confirmation")
+        }
+    }
+}

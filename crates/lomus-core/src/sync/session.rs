@@ -13,8 +13,8 @@ use super::seed_reconcile::{
     reconcile_seed_library_with,
 };
 use super::{
-    LoadedSyncIdentity, SyncDiskContext, SyncSummary, TransferRetryPolicy, load_sync_identity,
-    run_sync,
+    LoadedSyncIdentity, SyncDiskContext, SyncOutcome, SyncSummary, TransferRetryPolicy,
+    apply_seed_reconciliation_and_sync, load_sync_identity, run_sync, run_sync_interactive,
 };
 use crate::audio::CoverArtData;
 use crate::credentials::CredentialStore;
@@ -305,6 +305,24 @@ impl SyncSession {
     /// Runs a full trigger-first sync session with per-run [`SyncRunOptions`] while preserving session adapters.
     pub async fn sync_with(&self, opts: SyncRunOptions<'_>) -> Result<SyncSummary, CoreError> {
         run_sync(&self.inner, opts).await
+    }
+
+    /// Runs a non-blocking sync session that pauses before mutating DB or disk when seed
+    /// reconciliation confirmation is needed.
+    pub async fn sync_interactive(
+        &self,
+        opts: SyncRunOptions<'_>,
+    ) -> Result<SyncOutcome, CoreError> {
+        run_sync_interactive(&self.inner, opts).await
+    }
+
+    /// Applies a confirmed [`SeedReconcilePlan`] and finishes Phase 5 blob transfer and cleanup.
+    pub async fn apply_seed_reconciliation_and_sync(
+        &self,
+        plan: SeedReconcilePlan,
+        opts: SyncRunOptions<'_>,
+    ) -> Result<SyncSummary, CoreError> {
+        apply_seed_reconciliation_and_sync(&self.inner, plan, opts).await
     }
 
     /// Builds a non-mutating seed reconciliation plan from `GET /catalog/snapshot` and `<Library Root>`.

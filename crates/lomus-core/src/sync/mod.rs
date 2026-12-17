@@ -63,6 +63,15 @@ impl TransferRetryPolicy {
     }
 }
 
+/// Outcome of [`SyncSession::sync_interactive`].
+#[derive(Debug, Clone)]
+pub enum SyncOutcome {
+    /// Sync completed all phases (including standard sync or auto seed reconciliation).
+    Completed(SyncSummary),
+    /// Initial seed reconciliation is required and paused before mutating DB or disk.
+    NeedsSeedReconcileConfirm(SeedReconcilePlan),
+}
+
 /// Summary returned by [`SyncSession::sync`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SyncSummary {
@@ -105,18 +114,81 @@ async fn run_scan_step(
     .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))?
 }
 
+fn resolve_sync_mode(
+    session: &SyncSessionInner,
+    override_mode: Option<SyncMode>,
+) -> Result<SyncMode, CoreError> {
+    match override_mode {
+        Some(mode) => Ok(mode),
+        None => session.store.get_sync_mode(),
+    }
+}
+
 pub(super) async fn run_sync(
     session: &SyncSessionInner,
     opts: SyncRunOptions<'_>,
 ) -> Result<SyncSummary, CoreError> {
     let reporter = SyncReporter::new(opts.progress, opts.cancel);
     reporter.check_cancelled()?;
+    let sync_mode = resolve_sync_mode(session, opts.sync_mode)?;
 
-    let sync_mode = match opts.sync_mode {
-        Some(mode) => mode,
-        None => session.store.get_sync_mode()?,
-    };
+    match run_sync_interactive_with_reporter(session, sync_mode, &reporter).await? {
+        SyncOutcome::Completed(summary) => Ok(summary),
+        SyncOutcome::NeedsSeedReconcileConfirm(plan) => {
+            let confirmed = opts.reconcile_confirm.is_none_or(|cb| cb(&plan.summary));
+            if !confirmed {
+                return Err(CoreError::ReconcileAborted);
+            }
+            let mut disk_ctx = session.disk_context();
+            apply_seed_reconciliation_and_sync_with_reporter(
+                session,
+                sync_mode,
+                plan,
+                0,
+                &mut disk_ctx,
+                &reporter,
+            )
+            .await
+        }
+    }
+}
 
+pub(super) async fn run_sync_interactive(
+    session: &SyncSessionInner,
+    opts: SyncRunOptions<'_>,
+) -> Result<SyncOutcome, CoreError> {
+    let reporter = SyncReporter::new(opts.progress, opts.cancel);
+    reporter.check_cancelled()?;
+    let sync_mode = resolve_sync_mode(session, opts.sync_mode)?;
+    run_sync_interactive_with_reporter(session, sync_mode, &reporter).await
+}
+
+pub(super) async fn apply_seed_reconciliation_and_sync(
+    session: &SyncSessionInner,
+    plan: SeedReconcilePlan,
+    opts: SyncRunOptions<'_>,
+) -> Result<SyncSummary, CoreError> {
+    let reporter = SyncReporter::new(opts.progress, opts.cancel);
+    reporter.check_cancelled()?;
+    let sync_mode = resolve_sync_mode(session, opts.sync_mode)?;
+    let mut disk_ctx = session.disk_context();
+    let drained_fs_ops = drain_pending_fs_ops(&mut disk_ctx)?;
+    apply_seed_reconciliation_and_sync_with_reporter(
+        session,
+        sync_mode,
+        plan,
+        drained_fs_ops,
+        &mut disk_ctx,
+        &reporter,
+    )
+    .await
+}
+
+async fn run_sync_interactive_with_reporter(
+    session: &SyncSessionInner,
+    sync_mode: SyncMode,
+    reporter: &SyncReporter,
+) -> Result<SyncOutcome, CoreError> {
     let mut disk_ctx = session.disk_context();
 
     // 0. Drain deferred sharing-violation operations before scanning new diffs.
@@ -127,7 +199,7 @@ pub(super) async fn run_sync(
     let mut pre_pull_tracks_needing_tags = Vec::new();
     let mut pre_scan_summary = None;
     if !tracks_with_unscanned_disk_edits(&session.store, &session.library_root)?.is_empty() {
-        let (pre_scan, pre_tracks, _) = run_scan_step(session, &reporter).await?;
+        let (pre_scan, pre_tracks, _) = run_scan_step(session, reporter).await?;
         disk_ctx.deferred_count += pre_scan.deferred_fs_ops;
         disk_ctx.warnings.extend(pre_scan.warnings.clone());
         pre_pull_tracks_needing_tags = pre_tracks;
@@ -135,33 +207,95 @@ pub(super) async fn run_sync(
     }
 
     reporter.check_cancelled()?;
-    let (scan, pushed_mutations, pulled_deltas, seed_reconcile) = if let Some(outcome) =
-        maybe_auto_seed_reconcile(
-            &mut disk_ctx,
-            session.remote.as_ref(),
-            opts.reconcile_confirm,
-            &reporter,
-        )
-        .await?
+    if let Some(plan) =
+        plan_auto_seed_reconcile_if_needed(&disk_ctx, session.remote.as_ref(), reporter).await?
     {
-        let pulled = outcome.pulled_entries;
-        (ScanSummary::default(), 0, pulled, Some(outcome))
-    } else {
-        let (scan, pushed, pulled) = run_standard_sync_phases(
-            session,
-            &mut disk_ctx,
-            pre_scan_summary,
-            pre_pull_tracks_needing_tags,
-            &reporter,
-        )
-        .await?;
-        (scan, pushed, pulled, None)
-    };
+        return Ok(SyncOutcome::NeedsSeedReconcileConfirm(plan));
+    }
 
+    let (scan, pushed_mutations, pulled_deltas) = run_standard_sync_phases(
+        session,
+        &mut disk_ctx,
+        pre_scan_summary,
+        pre_pull_tracks_needing_tags,
+        reporter,
+    )
+    .await?;
+
+    let summary = finish_sync_phases(
+        session,
+        &mut disk_ctx,
+        sync_mode,
+        SyncPhaseStats {
+            scan,
+            pushed_mutations,
+            pulled_deltas,
+            drained_fs_ops,
+            seed_reconcile: None,
+        },
+        reporter,
+    )
+    .await?;
+    Ok(SyncOutcome::Completed(summary))
+}
+
+async fn apply_seed_reconciliation_and_sync_with_reporter(
+    session: &SyncSessionInner,
+    sync_mode: SyncMode,
+    plan: SeedReconcilePlan,
+    drained_fs_ops: usize,
+    disk_ctx: &mut SyncDiskContext<'_>,
+    reporter: &SyncReporter,
+) -> Result<SyncSummary, CoreError> {
+    reporter.check_cancelled()?;
+    let outcome = seed_reconcile::apply_seed_reconciliation_with_progress(
+        disk_ctx.store,
+        disk_ctx.library_root,
+        disk_ctx.fs_ops,
+        session.remote.as_ref(),
+        plan,
+        reporter,
+    )
+    .await?;
+    disk_ctx.deferred_count += outcome.deferred_fs_ops;
+    disk_ctx.warnings.extend(outcome.warnings.clone());
+    let pulled_deltas = outcome.pulled_entries;
+
+    finish_sync_phases(
+        session,
+        disk_ctx,
+        sync_mode,
+        SyncPhaseStats {
+            scan: ScanSummary::default(),
+            pushed_mutations: 0,
+            pulled_deltas,
+            drained_fs_ops,
+            seed_reconcile: Some(outcome),
+        },
+        reporter,
+    )
+    .await
+}
+
+struct SyncPhaseStats {
+    scan: ScanSummary,
+    pushed_mutations: usize,
+    pulled_deltas: usize,
+    drained_fs_ops: usize,
+    seed_reconcile: Option<SeedReconcileOutcome>,
+}
+
+async fn finish_sync_phases(
+    session: &SyncSessionInner,
+    disk_ctx: &mut SyncDiskContext<'_>,
+    sync_mode: SyncMode,
+    stats: SyncPhaseStats,
+    reporter: &SyncReporter,
+) -> Result<SyncSummary, CoreError> {
     reporter.check_cancelled()?;
     // 5. Stage pending blobs to R2 (when enabled), download missing audio and Cover Art blobs
     //    via LAN P2P or R2 presigned fallback, verify hashes, place into Playlists, and ack.
-    let phase5 = transfer_missing_blobs(&mut disk_ctx, session, sync_mode, &reporter).await?;
+    let phase5 = transfer_missing_blobs(disk_ctx, session, sync_mode, reporter).await?;
 
     reporter.phase_start(SyncPhase::CleaningUp, None, None, None);
     let _ = session.store.prune_resolved_conflicts(Utc::now())?;
@@ -176,28 +310,27 @@ pub(super) async fn run_sync(
     let last_pulled_seq = session.store.get_last_pulled_seq()?;
     Ok(SyncSummary {
         sync_mode,
-        scan,
-        pushed_mutations,
-        pulled_deltas,
+        scan: stats.scan,
+        pushed_mutations: stats.pushed_mutations,
+        pulled_deltas: stats.pulled_deltas,
         last_pulled_seq,
-        drained_fs_ops,
+        drained_fs_ops: stats.drained_fs_ops,
         deferred_fs_ops: disk_ctx.deferred_count,
         staged_blobs: phase5.staged_blobs,
         downloaded_tracks: phase5.downloaded_tracks,
         downloaded_cover_arts: phase5.downloaded_cover_arts,
         resumed_downloads: phase5.resumed_downloads,
         acked_blobs: phase5.acked_blobs,
-        seed_reconcile,
-        warnings: disk_ctx.warnings,
+        seed_reconcile: stats.seed_reconcile,
+        warnings: std::mem::take(&mut disk_ctx.warnings),
     })
 }
 
-async fn maybe_auto_seed_reconcile(
-    ctx: &mut SyncDiskContext<'_>,
+async fn plan_auto_seed_reconcile_if_needed(
+    ctx: &SyncDiskContext<'_>,
     remote: &dyn CatalogRemote,
-    reconcile_confirm: Option<&(dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
     reporter: &SyncReporter,
-) -> Result<Option<SeedReconcileOutcome>, CoreError> {
+) -> Result<Option<SeedReconcilePlan>, CoreError> {
     let should_check = ctx.store.get_last_pulled_seq()? == 0
         && ctx.store.pending_outbox()?.is_empty()
         && ctx.store.list_local_files()?.is_empty()
@@ -229,23 +362,7 @@ async fn maybe_auto_seed_reconcile(
     if plan.summary.matched_tracks == 0 && plan.summary.tombstoned_files == 0 {
         return Ok(None);
     }
-    let confirmed = reconcile_confirm.is_none_or(|cb| cb(&plan.summary));
-    if !confirmed {
-        return Err(CoreError::ReconcileAborted);
-    }
-
-    let outcome = seed_reconcile::apply_seed_reconciliation_with_progress(
-        ctx.store,
-        ctx.library_root,
-        ctx.fs_ops,
-        remote,
-        plan,
-        reporter,
-    )
-    .await?;
-    ctx.deferred_count += outcome.deferred_fs_ops;
-    ctx.warnings.extend(outcome.warnings.clone());
-    Ok(Some(outcome))
+    Ok(Some(plan))
 }
 
 async fn run_standard_sync_phases(

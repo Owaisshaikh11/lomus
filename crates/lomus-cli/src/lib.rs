@@ -10,8 +10,8 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use lomus_core::{
     CoreError, CredentialStore, InitOptions, LocalStore, MdnsDeviceDiscovery, PairOptions,
-    SeedReconcileSummary, ServeOptions, SessionAdapters, SyncMode, SyncRunOptions, SyncSession,
-    build_pairing_uri,
+    SeedReconcileSummary, ServeOptions, SessionAdapters, SyncMode, SyncOutcome, SyncRunOptions,
+    SyncSession, build_pairing_uri,
 };
 use std::ffi::OsString;
 use std::fs;
@@ -438,20 +438,30 @@ async fn run_with_confirm_opt(
         }
         Command::Sync { mode, yes } => {
             let session = SyncSession::open(store, credentials)?;
-            let confirm_cb = build_reconcile_confirm(yes, confirm);
+            let sync_mode: Option<SyncMode> = mode.map(Into::into);
             let summary = match session
-                .sync_with(SyncRunOptions {
-                    sync_mode: mode.map(Into::into),
-                    reconcile_confirm: Some(&confirm_cb),
+                .sync_interactive(SyncRunOptions {
+                    sync_mode,
                     ..SyncRunOptions::default()
                 })
-                .await
+                .await?
             {
-                Ok(s) => s,
-                Err(CoreError::ReconcileAborted) => {
-                    return Ok(RECONCILE_ABORTED_MESSAGE.into());
+                SyncOutcome::Completed(s) => s,
+                SyncOutcome::NeedsSeedReconcileConfirm(plan) => {
+                    let confirm_cb = build_reconcile_confirm(yes, confirm);
+                    if !confirm_cb(&plan.summary) {
+                        return Ok(RECONCILE_ABORTED_MESSAGE.into());
+                    }
+                    session
+                        .apply_seed_reconciliation_and_sync(
+                            plan,
+                            SyncRunOptions {
+                                sync_mode,
+                                ..SyncRunOptions::default()
+                            },
+                        )
+                        .await?
                 }
-                Err(err) => return Err(err.into()),
             };
             let mut out = format!(
                 "Sync complete: mode={} scanned={} hashed={} skipped={} pushed={} pulled={} staged={} downloaded_tracks={} downloaded_art={} resumed={} acked={} seq={}",
