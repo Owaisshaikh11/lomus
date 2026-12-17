@@ -23,7 +23,7 @@ pub enum LibraryAction {
 }
 
 /// Shared host references passed into [`LibraryWorkflow`] key and modal handlers.
-pub struct LibraryCtx<'a> {
+pub(crate) struct LibraryCtx<'a> {
     pub data: &'a LibraryData,
     pub mode: &'a mut InputMode,
     pub backend: &'a TuiBackend,

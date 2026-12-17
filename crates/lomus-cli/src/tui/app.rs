@@ -1,9 +1,10 @@
+use super::effect_runner::TuiEffectRunner;
 use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow};
 use super::onboarding::{
     LibraryRootProbe, MintedPairQr, OnboardingKeyCtx, OnboardingMode, OnboardingOutcome,
-    OnboardingWorkflow, SeedReconcileModalCtx, SeedReconcileModalOutcome, build_qr_lines,
+    OnboardingWorkflow, SeedReconcileModalCtx, SeedReconcileModalOutcome,
     handle_cancel_sync_modal_key, handle_seed_reconcile_modal_key, is_reduced_motion_env,
-    probe_library_root, render_onboarding,
+    render_onboarding,
 };
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
@@ -15,10 +16,9 @@ use crate::credentials::detect_credential_storage_label;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
 use lomus_core::{
-    CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps, InitOptions, LocalStore,
-    PairOptions, RealFsOps, SeedReconcilePlan, SessionAdapters, SyncCancelToken, SyncMode,
-    SyncObserver, SyncOutcome, SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession,
-    SyncSummary, build_pairing_uri,
+    CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps, LocalStore, RealFsOps,
+    SeedReconcilePlan, SessionAdapters, SyncCancelToken, SyncMode, SyncObserver, SyncOutcome,
+    SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession, SyncSummary,
 };
 use ratatui::Frame;
 use std::future::Future;
@@ -27,7 +27,6 @@ use std::pin::Pin;
 use std::process::Command as StdCommand;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
 
 /// Async directory picker port (`rfd` in production, deterministic mock in tests).
 pub trait DirectoryPicker: Send + Sync {
@@ -175,7 +174,7 @@ impl TuiBackend {
         }))
     }
 
-    fn session_adapters(&self) -> SessionAdapters {
+    pub(super) fn session_adapters(&self) -> SessionAdapters {
         SessionAdapters {
             remote: self.remote_override.clone(),
             fs_ops: self.fs_ops.clone(),
@@ -347,19 +346,19 @@ pub enum AppEffect {
 
 /// Pure Elm-Architecture model for the Desktop TUI.
 pub struct TuiApp {
-    pub backend: TuiBackend,
-    pub theme: Theme,
-    pub active_view: ActiveView,
-    pub breakpoint: Breakpoint,
-    pub mode: InputMode,
-    pub data: LibraryData,
+    pub(crate) backend: TuiBackend,
+    pub(crate) theme: Theme,
+    pub(crate) active_view: ActiveView,
+    pub(crate) breakpoint: Breakpoint,
+    pub(crate) mode: InputMode,
+    pub(crate) data: LibraryData,
     library: LibraryWorkflow,
-    pub latest_snapshot_req_id: u64,
-    pub next_request_id: u64,
-    pub sync: SyncCoordinator,
-    pub notice: Option<Notice>,
-    pub should_quit: bool,
-    pub onboarding: Option<OnboardingWorkflow>,
+    pub(crate) latest_snapshot_req_id: u64,
+    next_request_id: u64,
+    pub(crate) sync: SyncCoordinator,
+    pub(crate) notice: Option<Notice>,
+    pub(crate) should_quit: bool,
+    pub(crate) onboarding: Option<OnboardingWorkflow>,
     reduced_motion: bool,
     saved_mode_before_help: Option<Box<InputMode>>,
     saved_focus_before_help: Option<LibraryPane>,
@@ -437,7 +436,9 @@ impl TuiApp {
     }
 
     pub fn onboarding_animation_settled(&self) -> bool {
-        self.onboarding.as_ref().is_none_or(|o| o.anim_settled)
+        self.onboarding
+            .as_ref()
+            .is_none_or(|o| o.state.anim_settled)
     }
 
     pub fn tick(&mut self, now: Instant) {
@@ -489,7 +490,7 @@ impl TuiApp {
                         view: self.active_view,
                         pane: self.library.focus(),
                         batch_active: false,
-                        onboarding_stage: Some(onboarding.stage),
+                        onboarding_stage: Some(onboarding.state.stage),
                         mode: &self.mode,
                         theme: self.theme,
                     },
@@ -516,6 +517,50 @@ impl TuiApp {
 
     fn set_error_notice(&mut self, msg: impl Into<String>) {
         self.notice = Some(Notice::error(msg));
+    }
+
+    pub fn backend(&self) -> &TuiBackend {
+        &self.backend
+    }
+
+    pub fn active_view(&self) -> ActiveView {
+        self.active_view
+    }
+
+    pub fn mode(&self) -> &InputMode {
+        &self.mode
+    }
+
+    pub fn data(&self) -> &LibraryData {
+        &self.data
+    }
+
+    pub fn sync(&self) -> &SyncCoordinator {
+        &self.sync
+    }
+
+    pub fn latest_snapshot_req_id(&self) -> u64 {
+        self.latest_snapshot_req_id
+    }
+
+    pub fn should_quit(&self) -> bool {
+        self.should_quit
+    }
+
+    pub fn notice(&self) -> Option<&Notice> {
+        self.notice.as_ref()
+    }
+
+    pub fn set_notice(&mut self, notice: Option<Notice>) {
+        self.notice = notice;
+    }
+
+    pub fn onboarding(&self) -> Option<&OnboardingWorkflow> {
+        self.onboarding.as_ref()
+    }
+
+    pub fn onboarding_mut(&mut self) -> Option<&mut OnboardingWorkflow> {
+        self.onboarding.as_mut()
     }
 
     pub fn library(&self) -> &LibraryWorkflow {
@@ -1033,7 +1078,7 @@ pub async fn run_interactive_tui_with_options(
         reduced_motion,
     )?;
     if let Some(onboarding) = app.onboarding.as_mut() {
-        onboarding.apply_env_defaults();
+        onboarding.state.apply_env_defaults();
     }
 
     let mut terminal = ratatui::init();
@@ -1046,7 +1091,7 @@ async fn run_tui_loop(
     terminal: &mut ratatui::DefaultTerminal,
     app: &mut TuiApp,
 ) -> anyhow::Result<()> {
-    let (tx, mut rx) = mpsc::unbounded_channel::<AppMessage>();
+    let mut runner = TuiEffectRunner::new(app.backend.clone());
     let mut events = EventStream::new();
 
     loop {
@@ -1059,25 +1104,15 @@ async fn run_tui_loop(
         let tick_duration = app.tick_interval();
 
         tokio::select! {
-            maybe_msg = rx.recv() => {
+            maybe_msg = runner.recv() => {
                 if let Some(msg) = maybe_msg {
-                    if let Some(effect) = app.apply_message(msg) {
-                        spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
-                    }
-                    // Coalesce bursts of progress events before redrawing one frame.
-                    while let Ok(next_msg) = rx.try_recv() {
-                        if let Some(effect) = app.apply_message(next_msg) {
-                            spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
-                        }
-                    }
+                    runner.apply_and_coalesce(app, msg);
                 }
             }
             maybe_event = events.next() => {
                 match maybe_event {
                     Some(Ok(Event::Key(key))) => {
-                        if let Some(effect) = app.handle_key_event(key) {
-                            spawn_effect_with_progress(&app.backend, &tx, Some(&tx), effect);
-                        }
+                        runner.spawn_opt(app.handle_key_event(key));
                     }
                     Some(Ok(Event::Resize(w, h))) => {
                         app.handle_resize(w, h);
@@ -1101,194 +1136,6 @@ async fn sleep_if_tick(duration: Option<Duration>) {
         Some(d) => tokio::time::sleep(d).await,
         None => std::future::pending().await,
     }
-}
-
-/// Spawns non-blocking background work for an [`AppEffect`] without intermediate progress messages.
-pub fn spawn_effect(
-    backend: &TuiBackend,
-    tx: &mpsc::UnboundedSender<AppMessage>,
-    effect: AppEffect,
-) {
-    spawn_effect_with_progress(backend, tx, None, effect);
-}
-
-fn build_progress_observer(
-    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
-    request_id: u64,
-) -> Option<SyncObserver> {
-    progress_tx.map(|ptx| {
-        let ptx = ptx.clone();
-        Arc::new(move |event: SyncProgressEvent| {
-            let _ = ptx.send(AppMessage::SyncProgress { request_id, event });
-        }) as SyncObserver
-    })
-}
-
-/// Spawns non-blocking background work for an [`AppEffect`], optionally streaming live progress events.
-pub fn spawn_effect_with_progress(
-    backend: &TuiBackend,
-    tx: &mpsc::UnboundedSender<AppMessage>,
-    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
-    effect: AppEffect,
-) {
-    let backend = backend.clone();
-    let tx = tx.clone();
-    let progress_tx = progress_tx.cloned();
-    tokio::spawn(async move {
-        match effect {
-            AppEffect::LoadSnapshot { request_id } => {
-                let b = backend.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    b.load_library_data().map_err(|e| e.to_string())
-                })
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()));
-                let _ = tx.send(AppMessage::SnapshotLoaded { request_id, result });
-            }
-            AppEffect::RunInteractiveSync { request_id, cancel } => {
-                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
-                match backend.run_sync_interactive(observer, Some(cancel)).await {
-                    Ok(TuiSyncOutcome::NeedsSeedReconcileConfirm(plan)) => {
-                        let _ = tx.send(AppMessage::SyncNeedsSeedReconcile { request_id, plan });
-                    }
-                    Ok(TuiSyncOutcome::Completed(msg)) => {
-                        send_sync_finished(&backend, &tx, request_id, Ok(msg)).await;
-                    }
-                    Err(err) => {
-                        send_sync_finished(&backend, &tx, request_id, Err(err.to_string())).await;
-                    }
-                }
-            }
-            AppEffect::ApplySeedReconcileAndSync {
-                request_id,
-                plan,
-                cancel,
-            } => {
-                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
-                let result = backend
-                    .apply_seed_reconciliation_and_sync(*plan, observer, Some(cancel))
-                    .await
-                    .map_err(|e| e.to_string());
-                send_sync_finished(&backend, &tx, request_id, result).await;
-            }
-            AppEffect::ProbeLibraryRoot { request_id, path } => {
-                let probe = tokio::task::spawn_blocking(move || probe_library_root(&path))
-                    .await
-                    .unwrap_or_else(|e| LibraryRootProbe {
-                        path: String::new(),
-                        exists: false,
-                        is_dir: false,
-                        playlist_count: 0,
-                        audio_file_count: 0,
-                        error: Some(e.to_string()),
-                    });
-                let _ = tx.send(AppMessage::LibraryRootProbed { request_id, probe });
-            }
-            AppEffect::BrowseLibraryRoot {
-                request_id,
-                initial,
-            } => {
-                let result = backend.directory_picker.pick_directory(initial).await;
-                let _ = tx.send(AppMessage::DirectoryPicked { request_id, result });
-            }
-            AppEffect::OnboardingInit { request_id, params } => {
-                let lib_root = params.library_root.clone();
-                let auth_backend = backend.clone();
-                spawn_onboarding_auth(
-                    &backend,
-                    &tx,
-                    request_id,
-                    OnboardingMode::Init,
-                    lib_root,
-                    async move {
-                        let adapters = auth_backend.session_adapters();
-                        SyncSession::init_with(
-                            auth_backend.store,
-                            auth_backend.credentials,
-                            InitOptions {
-                                server_url: &params.server_url,
-                                name: &params.device_name,
-                                platform: &params.platform,
-                                bootstrap_secret: &params.bootstrap_secret,
-                                library_root: &params.library_root,
-                            },
-                            adapters,
-                        )
-                        .await
-                        .map(|(_session, resp)| resp.catalog_seq)
-                        .map_err(|e| e.to_string())
-                    },
-                )
-                .await;
-            }
-            AppEffect::OnboardingPair { request_id, params } => {
-                let lib_root = params.library_root.clone();
-                let auth_backend = backend.clone();
-                spawn_onboarding_auth(
-                    &backend,
-                    &tx,
-                    request_id,
-                    OnboardingMode::Pair,
-                    lib_root,
-                    async move {
-                        let adapters = auth_backend.session_adapters();
-                        SyncSession::pair_with(
-                            auth_backend.store,
-                            auth_backend.credentials,
-                            PairOptions {
-                                server_url: &params.server_url,
-                                code: &params.code,
-                                name: &params.device_name,
-                                platform: &params.platform,
-                                library_root: &params.library_root,
-                            },
-                            adapters,
-                        )
-                        .await
-                        .map(|(_session, resp)| resp.catalog_seq)
-                        .map_err(|e| e.to_string())
-                    },
-                )
-                .await;
-            }
-            AppEffect::MintPairingCode {
-                request_id,
-                server_url,
-            } => {
-                let result = async {
-                    let session = backend.open_session()?;
-                    let minted = session.mint_pairing_code(None).await?;
-                    let uri = build_pairing_uri(&server_url, &minted.code);
-                    let qr_lines = build_qr_lines(&uri, true).unwrap_or_default();
-                    Ok::<_, CoreError>(MintedPairQr {
-                        code: minted.code,
-                        uri,
-                        expires_at: minted.expires_at,
-                        qr_lines,
-                        copied: false,
-                    })
-                }
-                .await
-                .map_err(|e| e.to_string());
-                let _ = tx.send(AppMessage::PairingCodeMinted { request_id, result });
-            }
-        }
-    });
-}
-
-async fn send_sync_finished(
-    backend: &TuiBackend,
-    tx: &mpsc::UnboundedSender<AppMessage>,
-    request_id: u64,
-    result: Result<String, String>,
-) {
-    let (refreshed, probe) = load_data_and_registered_probe(backend).await;
-    let _ = tx.send(AppMessage::SyncFinished {
-        request_id,
-        result,
-        refreshed,
-        probe,
-    });
 }
 
 fn format_sync_summary_message(summary: &SyncSummary) -> String {
@@ -1323,30 +1170,6 @@ fn format_sync_summary_message(summary: &SyncSummary) -> String {
     msg
 }
 
-async fn spawn_onboarding_auth<F>(
-    backend: &TuiBackend,
-    tx: &mpsc::UnboundedSender<AppMessage>,
-    request_id: u64,
-    mode: OnboardingMode,
-    library_root: PathBuf,
-    auth_future: F,
-) where
-    F: Future<Output = Result<i64, String>>,
-{
-    let result = match std::fs::create_dir_all(&library_root) {
-        Ok(()) => auth_future.await,
-        Err(err) => Err(format!("Cannot prepare Library Root: {err}")),
-    };
-    let (refreshed, probe) = load_data_and_probe(backend, &library_root).await;
-    let _ = tx.send(AppMessage::OnboardingAuthFinished {
-        request_id,
-        mode,
-        result,
-        refreshed,
-        probe,
-    });
-}
-
 fn append_sync_warnings(out: &mut String, deferred_fs_ops: usize, warnings: &[String]) {
     if deferred_fs_ops > 0 {
         out.push_str(&format!(" · deferred_fs_ops={deferred_fs_ops}"));
@@ -1354,48 +1177,4 @@ fn append_sync_warnings(out: &mut String, deferred_fs_ops: usize, warnings: &[St
     for w in warnings {
         out.push_str(&format!(" · Warning: {w}"));
     }
-}
-
-async fn load_data_and_probe(
-    backend: &TuiBackend,
-    library_root: &std::path::Path,
-) -> (Result<LibraryData, String>, LibraryRootProbe) {
-    let b = backend.clone();
-    let root = library_root.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let data = b.load_library_data().map_err(|e| e.to_string());
-        let probe = probe_library_root(&root);
-        (data, probe)
-    })
-    .await
-    .unwrap_or_else(|e| {
-        (
-            Err(e.to_string()),
-            LibraryRootProbe {
-                path: library_root.to_string_lossy().into_owned(),
-                exists: false,
-                is_dir: false,
-                playlist_count: 0,
-                audio_file_count: 0,
-                error: Some(e.to_string()),
-            },
-        )
-    })
-}
-
-async fn load_data_and_registered_probe(
-    backend: &TuiBackend,
-) -> (Result<LibraryData, String>, Option<LibraryRootProbe>) {
-    let b = backend.clone();
-    tokio::task::spawn_blocking(move || {
-        let data = b.load_library_data().map_err(|e| e.to_string());
-        let probe = data
-            .as_ref()
-            .ok()
-            .and_then(|d| d.library_root.as_deref())
-            .map(probe_library_root);
-        (data, probe)
-    })
-    .await
-    .unwrap_or_else(|e| (Err(e.to_string()), None))
 }

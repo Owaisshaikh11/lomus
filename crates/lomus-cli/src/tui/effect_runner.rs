@@ -1,0 +1,426 @@
+use super::app::{AppEffect, AppMessage, TuiApp, TuiBackend, TuiSyncOutcome};
+use super::onboarding::{
+    LibraryRootProbe, MintedPairQr, OnboardingMode, build_qr_lines, probe_library_root,
+};
+use super::state::LibraryData;
+use lomus_core::{
+    CoreError, InitOptions, PairOptions, SyncObserver, SyncProgressEvent, SyncSession,
+    build_pairing_uri,
+};
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::{Notify, mpsc};
+
+/// Summary of messages processed while draining [`TuiEffectRunner`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EffectDrainReport {
+    pub total_messages: usize,
+    pub progress_messages: usize,
+}
+
+impl EffectDrainReport {
+    fn record(&mut self, msg: &AppMessage) {
+        self.total_messages += 1;
+        if matches!(msg, AppMessage::SyncProgress { .. }) {
+            self.progress_messages += 1;
+        }
+    }
+}
+
+struct InFlightGuard {
+    in_flight: Arc<AtomicUsize>,
+    idle_notify: Arc<Notify>,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if self.in_flight.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.idle_notify.notify_waiters();
+        }
+    }
+}
+
+/// Headless effect dispatcher and message loop used by both `run_tui_loop` and integration tests.
+pub struct TuiEffectRunner {
+    backend: TuiBackend,
+    tx: mpsc::UnboundedSender<AppMessage>,
+    rx: mpsc::UnboundedReceiver<AppMessage>,
+    stream_progress: bool,
+    in_flight: Arc<AtomicUsize>,
+    idle_notify: Arc<Notify>,
+}
+
+impl TuiEffectRunner {
+    /// Creates a new [`TuiEffectRunner`] with live `SyncProgress` streaming enabled.
+    pub fn new(backend: TuiBackend) -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        Self {
+            backend,
+            tx,
+            rx,
+            stream_progress: true,
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            idle_notify: Arc::new(Notify::new()),
+        }
+    }
+
+    /// Disables intermediate `SyncProgress` event streaming for this runner.
+    pub fn without_progress(mut self) -> Self {
+        self.stream_progress = false;
+        self
+    }
+
+    /// Returns a clone of the message sender for injecting synthetic messages in tests.
+    pub fn sender(&self) -> mpsc::UnboundedSender<AppMessage> {
+        self.tx.clone()
+    }
+
+    /// Spawns non-blocking background work for `effect` and tracks it as in-flight.
+    pub fn spawn(&self, effect: AppEffect) {
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let guard = InFlightGuard {
+            in_flight: Arc::clone(&self.in_flight),
+            idle_notify: Arc::clone(&self.idle_notify),
+        };
+        let progress_tx = self.stream_progress.then_some(&self.tx);
+        spawn_effect_with_guard(&self.backend, &self.tx, progress_tx, effect, Some(guard));
+    }
+
+    /// Spawns `effect` if `Some`.
+    pub fn spawn_opt(&self, effect: Option<AppEffect>) {
+        if let Some(effect) = effect {
+            self.spawn(effect);
+        }
+    }
+
+    /// Awaits the next [`AppMessage`] from any spawned effect.
+    pub async fn recv(&mut self) -> Option<AppMessage> {
+        self.rx.recv().await
+    }
+
+    /// Attempts to receive a queued [`AppMessage`] without waiting.
+    pub fn try_recv(&mut self) -> Option<AppMessage> {
+        self.rx.try_recv().ok()
+    }
+
+    /// Applies `first` and coalesces any already-queued messages before the next redraw.
+    pub fn apply_and_coalesce(&mut self, app: &mut TuiApp, first: AppMessage) {
+        self.spawn_opt(app.apply_message(first));
+        while let Ok(next_msg) = self.rx.try_recv() {
+            self.spawn_opt(app.apply_message(next_msg));
+        }
+    }
+
+    /// Dispatches `initial` (if any) and drives all resulting messages and follow-up effects until idle.
+    pub async fn dispatch_until_idle(
+        &mut self,
+        app: &mut TuiApp,
+        initial: Option<AppEffect>,
+    ) -> EffectDrainReport {
+        self.spawn_opt(initial);
+        let mut report = EffectDrainReport::default();
+
+        loop {
+            while let Ok(msg) = self.rx.try_recv() {
+                report.record(&msg);
+                self.spawn_opt(app.apply_message(msg));
+            }
+
+            let notified = self.idle_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+
+            if self.in_flight.load(Ordering::SeqCst) == 0 {
+                if let Ok(msg) = self.rx.try_recv() {
+                    report.record(&msg);
+                    self.spawn_opt(app.apply_message(msg));
+                    continue;
+                }
+                break;
+            }
+
+            tokio::select! {
+                maybe_msg = self.rx.recv() => {
+                    if let Some(msg) = maybe_msg {
+                        report.record(&msg);
+                        self.spawn_opt(app.apply_message(msg));
+                    } else {
+                        break;
+                    }
+                }
+                _ = &mut notified => {}
+            }
+        }
+
+        report
+    }
+}
+
+/// Spawns non-blocking background work for an [`AppEffect`] without intermediate progress messages.
+pub fn spawn_effect(
+    backend: &TuiBackend,
+    tx: &mpsc::UnboundedSender<AppMessage>,
+    effect: AppEffect,
+) {
+    spawn_effect_with_progress(backend, tx, None, effect);
+}
+
+fn build_progress_observer(
+    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
+    request_id: u64,
+) -> Option<SyncObserver> {
+    progress_tx.map(|ptx| {
+        let ptx = ptx.clone();
+        Arc::new(move |event: SyncProgressEvent| {
+            let _ = ptx.send(AppMessage::SyncProgress { request_id, event });
+        }) as SyncObserver
+    })
+}
+
+/// Spawns non-blocking background work for an [`AppEffect`], optionally streaming live progress events.
+pub fn spawn_effect_with_progress(
+    backend: &TuiBackend,
+    tx: &mpsc::UnboundedSender<AppMessage>,
+    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
+    effect: AppEffect,
+) {
+    spawn_effect_with_guard(backend, tx, progress_tx, effect, None);
+}
+
+fn spawn_effect_with_guard(
+    backend: &TuiBackend,
+    tx: &mpsc::UnboundedSender<AppMessage>,
+    progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
+    effect: AppEffect,
+    guard: Option<InFlightGuard>,
+) {
+    let backend = backend.clone();
+    let tx = tx.clone();
+    let progress_tx = progress_tx.cloned();
+    tokio::spawn(async move {
+        let _guard = guard;
+        match effect {
+            AppEffect::LoadSnapshot { request_id } => {
+                let b = backend.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    b.load_library_data().map_err(|e| e.to_string())
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+                let _ = tx.send(AppMessage::SnapshotLoaded { request_id, result });
+            }
+            AppEffect::RunInteractiveSync { request_id, cancel } => {
+                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
+                match backend.run_sync_interactive(observer, Some(cancel)).await {
+                    Ok(TuiSyncOutcome::NeedsSeedReconcileConfirm(plan)) => {
+                        let _ = tx.send(AppMessage::SyncNeedsSeedReconcile { request_id, plan });
+                    }
+                    Ok(TuiSyncOutcome::Completed(msg)) => {
+                        send_sync_finished(&backend, &tx, request_id, Ok(msg)).await;
+                    }
+                    Err(err) => {
+                        send_sync_finished(&backend, &tx, request_id, Err(err.to_string())).await;
+                    }
+                }
+            }
+            AppEffect::ApplySeedReconcileAndSync {
+                request_id,
+                plan,
+                cancel,
+            } => {
+                let observer = build_progress_observer(progress_tx.as_ref(), request_id);
+                let result = backend
+                    .apply_seed_reconciliation_and_sync(*plan, observer, Some(cancel))
+                    .await
+                    .map_err(|e| e.to_string());
+                send_sync_finished(&backend, &tx, request_id, result).await;
+            }
+            AppEffect::ProbeLibraryRoot { request_id, path } => {
+                let probe = tokio::task::spawn_blocking(move || probe_library_root(&path))
+                    .await
+                    .unwrap_or_else(|e| LibraryRootProbe {
+                        path: String::new(),
+                        exists: false,
+                        is_dir: false,
+                        playlist_count: 0,
+                        audio_file_count: 0,
+                        error: Some(e.to_string()),
+                    });
+                let _ = tx.send(AppMessage::LibraryRootProbed { request_id, probe });
+            }
+            AppEffect::BrowseLibraryRoot {
+                request_id,
+                initial,
+            } => {
+                let result = backend.directory_picker.pick_directory(initial).await;
+                let _ = tx.send(AppMessage::DirectoryPicked { request_id, result });
+            }
+            AppEffect::OnboardingInit { request_id, params } => {
+                let lib_root = params.library_root.clone();
+                let auth_backend = backend.clone();
+                spawn_onboarding_auth(
+                    &backend,
+                    &tx,
+                    request_id,
+                    OnboardingMode::Init,
+                    lib_root,
+                    async move {
+                        let adapters = auth_backend.session_adapters();
+                        SyncSession::init_with(
+                            auth_backend.store,
+                            auth_backend.credentials,
+                            InitOptions {
+                                server_url: &params.server_url,
+                                name: &params.device_name,
+                                platform: &params.platform,
+                                bootstrap_secret: &params.bootstrap_secret,
+                                library_root: &params.library_root,
+                            },
+                            adapters,
+                        )
+                        .await
+                        .map(|(_session, resp)| resp.catalog_seq)
+                        .map_err(|e| e.to_string())
+                    },
+                )
+                .await;
+            }
+            AppEffect::OnboardingPair { request_id, params } => {
+                let lib_root = params.library_root.clone();
+                let auth_backend = backend.clone();
+                spawn_onboarding_auth(
+                    &backend,
+                    &tx,
+                    request_id,
+                    OnboardingMode::Pair,
+                    lib_root,
+                    async move {
+                        let adapters = auth_backend.session_adapters();
+                        SyncSession::pair_with(
+                            auth_backend.store,
+                            auth_backend.credentials,
+                            PairOptions {
+                                server_url: &params.server_url,
+                                code: &params.code,
+                                name: &params.device_name,
+                                platform: &params.platform,
+                                library_root: &params.library_root,
+                            },
+                            adapters,
+                        )
+                        .await
+                        .map(|(_session, resp)| resp.catalog_seq)
+                        .map_err(|e| e.to_string())
+                    },
+                )
+                .await;
+            }
+            AppEffect::MintPairingCode {
+                request_id,
+                server_url,
+            } => {
+                let result = async {
+                    let session = backend.open_session()?;
+                    let minted = session.mint_pairing_code(None).await?;
+                    let uri = build_pairing_uri(&server_url, &minted.code);
+                    let qr_lines = build_qr_lines(&uri, true).unwrap_or_default();
+                    Ok::<_, CoreError>(MintedPairQr {
+                        code: minted.code,
+                        uri,
+                        expires_at: minted.expires_at,
+                        qr_lines,
+                        copied: false,
+                    })
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let _ = tx.send(AppMessage::PairingCodeMinted { request_id, result });
+            }
+        }
+    });
+}
+
+async fn send_sync_finished(
+    backend: &TuiBackend,
+    tx: &mpsc::UnboundedSender<AppMessage>,
+    request_id: u64,
+    result: Result<String, String>,
+) {
+    let (refreshed, probe) = load_data_and_registered_probe(backend).await;
+    let _ = tx.send(AppMessage::SyncFinished {
+        request_id,
+        result,
+        refreshed,
+        probe,
+    });
+}
+
+async fn spawn_onboarding_auth<F>(
+    backend: &TuiBackend,
+    tx: &mpsc::UnboundedSender<AppMessage>,
+    request_id: u64,
+    mode: OnboardingMode,
+    library_root: PathBuf,
+    auth_future: F,
+) where
+    F: Future<Output = Result<i64, String>>,
+{
+    let result = match std::fs::create_dir_all(&library_root) {
+        Ok(()) => auth_future.await,
+        Err(err) => Err(format!("Cannot prepare Library Root: {err}")),
+    };
+    let (refreshed, probe) = load_data_and_probe(backend, &library_root).await;
+    let _ = tx.send(AppMessage::OnboardingAuthFinished {
+        request_id,
+        mode,
+        result,
+        refreshed,
+        probe,
+    });
+}
+
+async fn load_data_and_probe(
+    backend: &TuiBackend,
+    library_root: &std::path::Path,
+) -> (Result<LibraryData, String>, LibraryRootProbe) {
+    let b = backend.clone();
+    let root = library_root.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let data = b.load_library_data().map_err(|e| e.to_string());
+        let probe = probe_library_root(&root);
+        (data, probe)
+    })
+    .await
+    .unwrap_or_else(|e| {
+        (
+            Err(e.to_string()),
+            LibraryRootProbe {
+                path: library_root.to_string_lossy().into_owned(),
+                exists: false,
+                is_dir: false,
+                playlist_count: 0,
+                audio_file_count: 0,
+                error: Some(e.to_string()),
+            },
+        )
+    })
+}
+
+async fn load_data_and_registered_probe(
+    backend: &TuiBackend,
+) -> (Result<LibraryData, String>, Option<LibraryRootProbe>) {
+    let b = backend.clone();
+    tokio::task::spawn_blocking(move || {
+        let data = b.load_library_data().map_err(|e| e.to_string());
+        let probe = data
+            .as_ref()
+            .ok()
+            .and_then(|d| d.library_root.as_deref())
+            .map(probe_library_root);
+        (data, probe)
+    })
+    .await
+    .unwrap_or_else(|e| (Err(e.to_string()), None))
+}

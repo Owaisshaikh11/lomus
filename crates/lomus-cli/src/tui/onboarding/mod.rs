@@ -7,7 +7,6 @@ use super::app::{AppEffect, ClipboardPort, alloc_request_id};
 use super::state::{InputMode, OnboardingFormField, TextInput};
 use super::sync_coordinator::{SyncCompletion, SyncCoordinator, SyncOrigin};
 use chrono::Utc;
-use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -22,7 +21,7 @@ pub use state::{
 };
 
 /// Shared host context passed to [`OnboardingWorkflow::handle_key`].
-pub struct OnboardingKeyCtx<'a> {
+pub(crate) struct OnboardingKeyCtx<'a> {
     pub mode: &'a mut InputMode,
     pub sync: &'a mut SyncCoordinator,
     pub clipboard: &'a dyn ClipboardPort,
@@ -64,24 +63,10 @@ pub(super) enum SeedReconcileModalOutcome {
 /// Cohesive workflow owner for First-Run Welcome & Device Onboarding (Stages 1–4).
 #[derive(Debug)]
 pub struct OnboardingWorkflow {
-    pub state: OnboardingState,
+    pub(crate) state: OnboardingState,
     latest_probe_req_id: u64,
     browse_in_flight_req_id: Option<u64>,
     onboarding_req_id: Option<u64>,
-}
-
-impl Deref for OnboardingWorkflow {
-    type Target = OnboardingState;
-
-    fn deref(&self) -> &Self::Target {
-        &self.state
-    }
-}
-
-impl DerefMut for OnboardingWorkflow {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.state
-    }
 }
 
 impl OnboardingWorkflow {
@@ -110,6 +95,31 @@ impl OnboardingWorkflow {
 
     pub fn has_auth_request_in_flight(&self) -> bool {
         self.onboarding_req_id.is_some()
+    }
+
+    pub fn apply_env_prefill(&mut self, server_url: Option<&str>, bootstrap_secret: Option<&str>) {
+        self.state.apply_env_prefill(server_url, bootstrap_secret);
+    }
+
+    pub fn server_url(&self) -> &str {
+        &self.state.server_url
+    }
+
+    pub fn bootstrap_secret(&self) -> &str {
+        &self.state.bootstrap_secret
+    }
+
+    pub fn clear_auth_inputs(&mut self) {
+        self.state.server_url.clear();
+        self.state.bootstrap_secret.clear();
+    }
+
+    pub fn advance_to_device_ready(&mut self) {
+        self.state.stage = OnboardingStage::DeviceReady;
+    }
+
+    pub fn sync_status(&self) -> &ReadySyncStatus {
+        &self.state.sync_status
     }
 
     pub fn tick(&mut self, now: Instant) {
@@ -366,25 +376,25 @@ mod tests {
                 error: None,
             },
         );
-        assert_eq!(wf.library_probe.as_ref().unwrap().path, "/tmp/new");
+        assert_eq!(wf.state.library_probe.as_ref().unwrap().path, "/tmp/new");
 
         // Stale auth response when no auth request is in flight is ignored.
         let matched = wf.handle_auth_finished(
             99,
             OnboardingMode::Init,
             Ok(1),
-            wf.library_probe.clone().unwrap(),
+            wf.state.library_probe.clone().unwrap(),
             &mut mode,
             &mut sync,
         );
         assert!(!matched);
-        assert_eq!(wf.stage, OnboardingStage::Form);
+        assert_eq!(wf.state.stage, OnboardingStage::Form);
     }
 
     #[test]
     fn projects_stage4_sync_status_from_coordinator() {
         let mut wf = make_workflow();
-        wf.stage = OnboardingStage::DeviceReady;
+        wf.state.stage = OnboardingStage::DeviceReady;
         let mut sync = SyncCoordinator::default();
         assert_eq!(wf.effective_sync_status(&sync), ReadySyncStatus::Idle);
 

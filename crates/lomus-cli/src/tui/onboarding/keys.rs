@@ -15,7 +15,11 @@ use lomus_core::{SeedReconcileSummary, SyncPhase};
 use std::path::PathBuf;
 
 impl OnboardingWorkflow {
-    pub fn handle_key(&mut self, key: KeyEvent, ctx: OnboardingKeyCtx<'_>) -> OnboardingOutcome {
+    pub(crate) fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        ctx: OnboardingKeyCtx<'_>,
+    ) -> OnboardingOutcome {
         let OnboardingKeyCtx {
             mode,
             sync,
