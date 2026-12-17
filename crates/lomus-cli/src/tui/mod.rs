@@ -1,4 +1,5 @@
 pub mod app;
+pub mod effect_runner;
 pub mod help;
 pub mod library;
 pub mod onboarding;
@@ -12,6 +13,7 @@ pub mod wordmark;
 
 pub use app::{
     AppEffect, AppMessage, ClipboardPort, DirectoryPicker, TuiApp, TuiBackend, run_interactive_tui,
-    run_interactive_tui_with_options, spawn_effect,
+    run_interactive_tui_with_options,
 };
+pub use effect_runner::{EffectDrainReport, TuiEffectRunner};
 pub use sync_coordinator::{ActiveSync, SyncCoordinator, SyncOrigin};

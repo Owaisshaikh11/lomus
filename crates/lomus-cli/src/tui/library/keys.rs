@@ -11,7 +11,7 @@ use lomus_core::{BatchTrackUpdate, validate_track_tag_field};
 use uuid::Uuid;
 
 impl LibraryWorkflow {
-    pub fn handle_browse_key(
+    pub(crate) fn handle_browse_key(
         &mut self,
         key: KeyEvent,
         breakpoint: Breakpoint,
@@ -209,7 +209,7 @@ impl LibraryWorkflow {
         }
     }
 
-    pub fn handle_modal_key(
+    pub(crate) fn handle_modal_key(
         &mut self,
         key: KeyEvent,
         modal: ModalKind,

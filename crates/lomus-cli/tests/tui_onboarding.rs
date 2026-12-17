@@ -1,63 +1,31 @@
+mod common;
+
 use clap::Parser;
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use lomus_cli::tui::app::{AppEffect, AppMessage, spawn_effect, spawn_effect_with_progress};
-use lomus_cli::tui::onboarding::{
-    OnboardingStage, ReadySyncStatus, parse_dotenv_onboarding_values,
+use common::{
+    TuiTestDriver, ctrl, initialized_backend, press, render_frame, spawn_test_server,
+    uninitialized_backend, write_minimal_flac,
 };
+use crossterm::event::KeyCode;
+use lomus_cli::tui::onboarding::{ReadySyncStatus, parse_dotenv_onboarding_values};
 use lomus_cli::tui::state::{InputMode, ModalKind};
 use lomus_cli::tui::theme::Theme;
-use lomus_cli::tui::{ClipboardPort, DirectoryPicker, SyncOrigin, TuiApp, TuiBackend};
+use lomus_cli::tui::{
+    AppEffect, AppMessage, ClipboardPort, DirectoryPicker, SyncOrigin, TuiApp, TuiBackend,
+};
 use lomus_cli::{Cli, Command, DesktopCredentialStore};
 use lomus_core::{
     BatchTrackUpdate, CredentialStore, InitOptions, LocalStore, MemoryCatalogServer,
     MemoryDeviceDiscovery, RealFsOps, SessionAdapters, SyncPhase, SyncProgressEvent, SyncSession,
 };
-use lomus_server::{ServerConfig, router};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 use sqlx::PgPool;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
-use tokio::net::TcpListener;
-use tokio::sync::mpsc;
-
-fn press(code: KeyCode) -> KeyEvent {
-    KeyEvent::new_with_kind(code, KeyModifiers::NONE, KeyEventKind::Press)
-}
-
-fn ctrl(c: char) -> KeyEvent {
-    KeyEvent::new_with_kind(KeyCode::Char(c), KeyModifiers::CONTROL, KeyEventKind::Press)
-}
-
-fn type_str(app: &mut TuiApp, s: &str) {
-    for ch in s.chars() {
-        app.handle_key_event(press(KeyCode::Char(ch)));
-    }
-}
-
-async fn run_effects(backend: &TuiBackend, app: &mut TuiApp, initial: Option<AppEffect>) {
-    let (tx, mut rx) = mpsc::unbounded_channel::<AppMessage>();
-    let mut pending = 0usize;
-    if let Some(effect) = initial {
-        pending += 1;
-        spawn_effect(backend, &tx, effect);
-    }
-    while pending > 0 {
-        let msg = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
-            .await
-            .expect("timed out waiting for TuiApp AppEffect completion")
-            .expect("AppMessage channel closed unexpectedly");
-        pending -= 1;
-        if let Some(follow_up) = app.apply_message(msg) {
-            pending += 1;
-            spawn_effect(backend, &tx, follow_up);
-        }
-    }
-}
 
 struct MockDirectoryPicker {
     chosen: Option<PathBuf>,
@@ -71,49 +39,6 @@ impl DirectoryPicker for MockDirectoryPicker {
         let chosen = self.chosen.clone();
         Box::pin(async move { Ok(chosen) })
     }
-}
-
-fn render_frame(app: &TuiApp, width: u16, height: u16) -> (String, ratatui::buffer::Buffer) {
-    let backend = TestBackend::new(width, height);
-    let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|frame| app.render(frame)).unwrap();
-    let buf = terminal.backend().buffer().clone();
-    let mut lines = Vec::with_capacity(height as usize);
-    for y in 0..height {
-        let mut row = String::with_capacity(width as usize);
-        for x in 0..width {
-            if let Some(cell) = buf.cell((x, y)) {
-                row.push_str(cell.symbol());
-            }
-        }
-        lines.push(row);
-    }
-    (lines.join("\n"), buf)
-}
-
-fn uninitialized_backend() -> (TempDir, TuiBackend) {
-    let tmp = TempDir::new().unwrap();
-    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
-    let creds: Arc<dyn CredentialStore> = Arc::new(DesktopCredentialStore::file_only(
-        tmp.path().join("credentials.json"),
-    ));
-    (tmp, TuiBackend::from_store(store, creds))
-}
-
-fn initialized_backend() -> (TempDir, TuiBackend) {
-    let tmp = TempDir::new().unwrap();
-    let lib_root = tmp.path().join("library");
-    std::fs::create_dir_all(&lib_root).unwrap();
-    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
-    let device_id = uuid::Uuid::new_v4();
-    store
-        .set_device_registration(device_id, "http://127.0.0.1:8080", &lib_root)
-        .unwrap();
-    let creds: Arc<dyn CredentialStore> = Arc::new(DesktopCredentialStore::file_only(
-        tmp.path().join("credentials.json"),
-    ));
-    creds.save_token(device_id, "tok-test").unwrap();
-    (tmp, TuiBackend::from_store(store, creds))
 }
 
 #[test]
@@ -236,7 +161,7 @@ fn stage1_wordmark_breakpoints_animation_skip_no_color_and_size_guards() {
     let (tiny_text, _) = render_frame(&app, 38, 11);
     assert!(tiny_text.contains("Terminal too small"));
     app.handle_key_event(press(KeyCode::Char('q')));
-    assert!(app.should_quit);
+    assert!(app.should_quit());
 
     // NO_COLOR and reduced_motion both start settled and NO_COLOR emits Color::Reset only.
     let app_nocolor =
@@ -270,17 +195,19 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
         chosen: Some(picked_dir.clone()),
     }));
 
-    let mut app =
-        TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, false, true).unwrap();
+    let mut driver = TuiTestDriver::new(
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, false, true).unwrap(),
+    )
+    .without_progress();
 
     // Default choice 0 on Welcome opens Initialize first Device!
-    let default_eff = app.handle_key_event(press(KeyCode::Enter));
+    let default_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         default_eff,
         Some(AppEffect::ProbeLibraryRoot { .. })
     ));
-    run_effects(&backend, &mut app, default_eff).await;
-    let (t_default_init, _) = render_frame(&app, 120, 40);
+    driver.dispatch_until_idle(default_eff).await;
+    let (t_default_init, _) = driver.render_frame(120, 40);
     assert!(t_default_init.contains("Initialize first Device"));
     assert!(t_default_init.contains("Bootstrap Secret   From server LOMUS_BOOTSTRAP_SECRET"));
     assert!(t_default_init.contains("ℹ Address of your self-hosted lomus-server"));
@@ -294,25 +221,24 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     assert_eq!(dotenv_secret.as_deref(), Some("dev-secret"));
 
     // Esc out of [EDIT] -> [NORMAL], then Esc back to Stage 1 Welcome.
-    app.handle_key_event(press(KeyCode::Esc));
-    app.handle_key_event(press(KeyCode::Esc));
+    driver.press_key(press(KeyCode::Esc));
+    driver.press_key(press(KeyCode::Esc));
 
     // Verify env prefill helper populates blank fields and respects already-entered values.
-    if let Some(onboarding) = app.onboarding.as_mut() {
+    if let Some(onboarding) = driver.app.onboarding_mut() {
         onboarding.apply_env_prefill(Some("http://127.0.0.1:8080"), Some("env-secret"));
-        assert_eq!(onboarding.server_url, "http://127.0.0.1:8080");
-        assert_eq!(onboarding.bootstrap_secret, "env-secret");
-        onboarding.server_url.clear();
-        onboarding.bootstrap_secret.clear();
+        assert_eq!(onboarding.server_url(), "http://127.0.0.1:8080");
+        assert_eq!(onboarding.bootstrap_secret(), "env-secret");
+        onboarding.clear_auth_inputs();
     }
 
     // Choose "2. Pair with an existing Device" -> opens Stage 2 in Pair mode.
-    app.handle_key_event(press(KeyCode::Char('2')));
-    let eff = app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Char('2')));
+    let eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(eff, Some(AppEffect::ProbeLibraryRoot { .. })));
-    run_effects(&backend, &mut app, eff).await;
+    driver.dispatch_until_idle(eff).await;
 
-    let (t0, _) = render_frame(&app, 120, 40);
+    let (t0, _) = driver.render_frame(120, 40);
     assert!(t0.contains("Pair with an existing Device"));
     assert!(t0.contains("Server URL"));
     assert!(t0.contains("Pairing Code"));
@@ -322,99 +248,96 @@ async fn stage2_form_navigation_edit_isolation_uri_parse_picker_probe_and_valida
     assert!(t0.contains("[EDIT]"));
 
     // Modal EditField isolation: printable keys q, j, k, /, s, 1-4, ? must insert literally.
-    type_str(&mut app, "https://qjk/s1234?");
-    assert!(!app.should_quit);
-    assert!(app.is_onboarding());
-    let (t_iso, _) = render_frame(&app, 120, 40);
+    driver.type_str("https://qjk/s1234?");
+    assert!(!driver.app.should_quit());
+    assert!(driver.app.is_onboarding());
+    let (t_iso, _) = driver.render_frame(120, 40);
     assert!(t_iso.contains("https://qjk/s1234?"));
     assert!(!t_iso.contains("Keyboard Shortcuts"));
 
     // First Esc discards uncommitted edit and drops from [EDIT] to [NORMAL].
-    app.handle_key_event(press(KeyCode::Esc));
-    let (t_esc, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Esc));
+    let (t_esc, _) = driver.render_frame(120, 40);
     assert!(t_esc.contains("[NORMAL]"));
     assert!(!t_esc.contains("https://qjk/s1234?"));
 
     // Re-enter edit on ServerUrl, enter URL, Tab to SecretOrCode, check mask + Ctrl+R reveal.
-    app.handle_key_event(press(KeyCode::Enter));
-    type_str(&mut app, "http://placeholder:8080");
-    app.handle_key_event(press(KeyCode::Tab));
+    driver.press_key(press(KeyCode::Enter));
+    driver.type_str("http://placeholder:8080");
+    driver.press_key(press(KeyCode::Tab));
 
     // Now editing Pairing Code (masked by default).
-    type_str(&mut app, "SECRET1");
-    let (t_masked, _) = render_frame(&app, 120, 40);
+    driver.type_str("SECRET1");
+    let (t_masked, _) = driver.render_frame(120, 40);
     assert!(t_masked.contains("[show]"));
     assert!(!t_masked.contains("SECRET1"));
 
     // Ctrl+R reveals secret while still in [EDIT].
-    app.handle_key_event(ctrl('r'));
-    let (t_shown, _) = render_frame(&app, 120, 40);
+    driver.press_key(ctrl('r'));
+    let (t_shown, _) = driver.render_frame(120, 40);
     assert!(t_shown.contains("[hide]"));
     assert!(t_shown.contains("SECRET1"));
 
     // Replace with lomus://pair URI and Tab away -> parses Server URL + Pairing Code automatically!
     for _ in 0..7 {
-        app.handle_key_event(press(KeyCode::Backspace));
+        driver.press_key(press(KeyCode::Backspace));
     }
-    type_str(
-        &mut app,
-        "lomus://pair?server=https%3A%2F%2Fpair.example.com&code=PAIR-7788",
-    );
-    app.handle_key_event(press(KeyCode::Tab)); // now editing Device Name
+    driver.type_str("lomus://pair?server=https%3A%2F%2Fpair.example.com&code=PAIR-7788");
+    driver.press_key(press(KeyCode::Tab)); // now editing Device Name
 
-    let (t_parsed, _) = render_frame(&app, 120, 40);
+    let (t_parsed, _) = driver.render_frame(120, 40);
     assert!(t_parsed.contains("https://pair.example.com"));
     assert!(t_parsed.contains("PAIR-7788"));
 
     // Tab to Platform (non-text field -> drops to [NORMAL]), toggle with Right/Left.
-    app.handle_key_event(press(KeyCode::Tab));
-    let (t_plat1, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Tab));
+    let (t_plat1, _) = driver.render_frame(120, 40);
     assert!(t_plat1.contains("[NORMAL]"));
-    app.handle_key_event(press(KeyCode::Right));
-    let (t_plat2, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Right));
+    let (t_plat2, _) = driver.render_frame(120, 40);
     assert_ne!(t_plat1, t_plat2);
 
     // Move to LibraryRoot (j) and trigger mock DirectoryPicker with 'b' -> probes picked dir!
-    app.handle_key_event(press(KeyCode::Char('j')));
-    let browse_eff = app.handle_key_event(press(KeyCode::Char('b')));
+    driver.press_key(press(KeyCode::Char('j')));
+    let browse_eff = driver.press_key(press(KeyCode::Char('b')));
     assert!(matches!(
         browse_eff,
         Some(AppEffect::BrowseLibraryRoot { .. })
     ));
-    run_effects(&backend, &mut app, browse_eff).await;
+    driver.dispatch_until_idle(browse_eff).await;
 
-    let (t_probed, _) = render_frame(&app, 120, 40);
+    let (t_probed, _) = driver.render_frame(120, 40);
     assert!(t_probed.contains("picked-music"));
     assert!(t_probed.contains("1 audio file detected"));
 
     // Validation error when Server URL is cleared preserves Pairing Code & Device Name!
     // Navigate back to ServerUrl via BackTab/k, clear it, navigate to Submit, press Enter.
     for _ in 0..4 {
-        app.handle_key_event(press(KeyCode::Char('k')));
+        driver.press_key(press(KeyCode::Char('k')));
     }
-    app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Enter));
     for _ in 0..30 {
-        app.handle_key_event(press(KeyCode::Backspace));
+        driver.press_key(press(KeyCode::Backspace));
     }
-    app.handle_key_event(press(KeyCode::Enter)); // commits empty ServerUrl -> [NORMAL]
+    driver.press_key(press(KeyCode::Enter)); // commits empty ServerUrl -> [NORMAL]
     for _ in 0..5 {
-        app.handle_key_event(press(KeyCode::Char('j')));
+        driver.press_key(press(KeyCode::Char('j')));
     }
-    app.handle_key_event(press(KeyCode::Enter)); // activates Submit
+    driver.press_key(press(KeyCode::Enter)); // activates Submit
 
-    let (t_err, _) = render_frame(&app, 120, 40);
+    let (t_err, _) = driver.render_frame(120, 40);
     assert!(t_err.contains("✗ Server URL must start with http:// or https://"));
     assert!(t_err.contains("PAIR-7788"));
 
     // Esc in [NORMAL] Stage 2 returns to Stage 1 Welcome; pressing 1 + Enter opens Init.
-    app.handle_key_event(press(KeyCode::Esc));
-    let (t_back, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Esc));
+    let (t_back, _) = driver.render_frame(120, 40);
     assert!(t_back.contains("Your music, bit-exact across every device."));
 
-    app.handle_key_event(press(KeyCode::Char('1')));
-    let init_eff = app.handle_key_event(press(KeyCode::Enter));
-    run_effects(&backend, &mut app, init_eff).await;
-    let (t_init_form, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('1')));
+    let init_eff = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(init_eff).await;
+    let (t_init_form, _) = driver.render_frame(120, 40);
     assert!(t_init_form.contains("Bootstrap Secret"));
     assert!(t_init_form.contains("Connect & Initialize Device"));
 }
@@ -429,38 +352,6 @@ impl ClipboardPort for SpyClipboard {
         self.recorded.lock().unwrap().push(text.to_string());
         Ok(())
     }
-}
-
-fn write_minimal_flac(path: &Path, md5: [u8; 16]) {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
-    }
-    let mut buf = Vec::with_capacity(42);
-    buf.extend_from_slice(b"fLaC");
-    buf.extend_from_slice(&[0x80, 0x00, 0x00, 0x22]);
-    buf.extend_from_slice(&4096u16.to_be_bytes());
-    buf.extend_from_slice(&4096u16.to_be_bytes());
-    buf.extend_from_slice(&[0u8; 6]);
-    let packed: u64 = (44100u64 << 44) | (1u64 << 41) | (15u64 << 36) | 44100u64;
-    buf.extend_from_slice(&packed.to_be_bytes());
-    buf.extend_from_slice(&md5);
-    std::fs::write(path, buf).unwrap();
-}
-
-async fn spawn_test_server(pool: PgPool, secret: &str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let app_router = router(
-        pool,
-        ServerConfig {
-            bootstrap_secret: secret.to_string(),
-            r2: None,
-        },
-    );
-    tokio::spawn(async move {
-        axum::serve(listener, app_router).await.unwrap();
-    });
-    format!("http://{addr}")
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -478,63 +369,65 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
         }))
         .with_clipboard(spy_clip.clone());
 
-    let mut app =
-        TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, false, true).unwrap();
+    let mut driver = TuiTestDriver::new(
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, false, true).unwrap(),
+    )
+    .without_progress();
 
     // Default choice 0 ("1. Initialize first Device") -> opens Stage 2 in Init mode directly.
-    let enter_form = app.handle_key_event(press(KeyCode::Enter));
-    run_effects(&backend, &mut app, enter_form).await;
+    let enter_form = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(enter_form).await;
 
     // Fill ServerUrl + wrong secret + LibraryRoot via Ctrl+O picker.
-    type_str(&mut app, &server_url);
-    app.handle_key_event(press(KeyCode::Tab));
-    type_str(&mut app, "wrong-secret");
-    let browse_eff = app.handle_key_event(ctrl('o'));
-    run_effects(&backend, &mut app, browse_eff).await;
+    driver.type_str(&server_url);
+    driver.press_key(press(KeyCode::Tab));
+    driver.type_str("wrong-secret");
+    let browse_eff = driver.press_key(ctrl('o'));
+    driver.dispatch_until_idle(browse_eff).await;
 
     // Move from LibraryRoot to Submit ('j') and submit invalid secret -> preserves typed URL!
-    app.handle_key_event(press(KeyCode::Char('j')));
-    let bad_submit = app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Char('j')));
+    let bad_submit = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(bad_submit, Some(AppEffect::OnboardingInit { .. })));
-    run_effects(&backend, &mut app, bad_submit).await;
+    driver.dispatch_until_idle(bad_submit).await;
 
-    let (t_bad, _) = render_frame(&app, 120, 40);
+    let (t_bad, _) = driver.render_frame(120, 40);
     assert!(t_bad.contains("✗ "));
     assert!(t_bad.contains(&server_url));
     assert!(t_bad.contains("init-music"));
 
     // Navigate up to Bootstrap Secret (4x k), replace with correct secret, resubmit.
     for _ in 0..4 {
-        app.handle_key_event(press(KeyCode::Char('k')));
+        driver.press_key(press(KeyCode::Char('k')));
     }
-    app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Enter));
     for _ in 0..16 {
-        app.handle_key_event(press(KeyCode::Backspace));
+        driver.press_key(press(KeyCode::Backspace));
     }
-    type_str(&mut app, "boot-secret-81");
-    app.handle_key_event(press(KeyCode::Enter)); // [NORMAL]
+    driver.type_str("boot-secret-81");
+    driver.press_key(press(KeyCode::Enter)); // [NORMAL]
     for _ in 0..4 {
-        app.handle_key_event(press(KeyCode::Char('j')));
+        driver.press_key(press(KeyCode::Char('j')));
     }
-    let good_submit = app.handle_key_event(press(KeyCode::Enter));
+    let good_submit = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         good_submit,
         Some(AppEffect::OnboardingInit { .. })
     ));
-    run_effects(&backend, &mut app, good_submit).await;
+    driver.dispatch_until_idle(good_submit).await;
 
     // Lands in Stage 3 Post-Init Gate confirming credential backend.
-    let (t_gate, _) = render_frame(&app, 120, 40);
+    let (t_gate, _) = driver.render_frame(120, 40);
     assert!(t_gate.contains("First Device initialized · TLS identity saved to local 0600 file"));
     assert!(t_gate.contains("Pair another Device now"));
     assert!(t_gate.contains("Continue to Library & Sync"));
 
     // Activate "Pair another Device now" -> real mint_pairing_code against lomus-server.
-    let mint_eff = app.handle_key_event(press(KeyCode::Enter));
+    let mint_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(mint_eff, Some(AppEffect::MintPairingCode { .. })));
-    run_effects(&backend, &mut app, mint_eff).await;
+    driver.dispatch_until_idle(mint_eff).await;
 
-    let (t_qr, _) = render_frame(&app, 120, 40);
+    let (t_qr, _) = driver.render_frame(120, 40);
     assert!(t_qr.chars().any(|c| matches!(c, '▀' | '▄' | '█')));
     assert!(t_qr.contains("Pairing Code"));
     assert!(t_qr.contains("lomus://pair?"));
@@ -542,42 +435,42 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
     assert!(t_qr.contains("[c] Copy URI"));
 
     // Narrow breakpoint renders compact copyable URI fallback without panicking.
-    app.handle_resize(60, 24);
-    let (t_qr_narrow, _) = render_frame(&app, 60, 24);
+    driver.app.handle_resize(60, 24);
+    let (t_qr_narrow, _) = driver.render_frame(60, 24);
     assert!(t_qr_narrow.contains("lomus://pair?"));
-    app.handle_resize(120, 40);
+    driver.app.handle_resize(120, 40);
 
     // Press 'c' -> copies URI via ClipboardPort spy and marks UI Copied.
-    app.handle_key_event(press(KeyCode::Char('c')));
+    driver.press_key(press(KeyCode::Char('c')));
     {
         let clips = spy_clip.recorded.lock().unwrap();
         assert_eq!(clips.len(), 1);
         assert!(clips[0].starts_with("lomus://pair?"));
     }
-    let (t_copied, _) = render_frame(&app, 120, 40);
+    let (t_copied, _) = driver.render_frame(120, 40);
     assert!(t_copied.contains("Copied URI"));
 
     // Advance to "Continue to Library & Sync" -> transitions to Stage 4 Device Ready.
-    app.handle_key_event(press(KeyCode::Char('j')));
-    app.handle_key_event(press(KeyCode::Enter));
-    let (t_ready, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('j')));
+    driver.press_key(press(KeyCode::Enter));
+    let (t_ready, _) = driver.render_frame(120, 40);
     assert!(t_ready.contains("Device ready"));
     assert!(t_ready.contains("Run First Sync / Seed Reconciliation"));
     assert!(!t_ready.contains("replay"));
     assert!(!t_ready.contains("[NORMAL]"));
 
     // Press Enter on clean empty Library -> runs interactive sync without Confirm modal.
-    let sync_eff = app.handle_key_event(press(KeyCode::Enter));
+    let sync_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         sync_eff,
         Some(AppEffect::RunInteractiveSync { .. })
     ));
-    run_effects(&backend, &mut app, sync_eff).await;
+    driver.dispatch_until_idle(sync_eff).await;
 
     // Press 'l' -> opens View 1 (Library).
-    app.handle_key_event(press(KeyCode::Char('l')));
-    assert!(!app.is_onboarding());
-    let (t_lib, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('l')));
+    assert!(!driver.app.is_onboarding());
+    let (t_lib, _) = driver.render_frame(120, 40);
     assert!(t_lib.contains("[1] Library"));
 }
 
@@ -645,27 +538,28 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     let backend2 = base_backend2.with_directory_picker(Arc::new(MockDirectoryPicker {
         chosen: Some(lib2.clone()),
     }));
-    let mut app =
-        TuiApp::new_with_options(backend2.clone(), Theme::new(false), 120, 40, false, true)
-            .unwrap();
+    let mut driver = TuiTestDriver::new(
+        TuiApp::new_with_options(backend2, Theme::new(false), 120, 40, false, true).unwrap(),
+    )
+    .without_progress();
 
     // Choose "2. Pair with an existing Device" -> fill ServerUrl + Pairing Code + LibraryRoot via Ctrl+O.
-    app.handle_key_event(press(KeyCode::Char('2')));
-    let enter_form = app.handle_key_event(press(KeyCode::Enter));
-    run_effects(&backend2, &mut app, enter_form).await;
-    type_str(&mut app, &server_url);
-    app.handle_key_event(press(KeyCode::Tab));
-    type_str(&mut app, &minted.code);
-    let browse_eff = app.handle_key_event(ctrl('o'));
-    run_effects(&backend2, &mut app, browse_eff).await;
+    driver.press_key(press(KeyCode::Char('2')));
+    let enter_form = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(enter_form).await;
+    driver.type_str(&server_url);
+    driver.press_key(press(KeyCode::Tab));
+    driver.type_str(&minted.code);
+    let browse_eff = driver.press_key(ctrl('o'));
+    driver.dispatch_until_idle(browse_eff).await;
 
     // Submit -> real pair_device skips Stage 3 and lands directly in Stage 4 Device Ready!
-    app.handle_key_event(press(KeyCode::Char('j')));
-    let pair_eff = app.handle_key_event(press(KeyCode::Enter));
+    driver.press_key(press(KeyCode::Char('j')));
+    let pair_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(pair_eff, Some(AppEffect::OnboardingPair { .. })));
-    run_effects(&backend2, &mut app, pair_eff).await;
+    driver.dispatch_until_idle(pair_eff).await;
 
-    let (t_ready, _) = render_frame(&app, 120, 40);
+    let (t_ready, _) = driver.render_frame(120, 40);
     assert!(t_ready.contains("Device ready"));
     assert!(t_ready.contains("2 audio files detected"));
     assert!(t_ready.contains("Seed Reconciliation pending"));
@@ -673,14 +567,14 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     assert!(!t_ready.contains("Pair another Device now"));
 
     // Press Enter -> RunInteractiveSync opens ADR-0009 modal with [Cancel] default focus.
-    let plan_eff = app.handle_key_event(press(KeyCode::Enter));
+    let plan_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         plan_eff,
         Some(AppEffect::RunInteractiveSync { .. })
     ));
-    run_effects(&backend2, &mut app, plan_eff).await;
+    driver.dispatch_until_idle(plan_eff).await;
 
-    let (t_modal, _) = render_frame(&app, 120, 40);
+    let (t_modal, _) = driver.render_frame(120, 40);
     assert!(t_modal.contains("Confirm Seed Reconciliation (ADR-0009)"));
     assert!(t_modal.contains("Matched Tracks (zero download):  1"));
     assert!(t_modal.contains("Tombstoned -> .lomus/trash/:     1"));
@@ -688,30 +582,30 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     assert!(t_modal.contains("[Apply Reconciliation]"));
 
     // Pressing Enter immediately aborts ([Cancel] is default focus) with zero disk/DB mutation.
-    let cancel_eff = app.handle_key_event(press(KeyCode::Enter));
+    let cancel_eff = driver.press_key(press(KeyCode::Enter));
     assert!(cancel_eff.is_none());
     assert!(obsolete2.exists());
-    assert_eq!(app.data.last_pulled_seq, 0);
+    assert_eq!(driver.app.data().last_pulled_seq, 0);
 
     // Re-trigger Seed Reconciliation, switch focus to [Apply Reconciliation], confirm!
-    let replan_eff = app.handle_key_event(press(KeyCode::Enter));
-    run_effects(&backend2, &mut app, replan_eff).await;
-    app.handle_key_event(press(KeyCode::Tab));
-    let apply_eff = app.handle_key_event(press(KeyCode::Enter));
+    let replan_eff = driver.press_key(press(KeyCode::Enter));
+    driver.dispatch_until_idle(replan_eff).await;
+    driver.press_key(press(KeyCode::Tab));
+    let apply_eff = driver.press_key(press(KeyCode::Enter));
     assert!(matches!(
         apply_eff,
         Some(AppEffect::ApplySeedReconcileAndSync { .. })
     ));
-    run_effects(&backend2, &mut app, apply_eff).await;
+    driver.dispatch_until_idle(apply_eff).await;
 
     assert!(dawn2.exists());
     assert!(!obsolete2.exists());
-    assert!(app.data.last_pulled_seq > 0);
+    assert!(driver.app.data().last_pulled_seq > 0);
 
     // Open Library (View 1) and confirm dawn.flac appears!
-    app.handle_key_event(press(KeyCode::Char('l')));
-    assert!(!app.is_onboarding());
-    let (t_lib, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Char('l')));
+    assert!(!driver.app.is_onboarding());
+    let (t_lib, _) = driver.render_frame(120, 40);
     assert!(t_lib.contains("dawn.flac"));
     assert!(!t_lib.contains("obsolete.flac"));
 }
@@ -721,18 +615,17 @@ fn stage4_sync_status_card_sanitization_no_color_and_breakpoints() {
     let (_tmp, backend) = initialized_backend();
     let mut app =
         TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
-    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+    app.onboarding_mut().unwrap().advance_to_device_ready();
 
     // Trigger Stage 4 first sync -> RunInteractiveSync owned by SyncCoordinator.
     let eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(matches!(eff, Some(AppEffect::RunInteractiveSync { .. })));
     let req_id = app
-        .sync
+        .sync()
         .active_request_id()
         .expect("active sync request_id");
     assert!(
-        app.onboarding
-            .as_ref()
+        app.onboarding()
             .is_none_or(|o| !o.has_auth_request_in_flight())
     );
 
@@ -775,7 +668,7 @@ fn stage4_sync_status_card_sanitization_no_color_and_breakpoints() {
     let (_tmp_nc, backend_nc) = initialized_backend();
     let mut app_nc =
         TuiApp::new_with_options(backend_nc, Theme::new(true), 40, 12, true, true).unwrap();
-    app_nc.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+    app_nc.onboarding_mut().unwrap().advance_to_device_ready();
     let _ = app_nc.handle_key_event(press(KeyCode::Enter));
     let (t_min, buf_min) = render_frame(&app_nc, 40, 12);
     assert!(t_min.contains("FIRST-RUN SYNC"));
@@ -832,18 +725,17 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
     let backend = TuiBackend::from_store(store, creds);
     let mut app =
         TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
-    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+    app.onboarding_mut().unwrap().advance_to_device_ready();
 
     // Start interactive sync -> emit live ScanningLibrary progress, then hand off via [b].
     let eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(eff.is_some());
     assert!(
-        app.onboarding
-            .as_ref()
+        app.onboarding()
             .is_none_or(|o| !o.has_auth_request_in_flight())
     );
-    let req_id = app.sync.active_request_id().expect("active sync req id");
-    assert_eq!(app.sync.active_origin(), Some(SyncOrigin::Onboarding));
+    let req_id = app.sync().active_request_id().expect("active sync req id");
+    assert_eq!(app.sync().active_origin(), Some(SyncOrigin::Onboarding));
     app.apply_message(AppMessage::SyncProgress {
         request_id: req_id,
         event: SyncProgressEvent {
@@ -860,14 +752,13 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
     assert!(app.handle_key_event(press(KeyCode::Char('b'))).is_none());
     assert!(!app.is_onboarding());
     assert!(
-        app.onboarding
-            .as_ref()
+        app.onboarding()
             .is_none_or(|o| !o.has_auth_request_in_flight())
     );
-    assert_eq!(app.sync.active_request_id(), Some(req_id));
-    assert_eq!(app.sync.active_origin(), Some(SyncOrigin::Background));
+    assert_eq!(app.sync().active_request_id(), Some(req_id));
+    assert_eq!(app.sync().active_origin(), Some(SyncOrigin::Background));
     assert!(
-        app.data
+        app.data()
             .tracks
             .iter()
             .any(|t| { t.local_paths.iter().any(|p| p.contains("early_scan.flac")) })
@@ -878,28 +769,34 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
     assert!(t_shell.contains("Hashing") || t_shell.contains("33%"));
 
     // Terminal SyncFinished routes cleanly into background completion.
-    let refreshed = app.backend.load_library_data().map_err(|e| e.to_string());
+    let refreshed = app.backend().load_library_data().map_err(|e| e.to_string());
     app.apply_message(AppMessage::SyncFinished {
         request_id: req_id,
         result: Ok("Synced ok".to_string()),
         refreshed,
         probe: None,
     });
-    assert!(!app.sync.is_in_flight());
+    assert!(!app.sync().is_in_flight());
     assert!(render_frame(&app, 120, 40).0.contains("Synced ok"));
 
     // Verify [l] also performs background handoff when in Stage 4 Syncing.
-    let mut app_l =
-        TuiApp::new_with_options(app.backend.clone(), Theme::new(false), 120, 40, true, true)
-            .unwrap();
-    app_l.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+    let mut app_l = TuiApp::new_with_options(
+        app.backend().clone(),
+        Theme::new(false),
+        120,
+        40,
+        true,
+        true,
+    )
+    .unwrap();
+    app_l.onboarding_mut().unwrap().advance_to_device_ready();
     let _ = app_l.handle_key_event(press(KeyCode::Enter));
-    let req_l = app_l.sync.active_request_id().expect("req_l");
-    assert_eq!(app_l.sync.active_origin(), Some(SyncOrigin::Onboarding));
+    let req_l = app_l.sync().active_request_id().expect("req_l");
+    assert_eq!(app_l.sync().active_origin(), Some(SyncOrigin::Onboarding));
     assert!(app_l.handle_key_event(press(KeyCode::Char('l'))).is_none());
     assert!(!app_l.is_onboarding());
-    assert_eq!(app_l.sync.active_request_id(), Some(req_l));
-    assert_eq!(app_l.sync.active_origin(), Some(SyncOrigin::Background));
+    assert_eq!(app_l.sync().active_request_id(), Some(req_l));
+    assert_eq!(app_l.sync().active_origin(), Some(SyncOrigin::Background));
 }
 
 #[test]
@@ -907,16 +804,16 @@ fn stage4_mid_sync_error_recovery_and_cancel_modal() {
     let (_tmp, backend) = initialized_backend();
     let mut app =
         TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap();
-    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
+    app.onboarding_mut().unwrap().advance_to_device_ready();
 
     let _ = app.handle_key_event(press(KeyCode::Enter));
-    let req_id = app.sync.active_request_id().unwrap();
-    let cancel_token = app.sync.active_cancel_token().cloned().unwrap();
+    let req_id = app.sync().active_request_id().unwrap();
+    let cancel_token = app.sync().active_cancel_token().cloned().unwrap();
 
     // q opens ConfirmCancelSync with [Keep Syncing] default; Enter leaves sync alive.
     assert!(app.handle_key_event(press(KeyCode::Char('q'))).is_none());
     assert!(matches!(
-        app.mode,
+        app.mode(),
         InputMode::ModalOverlay(ModalKind::ConfirmCancelSync {
             confirm_focused: false
         })
@@ -927,7 +824,7 @@ fn stage4_mid_sync_error_recovery_and_cancel_modal() {
     assert!(t_modal.contains("[Cancel & Quit]"));
     app.handle_key_event(press(KeyCode::Enter));
     assert!(!cancel_token.is_cancelled());
-    assert!(!app.should_quit);
+    assert!(!app.should_quit());
 
     // Mid-sync non-cancel error preserves scanned data and presents Retry / Open Library.
     app.apply_message(AppMessage::SyncProgress {
@@ -942,7 +839,7 @@ fn stage4_mid_sync_error_recovery_and_cancel_modal() {
             phase_completed: false,
         },
     });
-    let refreshed = app.backend.load_library_data().map_err(|e| e.to_string());
+    let refreshed = app.backend().load_library_data().map_err(|e| e.to_string());
     app.apply_message(AppMessage::SyncFinished {
         request_id: req_id,
         result: Err("connection reset by server".to_string()),
@@ -958,16 +855,16 @@ fn stage4_mid_sync_error_recovery_and_cancel_modal() {
     // Retrying via Enter starts a fresh sync, then Esc -> Tab -> Enter triggers cancel token + second q force-quits.
     let retry_eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(retry_eff.is_some());
-    let retry_token = app.sync.active_cancel_token().cloned().unwrap();
+    let retry_token = app.sync().active_cancel_token().cloned().unwrap();
     app.handle_key_event(press(KeyCode::Esc));
     app.handle_key_event(press(KeyCode::Tab));
     app.handle_key_event(press(KeyCode::Enter));
     assert!(retry_token.is_cancelled());
-    assert!(!app.should_quit);
+    assert!(!app.should_quit());
 
     // Second q force-quits immediately without blocking on cooperative cancellation.
     app.handle_key_event(press(KeyCode::Char('q')));
-    assert!(app.should_quit);
+    assert!(app.should_quit());
 }
 
 #[sqlx::test(migrations = "../../migrations/postgres")]
@@ -996,43 +893,30 @@ async fn stage4_live_progress_streaming_with_spawn_effect_with_progress(pool: Pg
     .unwrap();
 
     let backend = TuiBackend::from_store(store, creds);
-    let mut app =
-        TuiApp::new_with_options(backend.clone(), Theme::new(false), 120, 40, true, true).unwrap();
-    app.onboarding.as_mut().unwrap().stage = OnboardingStage::DeviceReady;
-
-    let initial = app.handle_key_event(press(KeyCode::Enter)).unwrap();
-    let (tx, mut rx) = mpsc::unbounded_channel::<AppMessage>();
-    spawn_effect_with_progress(&backend, &tx, Some(&tx), initial);
-
-    let mut progress_count = 0usize;
-    let mut finished = false;
-    while !finished {
-        let msg = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
-            .await
-            .expect("timeout waiting for Stage 4 streaming progress")
-            .expect("progress channel closed");
-        if matches!(msg, AppMessage::SyncProgress { .. }) {
-            progress_count += 1;
-        }
-        if let Some(follow_up) = app.apply_message(msg) {
-            spawn_effect_with_progress(&backend, &tx, Some(&tx), follow_up);
-        }
-        finished = matches!(
-            app.onboarding.as_ref().map(|o| &o.sync_status),
-            Some(ReadySyncStatus::Done(_))
-        );
-    }
-
-    assert!(
-        progress_count > 0,
-        "expected live SyncProgress messages from spawn_effect_with_progress"
+    let mut driver = TuiTestDriver::new(
+        TuiApp::new_with_options(backend, Theme::new(false), 120, 40, true, true).unwrap(),
     );
-    let (t_done, _) = render_frame(&app, 120, 40);
+    driver
+        .app
+        .onboarding_mut()
+        .unwrap()
+        .advance_to_device_ready();
+
+    let report = driver.press_and_drain(press(KeyCode::Enter)).await;
+    assert!(matches!(
+        driver.app.onboarding().map(|o| o.sync_status()),
+        Some(ReadySyncStatus::Done(_))
+    ));
+    assert!(
+        report.progress_messages > 0,
+        "expected live SyncProgress messages from TuiEffectRunner"
+    );
+    let (t_done, _) = driver.render_frame(120, 40);
     assert!(t_done.contains("SYNC COMPLETE"));
     assert!(t_done.contains("[Enter] Open Library (View 1)"));
 
-    app.handle_key_event(press(KeyCode::Enter));
-    assert!(!app.is_onboarding());
-    let (t_lib, _) = render_frame(&app, 120, 40);
+    driver.press_key(press(KeyCode::Enter));
+    assert!(!driver.app.is_onboarding());
+    let (t_lib, _) = driver.render_frame(120, 40);
     assert!(t_lib.contains("streamed.flac"));
 }
