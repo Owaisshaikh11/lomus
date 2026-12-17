@@ -1,11 +1,12 @@
-use super::batch::{BatchRenderCtx, render_batch_editor};
-use super::help::centered_rect;
-use super::state::{
-    BatchEditorState, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind,
-    PlaylistFilterItem, TrackRow, preview_playlist_sanitization,
+use super::LibraryWorkflow;
+use crate::tui::batch::render_batch_editor;
+use crate::tui::help::centered_rect;
+use crate::tui::state::{
+    Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, PlaylistFilterItem, TrackRow,
+    preview_playlist_sanitization,
 };
-use super::text::{display_width, truncate_end_graphemes, truncate_middle_graphemes};
-use super::theme::{Theme, glyphs};
+use crate::tui::text::{display_width, truncate_end_graphemes, truncate_middle_graphemes};
+use crate::tui::theme::{Theme, glyphs};
 use lomus_core::MAX_PLAYLIST_NAME_BYTES;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -13,43 +14,31 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
 };
-use std::collections::HashSet;
-use uuid::Uuid;
 
-/// View model inputs passed into the pure View 1 renderer.
-pub struct LibraryRenderCtx<'a> {
-    pub data: &'a LibraryData,
-    pub breakpoint: Breakpoint,
-    pub focus: LibraryPane,
-    pub mode: &'a InputMode,
-    pub playlist_cursor: usize,
-    pub filtered_track_indices: &'a [usize],
-    pub track_cursor: usize,
-    pub filter_query: &'a str,
-    pub selected_track_ids: &'a HashSet<Uuid>,
-    pub inspector_playlist_cursor: usize,
-    pub batch_editor: &'a BatchEditorState,
-    pub batch_panel_active: bool,
-    pub theme: Theme,
-}
-
-impl LibraryRenderCtx<'_> {
-    pub fn is_batch_mode(&self) -> bool {
-        self.batch_panel_active && !self.selected_track_ids.is_empty()
-    }
-
-    pub fn selected_tracks(&self) -> Vec<&TrackRow> {
-        self.data
-            .tracks
-            .iter()
-            .filter(|tr| self.selected_track_ids.contains(&tr.track.track_id))
-            .collect()
-    }
+struct RenderEnv<'a> {
+    workflow: &'a LibraryWorkflow,
+    data: &'a LibraryData,
+    mode: &'a InputMode,
+    theme: Theme,
 }
 
 /// Renders View 1 (Library Browser) across `Wide`, `Medium`, and `Narrow` breakpoints.
-pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
-    match ctx.breakpoint {
+pub fn render_library_view(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    workflow: &LibraryWorkflow,
+    data: &LibraryData,
+    breakpoint: Breakpoint,
+    mode: &InputMode,
+    theme: Theme,
+) {
+    let env = RenderEnv {
+        workflow,
+        data,
+        mode,
+        theme,
+    };
+    match breakpoint {
         Breakpoint::Wide => {
             let panes = Layout::default()
                 .direction(Direction::Horizontal)
@@ -59,34 +48,37 @@ pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRende
                     Constraint::Length(38),
                 ])
                 .split(area);
-            render_playlists_pane(frame, panes[0], ctx);
-            render_tracks_pane(frame, panes[1], ctx, false);
-            render_right_morphing_pane(frame, panes[2], ctx);
+            let pl_focused = workflow.focus == LibraryPane::Playlists && *mode == InputMode::Browse;
+            render_playlists_pane(frame, panes[0], &env, pl_focused);
+            render_tracks_pane(frame, panes[1], &env, false);
+            render_right_morphing_pane(frame, panes[2], &env);
         }
         Breakpoint::Medium => {
             let panes = Layout::default()
                 .direction(Direction::Horizontal)
                 .constraints([Constraint::Length(24), Constraint::Min(40)])
                 .split(area);
-            render_playlists_pane(frame, panes[0], ctx);
-            render_tracks_pane(frame, panes[1], ctx, false);
+            let pl_focused = workflow.focus == LibraryPane::Playlists && *mode == InputMode::Browse;
+            render_playlists_pane(frame, panes[0], &env, pl_focused);
+            render_tracks_pane(frame, panes[1], &env, false);
         }
         Breakpoint::Narrow => {
             let rows = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Length(1), Constraint::Min(3)])
                 .split(area);
-            render_narrow_breadcrumb(frame, rows[0], ctx);
-            match ctx.focus {
-                LibraryPane::Playlists => render_playlists_pane(frame, rows[1], ctx),
-                LibraryPane::Tracks => render_tracks_pane(frame, rows[1], ctx, true),
-                LibraryPane::Inspector => render_right_morphing_pane(frame, rows[1], ctx),
+            render_narrow_breadcrumb(frame, rows[0], &env);
+            let pl_focused = workflow.focus == LibraryPane::Playlists && *mode == InputMode::Browse;
+            match workflow.focus {
+                LibraryPane::Playlists => render_playlists_pane(frame, rows[1], &env, pl_focused),
+                LibraryPane::Tracks => render_tracks_pane(frame, rows[1], &env, true),
+                LibraryPane::Inspector => render_right_morphing_pane(frame, rows[1], &env),
             }
         }
         Breakpoint::TooSmall => {}
     }
 
-    match ctx.mode {
+    match mode {
         InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error }) => {
             render_playlist_name_modal(
                 frame,
@@ -95,7 +87,7 @@ pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRende
                 None,
                 &input.value,
                 error.as_deref(),
-                ctx.theme,
+                theme,
             );
         }
         InputMode::ModalOverlay(ModalKind::RenamePlaylist {
@@ -111,7 +103,7 @@ pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRende
                 Some(original_name.as_str()),
                 &input.value,
                 error.as_deref(),
-                ctx.theme,
+                theme,
             );
         }
         InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist {
@@ -128,7 +120,7 @@ pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRende
                 *membership_count,
                 *orphan_count,
                 *confirm_focused,
-                ctx.theme,
+                theme,
             );
         }
         InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone {
@@ -140,21 +132,21 @@ pub fn render_library_view(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRende
                 area,
                 track_ids.len(),
                 *confirm_focused,
-                ctx.theme,
+                theme,
             );
         }
         InputMode::ModalOverlay(ModalKind::NarrowPlaylistDrawer) => {
-            render_narrow_playlist_drawer(frame, area, ctx);
+            render_narrow_playlist_drawer(frame, area, &env);
         }
         InputMode::ModalOverlay(ModalKind::DetailDrawer) => {
-            render_detail_drawer(frame, area, ctx);
+            render_detail_drawer(frame, area, &env);
         }
         _ => {}
     }
 }
 
-fn render_narrow_breadcrumb(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
-    let inspector_label = if ctx.is_batch_mode() {
+fn render_narrow_breadcrumb(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
+    let inspector_label = if env.workflow.is_batch_mode() {
         "Batch"
     } else {
         "Inspector"
@@ -167,28 +159,27 @@ fn render_narrow_breadcrumb(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRend
     let mut spans = vec![Span::raw(" ")];
     for (idx, (pane, label)) in panes.iter().enumerate() {
         if idx > 0 {
-            spans.push(Span::styled(" › ", ctx.theme.ink_muted));
+            spans.push(Span::styled(" › ", env.theme.ink_muted));
         }
-        let style = if ctx.focus == *pane {
-            ctx.theme.tab_active
+        let style = if env.workflow.focus == *pane {
+            env.theme.tab_active
         } else {
-            ctx.theme.ink_muted
+            env.theme.ink_muted
         };
         spans.push(Span::styled(format!(" {label} "), style));
     }
-    spans.push(Span::styled("  (Tab)", ctx.theme.ink_muted));
+    spans.push(Span::styled("  (Tab)", env.theme.ink_muted));
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
-    let is_focused = ctx.focus == LibraryPane::Playlists && *ctx.mode == InputMode::Browse;
-    let (border_type, border_style) = ctx.theme.pane_border(is_focused);
+fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>, is_focused: bool) {
+    let (border_type, border_style) = env.theme.pane_border(is_focused);
 
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type)
         .border_style(border_style)
-        .title(Line::from(Span::styled(" PLAYLISTS ", ctx.theme.accent)));
+        .title(Line::from(Span::styled(" PLAYLISTS ", env.theme.accent)));
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -202,20 +193,20 @@ fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderC
         .split(inner);
 
     let name_budget = chunks[0].width.saturating_sub(9) as usize;
-    let mut items = Vec::with_capacity(ctx.data.playlists.len());
+    let mut items = Vec::with_capacity(env.data.playlists.len());
 
-    for (idx, item) in ctx.data.playlists.iter().enumerate() {
-        let selected = idx == ctx.playlist_cursor;
+    for (idx, item) in env.data.playlists.iter().enumerate() {
+        let selected = idx == env.workflow.playlist_cursor;
         let line = match item {
             PlaylistFilterItem::AllTracks { track_count } => {
                 let count = track_count.to_string();
                 let label = truncate_end_graphemes("All Tracks", name_budget);
                 let pad = name_budget.saturating_sub(display_width(&label));
                 Line::from(vec![
-                    Span::styled(format!("{} ", glyphs::ALL_TRACKS), ctx.theme.accent),
-                    Span::styled(label, ctx.theme.ink_primary),
+                    Span::styled(format!("{} ", glyphs::ALL_TRACKS), env.theme.accent),
+                    Span::styled(label, env.theme.ink_primary),
                     Span::raw(" ".repeat(pad + 1)),
-                    Span::styled(format!("{count:>4}"), ctx.theme.ink_muted),
+                    Span::styled(format!("{count:>4}"), env.theme.ink_muted),
                 ])
             }
             PlaylistFilterItem::Playlist {
@@ -227,17 +218,17 @@ fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderC
                 let pad = name_budget.saturating_sub(display_width(&label));
                 Line::from(vec![
                     Span::raw("  "),
-                    Span::styled(label, ctx.theme.ink_primary),
+                    Span::styled(label, env.theme.ink_primary),
                     Span::raw(" ".repeat(pad + 1)),
-                    Span::styled(format!("{count:>4}"), ctx.theme.ink_muted),
+                    Span::styled(format!("{count:>4}"), env.theme.ink_muted),
                 ])
             }
         };
 
         let list_item = if selected && is_focused {
-            ListItem::new(line).style(ctx.theme.focused_row)
+            ListItem::new(line).style(env.theme.focused_row)
         } else if selected {
-            ListItem::new(line).style(ctx.theme.selected_row)
+            ListItem::new(line).style(env.theme.selected_row)
         } else {
             ListItem::new(line)
         };
@@ -245,8 +236,12 @@ fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderC
     }
 
     let mut state = ListState::default();
-    if !ctx.data.playlists.is_empty() {
-        state.select(Some(ctx.playlist_cursor.min(ctx.data.playlists.len() - 1)));
+    if !env.data.playlists.is_empty() {
+        state.select(Some(
+            env.workflow
+                .playlist_cursor
+                .min(env.data.playlists.len() - 1),
+        ));
     }
     let sym = if is_focused {
         format!("{} ", glyphs::FOCUS)
@@ -256,7 +251,7 @@ fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderC
     let list = List::new(items).highlight_symbol(sym);
     frame.render_stateful_widget(list, chunks[0], &mut state);
 
-    let hint = if ctx.playlist_cursor == 0 {
+    let hint = if env.workflow.playlist_cursor == 0 {
         " n New"
     } else {
         " n New · r Ren · d Del"
@@ -264,7 +259,7 @@ fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderC
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             truncate_end_graphemes(hint, chunks[1].width as usize),
-            ctx.theme.ink_muted,
+            env.theme.ink_muted,
         ))),
         chunks[1],
     );
@@ -273,14 +268,14 @@ fn render_playlists_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderC
 fn render_tracks_pane(
     frame: &mut Frame<'_>,
     area: Rect,
-    ctx: &LibraryRenderCtx<'_>,
+    env: &RenderEnv<'_>,
     show_playlist_pill: bool,
 ) {
-    let is_focused = ctx.focus == LibraryPane::Tracks
-        && matches!(*ctx.mode, InputMode::Browse | InputMode::Filter);
-    let (border_type, border_style) = ctx.theme.pane_border(is_focused);
+    let is_focused = env.workflow.focus == LibraryPane::Tracks
+        && matches!(*env.mode, InputMode::Browse | InputMode::Filter);
+    let (border_type, border_style) = env.theme.pane_border(is_focused);
 
-    let active_playlist_label = match ctx.data.playlists.get(ctx.playlist_cursor) {
+    let active_playlist_label = match env.data.playlists.get(env.workflow.playlist_cursor) {
         Some(PlaylistFilterItem::AllTracks { track_count }) => {
             format!("◆ All Tracks ({track_count})")
         }
@@ -296,10 +291,10 @@ fn render_tracks_pane(
 
     let mut title_spans = vec![Span::styled(
         format!(" TRACKS — {active_playlist_label} "),
-        ctx.theme.accent,
+        env.theme.accent,
     )];
     if show_playlist_pill {
-        title_spans.push(Span::styled("[p Playlists] ", ctx.theme.info));
+        title_spans.push(Span::styled("[p Playlists] ", env.theme.info));
     }
 
     let block = Block::default()
@@ -314,8 +309,9 @@ fn render_tracks_pane(
         return;
     }
 
-    let show_filter_bar = *ctx.mode == InputMode::Filter || !ctx.filter_query.is_empty();
-    let show_batch_bar = !ctx.selected_track_ids.is_empty();
+    let show_filter_bar =
+        *env.mode == InputMode::Filter || !env.workflow.filter_input.value.is_empty();
+    let show_batch_bar = !env.workflow.selected_track_ids.is_empty();
 
     let mut constraints = Vec::new();
     if show_filter_bar {
@@ -333,17 +329,17 @@ fn render_tracks_pane(
     let mut slot_idx = 0usize;
 
     if show_filter_bar {
-        render_filter_bar(frame, slots[slot_idx], ctx);
+        render_filter_bar(frame, slots[slot_idx], env);
         slot_idx += 1;
     }
     if show_batch_bar {
-        render_batch_summary_bar(frame, slots[slot_idx], ctx);
+        render_batch_summary_bar(frame, slots[slot_idx], env);
         slot_idx += 1;
     }
 
     let list_area = slots[slot_idx];
-    if ctx.filtered_track_indices.is_empty() {
-        render_empty_tracks_state(frame, list_area, ctx);
+    if env.workflow.filtered_track_indices.is_empty() {
+        render_empty_tracks_state(frame, list_area, env);
         return;
     }
 
@@ -358,7 +354,7 @@ fn render_tracks_pane(
     } else {
         5
     };
-    let check_col = if ctx.selected_track_ids.is_empty() {
+    let check_col = if env.workflow.selected_track_ids.is_empty() {
         0
     } else {
         4
@@ -370,18 +366,18 @@ fn render_tracks_pane(
         .saturating_sub(focus_col + check_col + dur_col + artist_col + badge_col + 2)
         .max(10);
     let in_all_tracks = matches!(
-        ctx.data.playlists.get(ctx.playlist_cursor),
+        env.data.playlists.get(env.workflow.playlist_cursor),
         Some(PlaylistFilterItem::AllTracks { .. })
     );
 
-    let mut items = Vec::with_capacity(ctx.filtered_track_indices.len());
-    for (vis_idx, &track_idx) in ctx.filtered_track_indices.iter().enumerate() {
-        let tr = &ctx.data.tracks[track_idx];
-        let focused = vis_idx == ctx.track_cursor;
-        let checked = ctx.selected_track_ids.contains(&tr.track.track_id);
+    let mut items = Vec::with_capacity(env.workflow.filtered_track_indices.len());
+    for (vis_idx, &track_idx) in env.workflow.filtered_track_indices.iter().enumerate() {
+        let tr = &env.data.tracks[track_idx];
+        let focused = vis_idx == env.workflow.track_cursor;
+        let checked = env.workflow.selected_track_ids.contains(&tr.track.track_id);
 
         let mut spans = Vec::new();
-        if !ctx.selected_track_ids.is_empty() {
+        if !env.workflow.selected_track_ids.is_empty() {
             spans.push(Span::styled(
                 if checked {
                     format!("{} ", glyphs::CHECK_ON)
@@ -389,41 +385,41 @@ fn render_tracks_pane(
                     format!("{} ", glyphs::CHECK_OFF)
                 },
                 if checked {
-                    ctx.theme.accent_soft
+                    env.theme.accent_soft
                 } else {
-                    ctx.theme.ink_muted
+                    env.theme.ink_muted
                 },
             ));
         }
 
         let name = truncate_middle_graphemes(&tr.track.canonical_filename, filename_budget);
         let name_pad = filename_budget.saturating_sub(display_width(&name));
-        spans.push(Span::styled(name, ctx.theme.ink_primary));
+        spans.push(Span::styled(name, env.theme.ink_primary));
         spans.push(Span::raw(" ".repeat(name_pad + 1)));
 
         if show_artist {
             let artist_raw = tr.tag("artist").unwrap_or("—");
             let artist = truncate_end_graphemes(artist_raw, artist_col.saturating_sub(1));
             let artist_pad = artist_col.saturating_sub(display_width(&artist));
-            spans.push(Span::styled(artist, ctx.theme.ink_secondary));
+            spans.push(Span::styled(artist, env.theme.ink_secondary));
             spans.push(Span::raw(" ".repeat(artist_pad)));
         }
 
         let dur = format_duration_ms(tr.track.duration_ms);
-        spans.push(Span::styled(format!("{dur:>5}"), ctx.theme.ink_muted));
+        spans.push(Span::styled(format!("{dur:>5}"), env.theme.ink_muted));
 
         if show_playlists_badge {
             let badge = format_membership_badge(tr, in_all_tracks, badge_col);
             let badge_pad = badge_col.saturating_sub(display_width(&badge));
             spans.push(Span::raw(" ".repeat(badge_pad)));
-            spans.push(Span::styled(badge, ctx.theme.info));
+            spans.push(Span::styled(badge, env.theme.info));
         }
 
         let line = Line::from(spans);
         let item = if focused && is_focused {
-            ListItem::new(line).style(ctx.theme.focused_row)
+            ListItem::new(line).style(env.theme.focused_row)
         } else if focused || checked {
-            ListItem::new(line).style(ctx.theme.selected_row)
+            ListItem::new(line).style(env.theme.selected_row)
         } else {
             ListItem::new(line)
         };
@@ -432,8 +428,9 @@ fn render_tracks_pane(
 
     let mut state = ListState::default();
     state.select(Some(
-        ctx.track_cursor
-            .min(ctx.filtered_track_indices.len().saturating_sub(1)),
+        env.workflow
+            .track_cursor
+            .min(env.workflow.filtered_track_indices.len().saturating_sub(1)),
     ));
     let sym = if is_focused {
         format!("{} ", glyphs::FOCUS)
@@ -444,69 +441,69 @@ fn render_tracks_pane(
     frame.render_stateful_widget(list, list_area, &mut state);
 }
 
-fn render_filter_bar(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
-    let active_typing = *ctx.mode == InputMode::Filter;
+fn render_filter_bar(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
+    let active_typing = *env.mode == InputMode::Filter;
     let cursor = if active_typing { "_" } else { "" };
     let hint = if active_typing {
         format!(
             " · {} match · Enter keep · Esc clear",
-            ctx.filtered_track_indices.len()
+            env.workflow.filtered_track_indices.len()
         )
     } else {
         format!(
             " · {} match · / edit · Esc clear",
-            ctx.filtered_track_indices.len()
+            env.workflow.filtered_track_indices.len()
         )
     };
     let query_budget = (area.width as usize).saturating_sub(12 + hint.len()).max(6);
-    let q = truncate_end_graphemes(ctx.filter_query, query_budget);
+    let q = truncate_end_graphemes(&env.workflow.filter_input.value, query_budget);
     let line = Line::from(vec![
-        Span::styled(" Filter: ", ctx.theme.info),
-        Span::styled(format!("{q}{cursor}"), ctx.theme.ink_primary),
-        Span::styled(hint, ctx.theme.ink_muted),
+        Span::styled(" Filter: ", env.theme.info),
+        Span::styled(format!("{q}{cursor}"), env.theme.ink_primary),
+        Span::styled(hint, env.theme.ink_muted),
     ]);
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn render_batch_summary_bar(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
-    let count = ctx.selected_track_ids.len();
+fn render_batch_summary_bar(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
+    let count = env.workflow.selected_track_ids.len();
     let msg = format!(" Batch: {count} selected · [b] Edit Batch · [c] Clear · [Space] Toggle");
     let line = Line::from(vec![Span::styled(
         truncate_end_graphemes(&msg, area.width as usize),
-        ctx.theme.batch_badge,
+        env.theme.batch_badge,
     )]);
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn render_empty_tracks_state(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
-    let lines = if !ctx.data.initialized {
+fn render_empty_tracks_state(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
+    let lines = if !env.data.initialized {
         vec![
             Line::default(),
             Line::from(Span::styled(
                 "  Device is not initialized yet.",
-                ctx.theme.status_warning,
+                env.theme.status_warning,
             )),
             Line::from(Span::styled(
                 "  Run `lomus init` or `lomus pair` from your shell to link a Library Root.",
-                ctx.theme.ink_secondary,
+                env.theme.ink_secondary,
             )),
         ]
-    } else if !ctx.filter_query.is_empty() {
+    } else if !env.workflow.filter_input.value.is_empty() {
         vec![
             Line::default(),
             Line::from(Span::styled(
                 format!(
                     "  No Tracks match \"{}\".",
                     truncate_end_graphemes(
-                        ctx.filter_query,
+                        &env.workflow.filter_input.value,
                         area.width.saturating_sub(24) as usize
                     )
                 ),
-                ctx.theme.ink_secondary,
+                env.theme.ink_secondary,
             )),
             Line::from(Span::styled(
                 "  Press Esc to clear the filter.",
-                ctx.theme.ink_muted,
+                env.theme.ink_muted,
             )),
         ]
     } else {
@@ -514,62 +511,54 @@ fn render_empty_tracks_state(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRen
             Line::default(),
             Line::from(Span::styled(
                 "  No Tracks indexed in this Playlist.",
-                ctx.theme.ink_secondary,
+                env.theme.ink_secondary,
             )),
             Line::from(Span::styled(
                 "  Add FLAC files under Playlist folders and press s to sync or n to create a Playlist.",
-                ctx.theme.ink_muted,
+                env.theme.ink_muted,
             )),
         ]
     };
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
 
-fn render_right_morphing_pane(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
-    let is_focused = ctx.focus == LibraryPane::Inspector
-        && matches!(*ctx.mode, InputMode::Browse | InputMode::EditField(_));
-    render_right_pane_content(frame, area, ctx, is_focused);
+fn render_right_morphing_pane(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
+    let is_focused = env.workflow.focus == LibraryPane::Inspector
+        && matches!(*env.mode, InputMode::Browse | InputMode::EditField(_));
+    render_right_pane_content(frame, area, env, is_focused);
 }
 
 fn render_right_pane_content(
     frame: &mut Frame<'_>,
     area: Rect,
-    ctx: &LibraryRenderCtx<'_>,
+    env: &RenderEnv<'_>,
     is_focused: bool,
 ) {
-    if ctx.is_batch_mode() {
-        let selected = ctx.selected_tracks();
+    if env.workflow.is_batch_mode() {
         render_batch_editor(
             frame,
             area,
-            &BatchRenderCtx {
-                data: ctx.data,
-                selected_tracks: &selected,
-                editor: ctx.batch_editor,
-                mode: ctx.mode,
-                is_focused,
-                theme: ctx.theme,
-            },
+            env.workflow,
+            env.data,
+            env.mode,
+            is_focused,
+            env.theme,
         );
         return;
     }
 
-    let focused_track = ctx
-        .filtered_track_indices
-        .get(ctx.track_cursor)
-        .and_then(|&idx| ctx.data.tracks.get(idx));
-
-    render_single_track_inspector(frame, area, ctx, focused_track, is_focused);
+    let focused_track = env.workflow.focused_track(env.data);
+    render_single_track_inspector(frame, area, env, focused_track, is_focused);
 }
 
 fn render_single_track_inspector(
     frame: &mut Frame<'_>,
     area: Rect,
-    ctx: &LibraryRenderCtx<'_>,
+    env: &RenderEnv<'_>,
     track_opt: Option<&TrackRow>,
     is_focused: bool,
 ) {
-    let (border_type, border_style) = ctx.theme.pane_border(is_focused);
+    let (border_type, border_style) = env.theme.pane_border(is_focused);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type)
@@ -577,7 +566,7 @@ fn render_single_track_inspector(
         .padding(Padding::horizontal(1))
         .title(Line::from(Span::styled(
             " TRACK INSPECTOR ",
-            ctx.theme.accent,
+            env.theme.accent,
         )));
 
     let inner = block.inner(area);
@@ -590,7 +579,7 @@ fn render_single_track_inspector(
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 "Select a Track to inspect memberships and metadata.",
-                ctx.theme.ink_muted,
+                env.theme.ink_muted,
             )))
             .wrap(Wrap { trim: false }),
             inner,
@@ -603,21 +592,21 @@ fn render_single_track_inspector(
 
     // Group 1: PLAYLIST MEMBERSHIPS
     lines.push(Line::from(vec![
-        Span::styled("PLAYLIST MEMBERSHIPS ", ctx.theme.accent_soft),
+        Span::styled("PLAYLIST MEMBERSHIPS ", env.theme.accent_soft),
         Span::styled(
             if is_focused {
                 "(Enter/Space toggle)"
             } else {
                 "(Tab to toggle)"
             },
-            ctx.theme.ink_muted,
+            env.theme.ink_muted,
         ),
     ]));
     let mut custom_idx = 0usize;
-    for item in &ctx.data.playlists {
+    for item in &env.data.playlists {
         if let PlaylistFilterItem::Playlist { playlist, .. } = item {
             let checked = tr.playlist_ids.contains(&playlist.playlist_id);
-            let focused_row = is_focused && ctx.inspector_playlist_cursor == custom_idx;
+            let focused_row = is_focused && env.workflow.inspector_playlist_cursor == custom_idx;
             let prefix = if focused_row {
                 format!("{} ", glyphs::FOCUS)
             } else {
@@ -630,19 +619,19 @@ fn render_single_track_inspector(
             };
             let name = truncate_end_graphemes(&playlist.name, budget.saturating_sub(7));
             let row_line = Line::from(vec![
-                Span::styled(prefix, ctx.theme.accent),
+                Span::styled(prefix, env.theme.accent),
                 Span::styled(
                     format!("{box_str} "),
                     if checked {
-                        ctx.theme.accent_soft
+                        env.theme.accent_soft
                     } else {
-                        ctx.theme.ink_muted
+                        env.theme.ink_muted
                     },
                 ),
-                Span::styled(name, ctx.theme.ink_primary),
+                Span::styled(name, env.theme.ink_primary),
             ]);
             lines.push(if focused_row {
-                row_line.style(ctx.theme.focused_row)
+                row_line.style(env.theme.focused_row)
             } else {
                 row_line
             });
@@ -652,7 +641,7 @@ fn render_single_track_inspector(
     if custom_idx == 0 {
         lines.push(Line::from(Span::styled(
             "  (No Playlists)",
-            ctx.theme.ink_muted,
+            env.theme.ink_muted,
         )));
     }
     lines.push(Line::default());
@@ -660,32 +649,32 @@ fn render_single_track_inspector(
     // Group 2: CATALOG FIELDS
     lines.push(Line::from(Span::styled(
         "CATALOG FIELDS",
-        ctx.theme.accent_soft,
+        env.theme.accent_soft,
     )));
     push_kv_line(
         &mut lines,
         "File",
         &truncate_middle_graphemes(&tr.track.canonical_filename, budget.saturating_sub(11)),
-        ctx.theme,
+        env.theme,
     );
     push_kv_line(
         &mut lines,
         "Rating",
         tr.tag("rating").unwrap_or("—"),
-        ctx.theme,
+        env.theme,
     );
     push_kv_line(
         &mut lines,
         "Notes",
         &truncate_end_graphemes(tr.tag("notes").unwrap_or("—"), budget.saturating_sub(11)),
-        ctx.theme,
+        env.theme,
     );
     lines.push(Line::default());
 
     // Group 3: EMBEDDED TAGS
     lines.push(Line::from(Span::styled(
         "EMBEDDED TAGS",
-        ctx.theme.accent_soft,
+        env.theme.accent_soft,
     )));
     for (label, key) in [
         ("Title", "title"),
@@ -699,7 +688,7 @@ fn render_single_track_inspector(
             &mut lines,
             label,
             &truncate_end_graphemes(tr.tag(key).unwrap_or("—"), budget.saturating_sub(11)),
-            ctx.theme,
+            env.theme,
         );
     }
     let sample_rate = tr
@@ -718,30 +707,30 @@ fn render_single_track_inspector(
         &mut lines,
         "Audio",
         &truncate_end_graphemes(&audio_meta, budget.saturating_sub(11)),
-        ctx.theme,
+        env.theme,
     );
     lines.push(Line::default());
 
     // Group 4: COVER ART & HANDOFFS
     lines.push(Line::from(Span::styled(
         "COVER ART & HANDOFFS",
-        ctx.theme.accent_soft,
+        env.theme.accent_soft,
     )));
     let art_label = match tr.cover_art_hash.as_deref() {
         Some(h) if h.len() >= 8 => format!("Cached ({})", &h[..8]),
         Some(h) => format!("Cached ({h})"),
         None => "None".to_string(),
     };
-    push_kv_line(&mut lines, "Cover", &art_label, ctx.theme);
+    push_kv_line(&mut lines, "Cover", &art_label, env.theme);
     push_kv_line(
         &mut lines,
         "Files",
         &format!("{} local file(s)", tr.local_paths.len()),
-        ctx.theme,
+        env.theme,
     );
     lines.push(Line::from(Span::styled(
         truncate_end_graphemes("Inline tag edit & player handoff arrive in #40.", budget),
-        ctx.theme.ink_muted,
+        env.theme.ink_muted,
     )));
 
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
@@ -956,36 +945,25 @@ fn render_confirm_batch_tombstone_modal(
     );
 }
 
-fn render_narrow_playlist_drawer(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
+fn render_narrow_playlist_drawer(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
     let popup = centered_rect(
         area,
         area.width.saturating_sub(4).clamp(32, 56),
         area.height.saturating_sub(4).clamp(8, 18),
     );
     frame.render_widget(Clear, popup);
-    let mut overlay_ctx = LibraryRenderCtx {
-        focus: LibraryPane::Playlists,
-        mode: &InputMode::Browse,
-        ..*ctx
-    };
     // Highlight Playlists pane inside modal drawer using Browse rendering logic.
-    overlay_ctx.focus = LibraryPane::Playlists;
-    render_playlists_pane(frame, popup, &overlay_ctx);
+    render_playlists_pane(frame, popup, env, true);
 }
 
-fn render_detail_drawer(frame: &mut Frame<'_>, area: Rect, ctx: &LibraryRenderCtx<'_>) {
+fn render_detail_drawer(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
     let popup = centered_rect(
         area,
         area.width.saturating_sub(4).clamp(36, 68),
         area.height.saturating_sub(3).clamp(10, 24),
     );
     frame.render_widget(Clear, popup);
-
-    let drawer_ctx = LibraryRenderCtx {
-        focus: LibraryPane::Inspector,
-        ..*ctx
-    };
-    render_right_pane_content(frame, popup, &drawer_ctx, true);
+    render_right_pane_content(frame, popup, env, true);
 }
 
 fn format_membership_badge(tr: &TrackRow, in_all_tracks: bool, badge_budget: usize) -> String {

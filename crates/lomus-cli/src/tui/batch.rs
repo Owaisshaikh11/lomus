@@ -1,3 +1,4 @@
+use super::library::LibraryWorkflow;
 use super::state::{
     BatchEditorState, BatchTagField, InputMode, LibraryData, PlaylistFilterItem, SharedTagState,
     TrackRow, TriState,
@@ -93,28 +94,19 @@ pub fn effective_shared_tag_state(
     }
 }
 
-/// Render context for [`render_batch_editor`].
-pub struct BatchRenderCtx<'a> {
-    pub data: &'a LibraryData,
-    pub selected_tracks: &'a [&'a TrackRow],
-    pub editor: &'a BatchEditorState,
-    pub mode: &'a InputMode,
-    pub is_focused: bool,
-    pub theme: Theme,
-}
-
 /// Renders the Morphing Batch Editor panel inside either the 3rd pane (`Wide`) or drawer (`Medium`/`Narrow`).
-pub fn render_batch_editor(frame: &mut Frame<'_>, area: Rect, ctx: &BatchRenderCtx<'_>) {
-    let BatchRenderCtx {
-        data,
-        selected_tracks,
-        editor,
-        mode,
-        is_focused,
-        theme,
-    } = ctx;
-    let is_focused = *is_focused;
-    let theme = *theme;
+pub fn render_batch_editor(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    workflow: &LibraryWorkflow,
+    data: &LibraryData,
+    mode: &InputMode,
+    is_focused: bool,
+    theme: Theme,
+) {
+    let editor = &workflow.batch_editor;
+    let selected_tracks = workflow.selected_tracks(data);
+    let selected_tracks = selected_tracks.as_slice();
     let (border_type, border_style) = theme.pane_border(is_focused);
     let title = Line::from(vec![
         Span::styled(
@@ -185,7 +177,7 @@ pub fn render_batch_editor(frame: &mut Frame<'_>, area: Rect, ctx: &BatchRenderC
                 ])
             }
             BatchActionRow::TagField(field) => {
-                if let InputMode::EditField(edit) = *mode
+                if let InputMode::EditField(edit) = mode
                     && edit.field == *field
                 {
                     let display_val =
@@ -255,7 +247,7 @@ pub fn render_batch_editor(frame: &mut Frame<'_>, area: Rect, ctx: &BatchRenderC
     let list = List::new(list_items).highlight_symbol(sym);
     frame.render_stateful_widget(list, chunks[0], &mut list_state);
 
-    let footer_hint = if let InputMode::EditField(edit) = *mode {
+    let footer_hint = if let InputMode::EditField(edit) = mode {
         if let Some(ref err) = edit.error {
             Line::from(Span::styled(
                 truncate_end_graphemes(err, chunks[1].width as usize),

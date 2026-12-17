@@ -1,7 +1,4 @@
-use super::batch::{
-    BatchActionRow, batch_action_rows, effective_batch_membership_state, effective_shared_tag_state,
-};
-use super::library::LibraryRenderCtx;
+use super::library::{LibraryAction, LibraryWorkflow};
 use super::onboarding::{
     LibraryRootProbe, MintedPairQr, OnboardingKeyCtx, OnboardingMode, OnboardingOutcome,
     OnboardingWorkflow, SeedReconcileModalCtx, SeedReconcileModalOutcome, build_qr_lines,
@@ -10,9 +7,7 @@ use super::onboarding::{
 };
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
-    ActiveView, BatchEditorState, BatchFieldEditState, BatchTagField, Breakpoint, InputMode,
-    LibraryData, LibraryPane, ModalKind, Notice, PlaylistFilterItem, SharedTagState, TextInput,
-    TextInputKeyOutcome, TrackRow,
+    ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, Notice,
 };
 use super::sync_coordinator::{SeedReconcileDispatch, SyncCompletion, SyncCoordinator, SyncOrigin};
 use super::theme::Theme;
@@ -20,13 +15,12 @@ use crate::credentials::detect_credential_storage_label;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
 use lomus_core::{
-    BatchTrackUpdate, CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps,
-    InitOptions, LocalStore, PairOptions, RealFsOps, SeedReconcilePlan, SessionAdapters,
-    SyncCancelToken, SyncMode, SyncObserver, SyncOutcome, SyncPhase, SyncProgressEvent,
-    SyncRunOptions, SyncSession, SyncSummary, build_pairing_uri, validate_track_tag_field,
+    CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps, InitOptions, LocalStore,
+    PairOptions, RealFsOps, SeedReconcilePlan, SessionAdapters, SyncCancelToken, SyncMode,
+    SyncObserver, SyncOutcome, SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession,
+    SyncSummary, build_pairing_uri,
 };
 use ratatui::Frame;
-use std::collections::HashSet;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -34,7 +28,6 @@ use std::process::Command as StdCommand;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
-use uuid::Uuid;
 
 /// Async directory picker port (`rfd` in production, deterministic mock in tests).
 pub trait DirectoryPicker: Send + Sync {
@@ -358,18 +351,9 @@ pub struct TuiApp {
     pub theme: Theme,
     pub active_view: ActiveView,
     pub breakpoint: Breakpoint,
-    pub focus: LibraryPane,
     pub mode: InputMode,
     pub data: LibraryData,
-    pub playlist_cursor: usize,
-    pub selected_playlist_id: Option<Uuid>,
-    pub filter_input: TextInput,
-    pub filtered_track_indices: Vec<usize>,
-    pub track_cursor: usize,
-    pub selected_track_ids: HashSet<Uuid>,
-    pub inspector_playlist_cursor: usize,
-    pub batch_editor: BatchEditorState,
-    pub batch_panel_active: bool,
+    pub library: LibraryWorkflow,
     pub latest_snapshot_req_id: u64,
     pub next_request_id: u64,
     pub sync: SyncCoordinator,
@@ -431,18 +415,9 @@ impl TuiApp {
             theme,
             active_view: ActiveView::Library,
             breakpoint: Breakpoint::from_size(width, height),
-            focus: LibraryPane::Tracks,
             mode: InputMode::Browse,
             data,
-            playlist_cursor: 0,
-            selected_playlist_id: None,
-            filter_input: TextInput::default(),
-            filtered_track_indices: Vec::new(),
-            track_cursor: 0,
-            selected_track_ids: HashSet::new(),
-            inspector_playlist_cursor: 0,
-            batch_editor: BatchEditorState::default(),
-            batch_panel_active: false,
+            library: LibraryWorkflow::default(),
             latest_snapshot_req_id: 0,
             next_request_id: 1,
             sync: SyncCoordinator::default(),
@@ -453,7 +428,7 @@ impl TuiApp {
             saved_mode_before_help: None,
             saved_focus_before_help: None,
         };
-        app.recompute_filtered_tracks(None);
+        app.library.recompute_filtered_tracks(&app.data, None);
         Ok(app)
     }
 
@@ -498,9 +473,7 @@ impl TuiApp {
     /// Updates layout breakpoint on terminal resize without discarding state.
     pub fn handle_resize(&mut self, width: u16, height: u16) {
         self.breakpoint = Breakpoint::from_size(width, height);
-        if self.breakpoint == Breakpoint::Medium && self.focus == LibraryPane::Inspector {
-            self.focus = LibraryPane::Tracks;
-        }
+        self.library.handle_resize(self.breakpoint);
     }
 
     /// Renders a single complete frame onto any `ratatui` backend (`CrosstermBackend` or `TestBackend`).
@@ -514,7 +487,7 @@ impl TuiApp {
                     &super::help::HelpRenderCtx {
                         scroll,
                         view: self.active_view,
-                        pane: self.focus,
+                        pane: self.library.focus,
                         batch_active: false,
                         onboarding_stage: Some(onboarding.stage),
                         mode: &self.mode,
@@ -524,25 +497,12 @@ impl TuiApp {
             }
             return;
         }
-        let area = frame.area();
-        let bp = Breakpoint::from_size(area.width, area.height);
         let shell_state = ShellRenderState {
             active_view: self.active_view,
-            library: LibraryRenderCtx {
-                data: &self.data,
-                breakpoint: bp,
-                focus: self.focus,
-                mode: &self.mode,
-                playlist_cursor: self.playlist_cursor,
-                filtered_track_indices: &self.filtered_track_indices,
-                track_cursor: self.track_cursor,
-                filter_query: &self.filter_input.value,
-                selected_track_ids: &self.selected_track_ids,
-                inspector_playlist_cursor: self.inspector_playlist_cursor,
-                batch_editor: &self.batch_editor,
-                batch_panel_active: self.batch_panel_active,
-                theme: self.theme,
-            },
+            data: &self.data,
+            mode: &self.mode,
+            theme: self.theme,
+            library: &self.library,
             sync_in_flight: self.sync.is_in_flight(),
             sync_progress: self.sync.progress(),
             notice: self.notice.as_ref(),
@@ -554,32 +514,12 @@ impl TuiApp {
         self.notice = Some(Notice::info(msg));
     }
 
-    fn set_warning_notice(&mut self, msg: impl Into<String>) {
-        self.notice = Some(Notice::warning(msg));
-    }
-
     fn set_error_notice(&mut self, msg: impl Into<String>) {
         self.notice = Some(Notice::error(msg));
     }
 
-    fn surface_operation_warnings(&mut self, warnings: &[String], ok_msg: String) {
-        if warnings.is_empty() {
-            self.set_info_notice(ok_msg);
-        } else {
-            self.set_warning_notice(warnings.join(" · "));
-        }
-    }
-
     pub fn is_batch_mode(&self) -> bool {
-        self.batch_panel_active && !self.selected_track_ids.is_empty()
-    }
-
-    fn selected_tracks(&self) -> Vec<&TrackRow> {
-        self.data
-            .tracks
-            .iter()
-            .filter(|tr| self.selected_track_ids.contains(&tr.track.track_id))
-            .collect()
+        self.library.is_batch_mode()
     }
 
     /// Applies an asynchronous [`AppMessage`], discarding stale `request_id` responses.
@@ -754,45 +694,20 @@ impl TuiApp {
     }
 
     pub fn apply_library_data(&mut self, new_data: LibraryData) {
-        let prev_playlist_id = self.selected_playlist_id;
-        let prev_track_id = self.focused_track().map(|tr| tr.track.track_id);
-
+        let prev_track_id = self
+            .library
+            .focused_track(&self.data)
+            .map(|tr| tr.track.track_id);
         self.data = new_data;
+        self.library.apply_library_data(&self.data, prev_track_id);
+    }
 
-        if let Some(pid) = prev_playlist_id {
-            if let Some(idx) = self.data.playlists.iter().position(|item| {
-                matches!(item, PlaylistFilterItem::Playlist { playlist, .. } if playlist.playlist_id == pid)
-            }) {
-                self.playlist_cursor = idx;
-                self.selected_playlist_id = Some(pid);
-            } else {
-                self.playlist_cursor = 0;
-                self.selected_playlist_id = None;
-            }
-        } else {
-            self.playlist_cursor = 0;
+    fn apply_library_action(&mut self, action: LibraryAction) {
+        match action {
+            LibraryAction::None => {}
+            LibraryAction::ReloadLibrary => self.reload_now(),
+            LibraryAction::OpenHelp => self.open_help_overlay(),
         }
-
-        let valid_tracks: HashSet<Uuid> =
-            self.data.tracks.iter().map(|t| t.track.track_id).collect();
-        self.selected_track_ids
-            .retain(|id| valid_tracks.contains(id));
-        if self.selected_track_ids.is_empty() {
-            self.batch_panel_active = false;
-            self.batch_editor.reset();
-        } else if self.selected_track_ids.len() >= 2 {
-            self.batch_panel_active = true;
-        }
-
-        let custom_pl_count = self.custom_playlist_count();
-        if custom_pl_count == 0 {
-            self.inspector_playlist_cursor = 0;
-        } else {
-            self.inspector_playlist_cursor =
-                self.inspector_playlist_cursor.min(custom_pl_count - 1);
-        }
-
-        self.recompute_filtered_tracks(prev_track_id);
     }
 
     /// Processes a single crossterm [`KeyEvent`] and returns any async side-effect command.
@@ -842,12 +757,14 @@ impl TuiApp {
         match current_mode {
             InputMode::ModalOverlay(modal) => self.handle_modal_key(key, modal),
             InputMode::EditField(edit) => {
-                self.handle_edit_field_key(key, edit);
+                self.library
+                    .handle_edit_field_key(key, edit, &self.data, &mut self.mode);
                 None
             }
             InputMode::OnboardingEdit(_) => None,
             InputMode::Filter => {
-                self.handle_filter_key(key);
+                self.library
+                    .handle_filter_key(key, &self.data, &mut self.mode);
                 None
             }
             InputMode::Browse => self.handle_browse_key(key),
@@ -873,7 +790,7 @@ impl TuiApp {
                 self.onboarding = None;
                 self.mode = InputMode::Browse;
                 self.active_view = ActiveView::Library;
-                self.focus = LibraryPane::Tracks;
+                self.library.focus = LibraryPane::Tracks;
                 self.reload_now();
                 if background_sync {
                     self.set_info_notice(
@@ -913,7 +830,7 @@ impl TuiApp {
             KeyCode::Esc
                 if !is_repeat
                     && (self.active_view != ActiveView::Library
-                        || self.filter_input.value.is_empty())
+                        || self.library.filter_input.value.is_empty())
                     && self.sync.is_in_flight() =>
             {
                 self.request_quit_or_confirm_cancel();
@@ -939,219 +856,16 @@ impl TuiApp {
             return None;
         }
 
-        // Library Browse navigation (repeats allowed for smooth scrolling)
-        match key.code {
-            KeyCode::Tab => {
-                self.cycle_focus(true);
-                return None;
-            }
-            KeyCode::BackTab => {
-                self.cycle_focus(false);
-                return None;
-            }
-            KeyCode::Char('h') | KeyCode::Left => {
-                self.cycle_focus(false);
-                return None;
-            }
-            KeyCode::Char('l') | KeyCode::Right => {
-                self.cycle_focus(true);
-                return None;
-            }
-            KeyCode::Char('j') | KeyCode::Down => {
-                self.move_cursor(1);
-                return None;
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                self.move_cursor(-1);
-                return None;
-            }
-            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.move_cursor(8);
-                return None;
-            }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.move_cursor(-8);
-                return None;
-            }
-            KeyCode::PageDown => {
-                self.move_cursor(10);
-                return None;
-            }
-            KeyCode::PageUp => {
-                self.move_cursor(-10);
-                return None;
-            }
-            KeyCode::Home | KeyCode::Char('g') => {
-                self.jump_cursor(true);
-                return None;
-            }
-            KeyCode::End | KeyCode::Char('G') => {
-                self.jump_cursor(false);
-                return None;
-            }
-            _ => {}
-        }
-
-        if is_repeat {
-            return None;
-        }
-
-        // Discrete Library Browse actions (KeyEventKind::Press only)
-        match key.code {
-            KeyCode::Char('/') => {
-                self.focus = LibraryPane::Tracks;
-                self.mode = InputMode::Filter;
-            }
-            KeyCode::Esc if !self.filter_input.value.is_empty() => {
-                self.filter_input.clear();
-                self.recompute_filtered_tracks(None);
-            }
-            KeyCode::Char('p') => {
-                if self.breakpoint == Breakpoint::Narrow {
-                    self.mode = InputMode::ModalOverlay(ModalKind::NarrowPlaylistDrawer);
-                } else {
-                    self.focus = LibraryPane::Playlists;
-                }
-            }
-            KeyCode::Char('n') => self.open_create_playlist_modal(),
-            KeyCode::Char('r') => self.open_rename_playlist_modal(),
-            KeyCode::Char('d') => {
-                if self.focus == LibraryPane::Inspector && self.batch_panel_active {
-                    self.open_confirm_batch_tombstone_modal();
-                } else if self.focus == LibraryPane::Playlists {
-                    self.open_confirm_tombstone_playlist_modal();
-                } else if !self.selected_track_ids.is_empty() && self.batch_panel_active {
-                    self.open_confirm_batch_tombstone_modal();
-                } else if self.selected_playlist_id.is_some() {
-                    self.open_confirm_tombstone_playlist_modal();
-                }
-            }
-            KeyCode::Delete => {
-                if !self.selected_track_ids.is_empty() {
-                    self.open_confirm_batch_tombstone_modal();
-                }
-            }
-            KeyCode::Char(' ') => self.handle_space_in_browse(),
-            KeyCode::Char('b') => self.open_batch_editor(),
-            KeyCode::Char('c') => {
-                if !self.selected_track_ids.is_empty() {
-                    self.selected_track_ids.clear();
-                    self.batch_panel_active = false;
-                    self.batch_editor.reset();
-                    if self.focus == LibraryPane::Inspector && self.breakpoint == Breakpoint::Medium
-                    {
-                        self.focus = LibraryPane::Tracks;
-                    }
-                    self.set_info_notice("Selection cleared");
-                }
-            }
-            KeyCode::Char('a') => {
-                if self.is_batch_mode() {
-                    self.apply_pending_batch_changes();
-                }
-            }
-            KeyCode::Char('i') | KeyCode::Char('e') => {
-                self.open_inspector_or_focus();
-            }
-            KeyCode::Enter => self.handle_enter_in_browse(),
-            _ => {}
-        }
+        let action = self.library.handle_browse_key(
+            key,
+            &self.data,
+            self.breakpoint,
+            &mut self.mode,
+            &self.backend,
+            &mut self.notice,
+        );
+        self.apply_library_action(action);
         None
-    }
-
-    fn handle_filter_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Esc => {
-                self.filter_input.clear();
-                self.recompute_filtered_tracks(None);
-                self.mode = InputMode::Browse;
-            }
-            KeyCode::Enter => {
-                self.mode = InputMode::Browse;
-            }
-            _ => {
-                if self.filter_input.handle_key(key) == TextInputKeyOutcome::Edited {
-                    self.recompute_filtered_tracks(None);
-                }
-            }
-        }
-    }
-
-    fn commit_batch_field_edit(
-        &mut self,
-        mut edit: BatchFieldEditState,
-    ) -> Result<(), BatchFieldEditState> {
-        let trimmed = edit.input.value.trim();
-        let candidate = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed)
-        };
-        if let Err(err) = validate_track_tag_field(edit.field.key(), candidate) {
-            edit.error = Some(err);
-            return Err(edit);
-        }
-        self.batch_editor
-            .tag_overrides
-            .insert(edit.field, candidate.map(str::to_string));
-        Ok(())
-    }
-
-    fn return_after_field_edit(&mut self, from_drawer: bool) {
-        self.mode = if from_drawer {
-            InputMode::ModalOverlay(ModalKind::DetailDrawer)
-        } else {
-            InputMode::Browse
-        };
-    }
-
-    fn handle_edit_field_key(&mut self, key: KeyEvent, mut edit: BatchFieldEditState) {
-        match key.code {
-            KeyCode::Esc => {
-                self.return_after_field_edit(edit.from_drawer);
-            }
-            KeyCode::Enter => {
-                let from_drawer = edit.from_drawer;
-                match self.commit_batch_field_edit(edit) {
-                    Ok(()) => self.return_after_field_edit(from_drawer),
-                    Err(failed) => self.mode = InputMode::EditField(failed),
-                }
-            }
-            KeyCode::Tab | KeyCode::BackTab => {
-                let forward = key.code == KeyCode::Tab;
-                let from_drawer = edit.from_drawer;
-                let current_field = edit.field;
-                match self.commit_batch_field_edit(edit) {
-                    Ok(()) => {
-                        let fields = BatchTagField::ALL;
-                        let pos = fields.iter().position(|&f| f == current_field).unwrap_or(0);
-                        let next_pos = if forward {
-                            (pos + 1) % fields.len()
-                        } else {
-                            (pos + fields.len() - 1) % fields.len()
-                        };
-                        let next_field = fields[next_pos];
-                        if let Some(row_pos) = batch_action_rows(&self.data)
-                            .iter()
-                            .position(|r| *r == BatchActionRow::TagField(next_field))
-                        {
-                            self.batch_editor.cursor = row_pos;
-                        }
-                        self.open_batch_field_edit(next_field, from_drawer);
-                    }
-                    Err(failed) => self.mode = InputMode::EditField(failed),
-                }
-            }
-            _ => match edit.input.handle_key(key) {
-                TextInputKeyOutcome::Edited => {
-                    edit.error = None;
-                    self.mode = InputMode::EditField(edit);
-                }
-                TextInputKeyOutcome::MovedCursor | TextInputKeyOutcome::Ignored => {
-                    self.mode = InputMode::EditField(edit);
-                }
-            },
-        }
     }
 
     fn handle_modal_key(&mut self, key: KeyEvent, modal: ModalKind) -> Option<AppEffect> {
@@ -1193,241 +907,6 @@ impl TuiApp {
                 }
                 _ => {}
             },
-            ModalKind::CreatePlaylist {
-                mut input,
-                mut error,
-            } => match key.code {
-                KeyCode::Esc if !is_repeat => self.mode = InputMode::Browse,
-                KeyCode::Enter if !is_repeat => {
-                    if !self.data.initialized {
-                        error = Some(
-                            "Device not initialized — run lomus init or lomus pair".to_string(),
-                        );
-                        self.mode =
-                            InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error });
-                        return None;
-                    }
-                    match self
-                        .backend
-                        .open_session()
-                        .and_then(|session| session.create_playlist(&input.value))
-                    {
-                        Ok(created) => {
-                            self.selected_playlist_id = Some(created.playlist_id);
-                            self.mode = InputMode::Browse;
-                            self.reload_now();
-                            self.set_info_notice(format!("Created Playlist '{}'", created.name));
-                        }
-                        Err(err) => {
-                            error = Some(err.to_string());
-                            self.mode =
-                                InputMode::ModalOverlay(ModalKind::CreatePlaylist { input, error });
-                        }
-                    }
-                }
-                _ => {
-                    let next_err = match input.handle_key(key) {
-                        TextInputKeyOutcome::Edited => None,
-                        TextInputKeyOutcome::MovedCursor | TextInputKeyOutcome::Ignored => error,
-                    };
-                    self.mode = InputMode::ModalOverlay(ModalKind::CreatePlaylist {
-                        input,
-                        error: next_err,
-                    });
-                }
-            },
-            ModalKind::RenamePlaylist {
-                playlist_id,
-                original_name,
-                mut input,
-                mut error,
-            } => match key.code {
-                KeyCode::Esc if !is_repeat => self.mode = InputMode::Browse,
-                KeyCode::Enter if !is_repeat => {
-                    if !self.data.initialized {
-                        error = Some(
-                            "Device not initialized — run lomus init or lomus pair".to_string(),
-                        );
-                        self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-                            playlist_id,
-                            original_name,
-                            input,
-                            error,
-                        });
-                        return None;
-                    }
-                    match self
-                        .backend
-                        .open_session()
-                        .and_then(|session| session.rename_playlist(playlist_id, &input.value))
-                    {
-                        Ok(res) => {
-                            self.mode = InputMode::Browse;
-                            self.reload_now();
-                            self.surface_operation_warnings(
-                                &res.warnings,
-                                format!("Renamed Playlist -> '{}'", res.playlist.name),
-                            );
-                        }
-                        Err(err) => {
-                            error = Some(err.to_string());
-                            self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-                                playlist_id,
-                                original_name,
-                                input,
-                                error,
-                            });
-                        }
-                    }
-                }
-                _ => {
-                    let next_err = match input.handle_key(key) {
-                        TextInputKeyOutcome::Edited => None,
-                        TextInputKeyOutcome::MovedCursor | TextInputKeyOutcome::Ignored => error,
-                    };
-                    self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-                        playlist_id,
-                        original_name,
-                        input,
-                        error: next_err,
-                    });
-                }
-            },
-            ModalKind::ConfirmTombstonePlaylist {
-                playlist_id,
-                playlist_name,
-                membership_count,
-                orphan_count,
-                confirm_focused,
-            } => match key.code {
-                KeyCode::Esc if !is_repeat => self.mode = InputMode::Browse,
-                KeyCode::Tab
-                | KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Char('h')
-                | KeyCode::Char('l') => {
-                    self.mode = InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist {
-                        playlist_id,
-                        playlist_name,
-                        membership_count,
-                        orphan_count,
-                        confirm_focused: !confirm_focused,
-                    });
-                }
-                KeyCode::Enter if !is_repeat => {
-                    if !confirm_focused {
-                        self.mode = InputMode::Browse;
-                        return None;
-                    }
-                    match self
-                        .backend
-                        .open_session()
-                        .and_then(|session| session.tombstone_playlist(playlist_id))
-                    {
-                        Ok(warnings) => {
-                            self.selected_playlist_id = None;
-                            self.playlist_cursor = 0;
-                            self.mode = InputMode::Browse;
-                            self.reload_now();
-                            self.surface_operation_warnings(
-                                &warnings,
-                                format!("Moved Playlist '{playlist_name}' to Trash"),
-                            );
-                        }
-                        Err(err) => {
-                            self.mode = InputMode::Browse;
-                            self.set_error_notice(err.to_string());
-                        }
-                    }
-                }
-                _ => {}
-            },
-            ModalKind::ConfirmBatchTombstone {
-                track_ids,
-                confirm_focused,
-            } => match key.code {
-                KeyCode::Esc if !is_repeat => self.mode = InputMode::Browse,
-                KeyCode::Tab
-                | KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Char('h')
-                | KeyCode::Char('l') => {
-                    self.mode = InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone {
-                        track_ids,
-                        confirm_focused: !confirm_focused,
-                    });
-                }
-                KeyCode::Enter if !is_repeat => {
-                    if !confirm_focused {
-                        self.mode = InputMode::Browse;
-                        return None;
-                    }
-                    match self.backend.open_session().and_then(|session| {
-                        session.batch_update_tracks(
-                            &track_ids,
-                            &BatchTrackUpdate {
-                                tombstone: true,
-                                ..BatchTrackUpdate::default()
-                            },
-                        )
-                    }) {
-                        Ok(res) => {
-                            self.selected_track_ids.clear();
-                            self.batch_panel_active = false;
-                            self.batch_editor.reset();
-                            self.mode = InputMode::Browse;
-                            self.reload_now();
-                            self.surface_operation_warnings(
-                                &res.warnings,
-                                format!("Moved {} Track(s) to .lomus/trash/", res.tracks_updated),
-                            );
-                        }
-                        Err(err) => {
-                            self.mode = InputMode::Browse;
-                            self.set_error_notice(err.to_string());
-                        }
-                    }
-                }
-                _ => {}
-            },
-            ModalKind::NarrowPlaylistDrawer => match key.code {
-                KeyCode::Esc | KeyCode::Char('p') if !is_repeat => self.mode = InputMode::Browse,
-                KeyCode::Char('j') | KeyCode::Down => self.move_playlist_cursor(1),
-                KeyCode::Char('k') | KeyCode::Up => self.move_playlist_cursor(-1),
-                KeyCode::Enter if !is_repeat => self.mode = InputMode::Browse,
-                KeyCode::Char('n') if !is_repeat => self.open_create_playlist_modal(),
-                KeyCode::Char('r') if !is_repeat => self.open_rename_playlist_modal(),
-                KeyCode::Char('d') if !is_repeat => self.open_confirm_tombstone_playlist_modal(),
-                _ => {}
-            },
-            ModalKind::DetailDrawer => match key.code {
-                KeyCode::Esc | KeyCode::Char('i') | KeyCode::Char('e') if !is_repeat => {
-                    self.mode = InputMode::Browse;
-                }
-                KeyCode::Char('?') if !is_repeat => self.open_help_overlay(),
-                KeyCode::Char('j') | KeyCode::Down => self.move_inspector_cursor(1),
-                KeyCode::Char('k') | KeyCode::Up => self.move_inspector_cursor(-1),
-                KeyCode::Char(' ') | KeyCode::Enter if !is_repeat => {
-                    self.activate_inspector_row();
-                }
-                KeyCode::Char('a') if !is_repeat => {
-                    if self.is_batch_mode() {
-                        self.apply_pending_batch_changes();
-                    }
-                }
-                KeyCode::Char('d') | KeyCode::Delete if !is_repeat => {
-                    if self.is_batch_mode() {
-                        self.open_confirm_batch_tombstone_modal();
-                    }
-                }
-                KeyCode::Char('c') if !is_repeat => {
-                    self.selected_track_ids.clear();
-                    self.batch_panel_active = false;
-                    self.batch_editor.reset();
-                    self.mode = InputMode::Browse;
-                }
-                _ => {}
-            },
             ModalKind::ConfirmSeedReconcile {
                 summary,
                 confirm_focused,
@@ -1463,13 +942,24 @@ impl TuiApp {
                 }
                 return None;
             }
+            library_modal => {
+                let action = self.library.handle_modal_key(
+                    key,
+                    library_modal,
+                    &self.data,
+                    &mut self.mode,
+                    &self.backend,
+                    &mut self.notice,
+                );
+                self.apply_library_action(action);
+            }
         }
         None
     }
 
     fn open_help_overlay(&mut self) {
         self.saved_mode_before_help = Some(Box::new(self.mode.clone()));
-        self.saved_focus_before_help = Some(self.focus);
+        self.saved_focus_before_help = Some(self.library.focus);
         self.mode = InputMode::ModalOverlay(ModalKind::Help { scroll: 0 });
     }
 
@@ -1480,417 +970,7 @@ impl TuiApp {
             self.mode = InputMode::Browse;
         }
         if let Some(prev_focus) = self.saved_focus_before_help.take() {
-            self.focus = prev_focus;
-        }
-    }
-
-    fn open_create_playlist_modal(&mut self) {
-        self.mode = InputMode::ModalOverlay(ModalKind::CreatePlaylist {
-            input: TextInput::default(),
-            error: None,
-        });
-    }
-
-    fn open_rename_playlist_modal(&mut self) {
-        let Some(PlaylistFilterItem::Playlist { playlist, .. }) =
-            self.data.playlists.get(self.playlist_cursor)
-        else {
-            self.set_info_notice("All Tracks cannot be renamed");
-            return;
-        };
-        self.mode = InputMode::ModalOverlay(ModalKind::RenamePlaylist {
-            playlist_id: playlist.playlist_id,
-            original_name: playlist.name.clone(),
-            input: TextInput::new(playlist.name.clone()),
-            error: None,
-        });
-    }
-
-    fn open_confirm_tombstone_playlist_modal(&mut self) {
-        let Some(PlaylistFilterItem::Playlist {
-            playlist,
-            track_count,
-        }) = self.data.playlists.get(self.playlist_cursor)
-        else {
-            self.set_info_notice("All Tracks cannot be moved to Trash");
-            return;
-        };
-        let pid = playlist.playlist_id;
-        let orphan_count = self
-            .data
-            .tracks
-            .iter()
-            .filter(|tr| tr.playlist_ids.contains(&pid) && tr.playlist_ids.len() == 1)
-            .count();
-        self.mode = InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist {
-            playlist_id: pid,
-            playlist_name: playlist.name.clone(),
-            membership_count: *track_count,
-            orphan_count,
-            confirm_focused: false, // Safety-critical default: Cancel focused
-        });
-    }
-
-    fn open_confirm_batch_tombstone_modal(&mut self) {
-        let mut ids: Vec<Uuid> = self
-            .data
-            .tracks
-            .iter()
-            .filter(|tr| self.selected_track_ids.contains(&tr.track.track_id))
-            .map(|tr| tr.track.track_id)
-            .collect();
-        if ids.is_empty() {
-            return;
-        }
-        ids.sort();
-        self.mode = InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone {
-            track_ids: ids,
-            confirm_focused: false, // Safety-critical default: Cancel focused
-        });
-    }
-
-    fn open_inspector_or_focus(&mut self) {
-        if self.breakpoint == Breakpoint::Medium {
-            self.mode = InputMode::ModalOverlay(ModalKind::DetailDrawer);
-        } else {
-            self.focus = LibraryPane::Inspector;
-        }
-    }
-
-    fn open_batch_editor(&mut self) {
-        if self.selected_track_ids.is_empty() {
-            if let Some(tr) = self.focused_track() {
-                let id = tr.track.track_id;
-                self.selected_track_ids.insert(id);
-            } else {
-                return;
-            }
-        }
-        self.batch_panel_active = true;
-        if self.breakpoint == Breakpoint::Medium {
-            self.mode = InputMode::ModalOverlay(ModalKind::DetailDrawer);
-        } else {
-            self.focus = LibraryPane::Inspector;
-        }
-    }
-
-    fn cycle_focus(&mut self, forward: bool) {
-        let order: &[LibraryPane] = match self.breakpoint {
-            Breakpoint::Wide | Breakpoint::Narrow => &[
-                LibraryPane::Playlists,
-                LibraryPane::Tracks,
-                LibraryPane::Inspector,
-            ],
-            Breakpoint::Medium => &[LibraryPane::Playlists, LibraryPane::Tracks],
-            Breakpoint::TooSmall => &[LibraryPane::Tracks],
-        };
-        let pos = order.iter().position(|&p| p == self.focus).unwrap_or(0);
-        let next = if forward {
-            (pos + 1) % order.len()
-        } else {
-            (pos + order.len() - 1) % order.len()
-        };
-        self.focus = order[next];
-    }
-
-    fn move_cursor(&mut self, delta: isize) {
-        match self.focus {
-            LibraryPane::Playlists => self.move_playlist_cursor(delta),
-            LibraryPane::Tracks => self.move_track_cursor(delta),
-            LibraryPane::Inspector => self.move_inspector_cursor(delta),
-        }
-    }
-
-    fn jump_cursor(&mut self, top: bool) {
-        match self.focus {
-            LibraryPane::Playlists => {
-                if !self.data.playlists.is_empty() {
-                    let target = if top {
-                        0
-                    } else {
-                        self.data.playlists.len() - 1
-                    };
-                    self.set_playlist_cursor(target);
-                }
-            }
-            LibraryPane::Tracks => {
-                if !self.filtered_track_indices.is_empty() {
-                    self.track_cursor = if top {
-                        0
-                    } else {
-                        self.filtered_track_indices.len() - 1
-                    };
-                }
-            }
-            LibraryPane::Inspector => {
-                let len = self.inspector_row_count();
-                if len > 0 {
-                    let target = if top { 0 } else { len - 1 };
-                    self.set_inspector_cursor(target);
-                }
-            }
-        }
-    }
-
-    fn move_playlist_cursor(&mut self, delta: isize) {
-        let len = self.data.playlists.len();
-        if len == 0 {
-            return;
-        }
-        let next = (self.playlist_cursor as isize + delta).clamp(0, len as isize - 1) as usize;
-        self.set_playlist_cursor(next);
-    }
-
-    fn set_playlist_cursor(&mut self, idx: usize) {
-        self.playlist_cursor = idx;
-        self.selected_playlist_id = match self.data.playlists.get(idx) {
-            Some(PlaylistFilterItem::Playlist { playlist, .. }) => Some(playlist.playlist_id),
-            _ => None,
-        };
-        self.track_cursor = 0;
-        self.recompute_filtered_tracks(None);
-    }
-
-    fn move_track_cursor(&mut self, delta: isize) {
-        let len = self.filtered_track_indices.len();
-        if len == 0 {
-            return;
-        }
-        self.track_cursor =
-            (self.track_cursor as isize + delta).clamp(0, len as isize - 1) as usize;
-    }
-
-    fn move_inspector_cursor(&mut self, delta: isize) {
-        let len = self.inspector_row_count();
-        if len == 0 {
-            return;
-        }
-        let current = self.inspector_cursor();
-        let next = (current as isize + delta).clamp(0, len as isize - 1) as usize;
-        self.set_inspector_cursor(next);
-    }
-
-    fn inspector_row_count(&self) -> usize {
-        if self.is_batch_mode() {
-            batch_action_rows(&self.data).len()
-        } else {
-            self.custom_playlist_count()
-        }
-    }
-
-    fn inspector_cursor(&self) -> usize {
-        if self.is_batch_mode() {
-            self.batch_editor.cursor
-        } else {
-            self.inspector_playlist_cursor
-        }
-    }
-
-    fn set_inspector_cursor(&mut self, idx: usize) {
-        if self.is_batch_mode() {
-            self.batch_editor.cursor = idx;
-        } else {
-            self.inspector_playlist_cursor = idx;
-        }
-    }
-
-    fn custom_playlist_count(&self) -> usize {
-        self.data
-            .playlists
-            .iter()
-            .filter(|p| matches!(p, PlaylistFilterItem::Playlist { .. }))
-            .count()
-    }
-
-    fn handle_space_in_browse(&mut self) {
-        if self.focus == LibraryPane::Inspector {
-            self.activate_inspector_row();
-            return;
-        }
-        let Some(track_id) = self.focused_track().map(|tr| tr.track.track_id) else {
-            return;
-        };
-        if !self.selected_track_ids.remove(&track_id) {
-            self.selected_track_ids.insert(track_id);
-        }
-        if self.selected_track_ids.is_empty() {
-            self.batch_panel_active = false;
-            self.batch_editor.reset();
-        } else if self.selected_track_ids.len() >= 2 {
-            self.batch_panel_active = true;
-        }
-    }
-
-    fn handle_enter_in_browse(&mut self) {
-        match self.focus {
-            LibraryPane::Playlists => {
-                self.focus = LibraryPane::Tracks;
-            }
-            LibraryPane::Tracks => {
-                self.open_inspector_or_focus();
-            }
-            LibraryPane::Inspector => {
-                self.activate_inspector_row();
-            }
-        }
-    }
-
-    fn activate_inspector_row(&mut self) {
-        if self.is_batch_mode() {
-            self.activate_batch_row();
-            return;
-        }
-        let Some(track_id) = self.focused_track().map(|tr| tr.track.track_id) else {
-            return;
-        };
-        let playlists: Vec<Uuid> = self
-            .data
-            .playlists
-            .iter()
-            .filter_map(|p| match p {
-                PlaylistFilterItem::Playlist { playlist, .. } => Some(playlist.playlist_id),
-                _ => None,
-            })
-            .collect();
-        let Some(&playlist_id) = playlists.get(self.inspector_playlist_cursor) else {
-            return;
-        };
-        let currently_member = self
-            .focused_track()
-            .is_some_and(|tr| tr.playlist_ids.contains(&playlist_id));
-
-        let update = if currently_member {
-            BatchTrackUpdate {
-                remove_playlist_ids: &[playlist_id],
-                ..BatchTrackUpdate::default()
-            }
-        } else {
-            BatchTrackUpdate {
-                add_playlist_ids: &[playlist_id],
-                ..BatchTrackUpdate::default()
-            }
-        };
-
-        match self
-            .backend
-            .open_session()
-            .and_then(|session| session.batch_update_tracks(&[track_id], &update))
-        {
-            Ok(res) => {
-                self.reload_now();
-                let ok_msg = if currently_member {
-                    "Removed Playlist Membership".to_string()
-                } else {
-                    "Added Playlist Membership".to_string()
-                };
-                self.surface_operation_warnings(&res.warnings, ok_msg);
-            }
-            Err(err) => self.set_error_notice(err.to_string()),
-        }
-    }
-
-    fn activate_batch_row(&mut self) {
-        let rows = batch_action_rows(&self.data);
-        let Some(&row) = rows.get(self.batch_editor.cursor) else {
-            return;
-        };
-        let from_drawer = matches!(self.mode, InputMode::ModalOverlay(ModalKind::DetailDrawer));
-
-        match row {
-            BatchActionRow::Playlist(pid) => {
-                let selected = self.selected_tracks();
-                let current = effective_batch_membership_state(&selected, pid, &self.batch_editor);
-                let next_on = current.next_toggle() == super::state::TriState::On;
-                self.batch_editor.membership_overrides.insert(pid, next_on);
-            }
-            BatchActionRow::TagField(field) => {
-                self.open_batch_field_edit(field, from_drawer);
-            }
-            BatchActionRow::Apply => self.apply_pending_batch_changes(),
-            BatchActionRow::ClearSelection => {
-                self.selected_track_ids.clear();
-                self.batch_panel_active = false;
-                self.batch_editor.reset();
-                self.mode = InputMode::Browse;
-            }
-            BatchActionRow::Tombstone => self.open_confirm_batch_tombstone_modal(),
-        }
-    }
-
-    fn open_batch_field_edit(&mut self, field: BatchTagField, from_drawer: bool) {
-        let selected = self.selected_tracks();
-        let initial = match effective_shared_tag_state(&selected, field, &self.batch_editor) {
-            SharedTagState::Uniform(v) => v,
-            SharedTagState::Empty | SharedTagState::Mixed => String::new(),
-        };
-        self.mode = InputMode::EditField(BatchFieldEditState {
-            field,
-            input: TextInput::new(initial),
-            error: None,
-            from_drawer,
-        });
-    }
-
-    fn apply_pending_batch_changes(&mut self) {
-        if !self.data.initialized {
-            self.set_error_notice("Device not initialized — run lomus init or lomus pair");
-            return;
-        }
-        let track_ids: Vec<Uuid> = self
-            .data
-            .tracks
-            .iter()
-            .filter(|tr| self.selected_track_ids.contains(&tr.track.track_id))
-            .map(|tr| tr.track.track_id)
-            .collect();
-        if track_ids.is_empty() {
-            return;
-        }
-
-        let mut add_ids = Vec::new();
-        let mut remove_ids = Vec::new();
-        for (&pid, &want) in &self.batch_editor.membership_overrides {
-            if want {
-                add_ids.push(pid);
-            } else {
-                remove_ids.push(pid);
-            }
-        }
-
-        let tag_pairs: Vec<(&'static str, Option<&str>)> = BatchTagField::ALL
-            .iter()
-            .filter_map(|field| {
-                self.batch_editor
-                    .tag_overrides
-                    .get(field)
-                    .map(|val| (field.key(), val.as_deref()))
-            })
-            .collect();
-
-        let update = BatchTrackUpdate {
-            add_playlist_ids: &add_ids,
-            remove_playlist_ids: &remove_ids,
-            tag_updates: &tag_pairs,
-            tombstone: false,
-        };
-
-        match self
-            .backend
-            .open_session()
-            .and_then(|session| session.batch_update_tracks(&track_ids, &update))
-        {
-            Ok(res) => {
-                self.batch_editor.reset();
-                if matches!(self.mode, InputMode::ModalOverlay(ModalKind::DetailDrawer)) {
-                    self.mode = InputMode::Browse;
-                }
-                self.reload_now();
-                self.surface_operation_warnings(
-                    &res.warnings,
-                    format!("Applied batch edits to {} Track(s)", res.tracks_updated),
-                );
-            }
-            Err(err) => self.set_error_notice(err.to_string()),
+            self.library.focus = prev_focus;
         }
     }
 
@@ -1920,68 +1000,6 @@ impl TuiApp {
             request_id: req,
             cancel,
         })
-    }
-
-    fn focused_track(&self) -> Option<&TrackRow> {
-        self.filtered_track_indices
-            .get(self.track_cursor)
-            .and_then(|&idx| self.data.tracks.get(idx))
-    }
-
-    fn recompute_filtered_tracks(&mut self, preserve_track_id: Option<Uuid>) {
-        let query = self.filter_input.value.trim().to_lowercase();
-        let pid_filter = self.selected_playlist_id;
-
-        self.filtered_track_indices = self
-            .data
-            .tracks
-            .iter()
-            .enumerate()
-            .filter(|(_, tr)| {
-                if let Some(pid) = pid_filter
-                    && !tr.playlist_ids.contains(&pid)
-                {
-                    return false;
-                }
-                if query.is_empty() {
-                    return true;
-                }
-                tr.track.canonical_filename.to_lowercase().contains(&query)
-                    || tr
-                        .tag("title")
-                        .is_some_and(|v| v.to_lowercase().contains(&query))
-                    || tr
-                        .tag("artist")
-                        .is_some_and(|v| v.to_lowercase().contains(&query))
-                    || tr
-                        .tag("album")
-                        .is_some_and(|v| v.to_lowercase().contains(&query))
-                    || tr
-                        .playlist_names
-                        .iter()
-                        .any(|n| n.to_lowercase().contains(&query))
-            })
-            .map(|(i, _)| i)
-            .collect();
-
-        if self.filtered_track_indices.is_empty() {
-            self.track_cursor = 0;
-            return;
-        }
-
-        if let Some(tid) = preserve_track_id
-            && let Some(pos) = self
-                .filtered_track_indices
-                .iter()
-                .position(|&idx| self.data.tracks[idx].track.track_id == tid)
-        {
-            self.track_cursor = pos;
-            return;
-        }
-
-        self.track_cursor = self
-            .track_cursor
-            .min(self.filtered_track_indices.len().saturating_sub(1));
     }
 }
 
