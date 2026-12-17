@@ -3,19 +3,20 @@ use super::batch::{
 };
 use super::library::LibraryRenderCtx;
 use super::onboarding::{
-    LibraryRootProbe, MintedPairQr, OnboardingMode, OnboardingStage, OnboardingState,
-    ReadySyncStatus, build_qr_lines, is_reduced_motion_env, probe_library_root, render_onboarding,
+    LibraryRootProbe, MintedPairQr, OnboardingKeyCtx, OnboardingMode, OnboardingOutcome,
+    OnboardingWorkflow, SeedReconcileModalCtx, SeedReconcileModalOutcome, build_qr_lines,
+    handle_cancel_sync_modal_key, handle_seed_reconcile_modal_key, is_reduced_motion_env,
+    probe_library_root, render_onboarding,
 };
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
     ActiveView, BatchEditorState, BatchFieldEditState, BatchTagField, Breakpoint, InputMode,
-    LibraryData, LibraryPane, ModalKind, Notice, OnboardingFieldEditState, OnboardingFormField,
-    PlaylistFilterItem, SharedTagState, TextInput, TextInputKeyOutcome, TrackRow,
+    LibraryData, LibraryPane, ModalKind, Notice, PlaylistFilterItem, SharedTagState, TextInput,
+    TextInputKeyOutcome, TrackRow,
 };
 use super::sync_coordinator::{SeedReconcileDispatch, SyncCompletion, SyncCoordinator, SyncOrigin};
 use super::theme::Theme;
 use crate::credentials::detect_credential_storage_label;
-use chrono::Utc;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
 use lomus_core::{
@@ -372,15 +373,18 @@ pub struct TuiApp {
     pub latest_snapshot_req_id: u64,
     pub next_request_id: u64,
     pub sync: SyncCoordinator,
-    pub latest_probe_req_id: u64,
-    pub browse_in_flight_req_id: Option<u64>,
-    pub onboarding_req_id: Option<u64>,
     pub notice: Option<Notice>,
     pub should_quit: bool,
-    pub onboarding: Option<OnboardingState>,
+    pub onboarding: Option<OnboardingWorkflow>,
     reduced_motion: bool,
     saved_mode_before_help: Option<Box<InputMode>>,
     saved_focus_before_help: Option<LibraryPane>,
+}
+
+pub(super) fn alloc_request_id(next_request_id: &mut u64) -> u64 {
+    let id = *next_request_id;
+    *next_request_id += 1;
+    id
 }
 
 impl TuiApp {
@@ -413,7 +417,7 @@ impl TuiApp {
         let data = backend.load_library_data()?;
         let enter_onboarding = force_welcome || !data.initialized;
         let onboarding = enter_onboarding.then(|| {
-            OnboardingState::new(
+            OnboardingWorkflow::new(
                 theme.no_color,
                 reduced_motion,
                 backend.credential_storage_label.to_string(),
@@ -442,9 +446,6 @@ impl TuiApp {
             latest_snapshot_req_id: 0,
             next_request_id: 1,
             sync: SyncCoordinator::default(),
-            latest_probe_req_id: 0,
-            browse_in_flight_req_id: None,
-            onboarding_req_id: None,
             notice: None,
             should_quit: false,
             onboarding,
@@ -480,7 +481,7 @@ impl TuiApp {
             if sync_tick.is_some() {
                 return sync_tick;
             }
-            if onboarding.needs_slow_tick() {
+            if onboarding.needs_slow_tick(&self.sync) {
                 return Some(Duration::from_millis(250));
             }
             return None;
@@ -505,13 +506,7 @@ impl TuiApp {
     /// Renders a single complete frame onto any `ratatui` backend (`CrosstermBackend` or `TestBackend`).
     pub fn render(&self, frame: &mut Frame<'_>) {
         if let Some(onboarding) = &self.onboarding {
-            render_onboarding(
-                frame,
-                onboarding,
-                &self.mode,
-                self.sync.progress(),
-                self.theme,
-            );
+            render_onboarding(frame, onboarding, &self.sync, &self.mode, self.theme);
             if let InputMode::ModalOverlay(ModalKind::Help { scroll }) = self.mode {
                 super::help::render_help_overlay(
                     frame,
@@ -618,8 +613,7 @@ impl TuiApp {
                 match self.sync.handle_needs_seed_reconcile(request_id, *plan) {
                     Some(SeedReconcileDispatch::PromptUser { origin: _, summary }) => {
                         if let Some(onboarding) = self.onboarding.as_mut() {
-                            onboarding.sync_status = ReadySyncStatus::Idle;
-                            onboarding.inline_error = None;
+                            onboarding.handle_sync_needs_seed_reconcile_prompt();
                         }
                         self.mode = InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
                             summary,
@@ -635,8 +629,7 @@ impl TuiApp {
                             return None;
                         }
                         if let Some(onboarding) = self.onboarding.as_mut() {
-                            onboarding.sync_status = ReadySyncStatus::Idle;
-                            onboarding.inline_error = Some("Sync cancelled cleanly".to_string());
+                            onboarding.handle_sync_needs_seed_reconcile_cancelled();
                         } else {
                             self.set_info_notice("Sync cancelled cleanly");
                         }
@@ -655,43 +648,19 @@ impl TuiApp {
                 None
             }
             AppMessage::LibraryRootProbed { request_id, probe } => {
-                if request_id < self.latest_probe_req_id {
-                    return None;
-                }
-                self.latest_probe_req_id = request_id;
                 if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.library_probe = Some(probe);
+                    onboarding.handle_library_root_probed(request_id, probe);
                 }
                 None
             }
             AppMessage::DirectoryPicked { request_id, result } => {
-                if self.browse_in_flight_req_id != Some(request_id) {
-                    return None;
-                }
-                self.browse_in_flight_req_id = None;
                 let onboarding = self.onboarding.as_mut()?;
-                onboarding.browse_in_flight = false;
-                match result {
-                    Ok(Some(path)) => {
-                        let path_str = path.to_string_lossy().into_owned();
-                        onboarding.set_form_field_value(
-                            OnboardingFormField::LibraryRoot,
-                            path_str.clone(),
-                        );
-                        onboarding.inline_error = None;
-                        if let InputMode::OnboardingEdit(ref mut edit) = self.mode
-                            && edit.field == OnboardingFormField::LibraryRoot
-                        {
-                            edit.input = TextInput::new(path_str);
-                        }
-                        self.request_library_root_probe(path)
-                    }
-                    Ok(None) => None,
-                    Err(err) => {
-                        onboarding.inline_error = Some(err);
-                        None
-                    }
-                }
+                onboarding.handle_directory_picked(
+                    request_id,
+                    result,
+                    &mut self.mode,
+                    &mut self.next_request_id,
+                )
             }
             AppMessage::OnboardingAuthFinished {
                 request_id,
@@ -700,57 +669,24 @@ impl TuiApp {
                 refreshed,
                 probe,
             } => {
-                if self.onboarding_req_id != Some(request_id) {
-                    return None;
-                }
-                self.onboarding_req_id = None;
-                if let Ok(new_data) = refreshed {
+                let matched = self.onboarding.as_mut().is_some_and(|onboarding| {
+                    onboarding.handle_auth_finished(
+                        request_id,
+                        mode,
+                        result,
+                        probe,
+                        &mut self.mode,
+                        &mut self.sync,
+                    )
+                });
+                if matched && let Ok(new_data) = refreshed {
                     self.apply_library_data(new_data);
-                }
-                let onboarding = self.onboarding.as_mut()?;
-                onboarding.connect_in_flight = false;
-                onboarding.library_probe = Some(probe);
-                match result {
-                    Ok(catalog_seq) => {
-                        onboarding.catalog_seq = catalog_seq;
-                        onboarding.inline_error = None;
-                        onboarding.qr = None;
-                        onboarding.sync_status = ReadySyncStatus::Idle;
-                        self.sync.clear_pending_reconcile_plan();
-                        self.mode = InputMode::Browse;
-                        match mode {
-                            OnboardingMode::Init => {
-                                onboarding.stage = OnboardingStage::PostInitGate;
-                                onboarding.gate_choice = 0;
-                            }
-                            OnboardingMode::Pair => {
-                                onboarding.stage = OnboardingStage::DeviceReady;
-                                onboarding.ready_choice = 0;
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        onboarding.inline_error = Some(err);
-                    }
                 }
                 None
             }
             AppMessage::PairingCodeMinted { request_id, result } => {
-                if self.onboarding_req_id != Some(request_id) {
-                    return None;
-                }
-                self.onboarding_req_id = None;
-                let onboarding = self.onboarding.as_mut()?;
-                onboarding.mint_in_flight = false;
-                match result {
-                    Ok(qr) => {
-                        onboarding.qr_now = Utc::now();
-                        onboarding.qr = Some(qr);
-                        onboarding.inline_error = None;
-                    }
-                    Err(err) => {
-                        onboarding.inline_error = Some(err);
-                    }
+                if let Some(onboarding) = self.onboarding.as_mut() {
+                    onboarding.handle_pairing_code_minted(request_id, result);
                 }
                 None
             }
@@ -799,22 +735,7 @@ impl TuiApp {
 
         let pulled_seq = self.data.last_pulled_seq;
         if let Some(onboarding) = self.onboarding.as_mut() {
-            if let Some(p) = probe {
-                onboarding.library_probe = Some(p);
-            }
-            onboarding.catalog_seq = pulled_seq;
-            match completion {
-                SyncCompletion::Succeeded { summary, .. } => {
-                    onboarding.sync_status = ReadySyncStatus::Done(summary);
-                }
-                SyncCompletion::Cancelled { .. } => {
-                    onboarding.sync_status = ReadySyncStatus::Idle;
-                    onboarding.inline_error = Some("Sync cancelled cleanly".to_string());
-                }
-                SyncCompletion::Failed { error, .. } => {
-                    onboarding.sync_status = ReadySyncStatus::Error(error);
-                }
-            }
+            onboarding.handle_sync_completion(&completion, probe, pulled_seq);
         }
     }
 
@@ -829,9 +750,7 @@ impl TuiApp {
     }
 
     fn alloc_request_id(&mut self) -> u64 {
-        let id = self.next_request_id;
-        self.next_request_id += 1;
-        id
+        alloc_request_id(&mut self.next_request_id)
     }
 
     pub fn apply_library_data(&mut self, new_data: LibraryData) {
@@ -901,13 +820,23 @@ impl TuiApp {
         }
 
         let current_mode = self.mode.clone();
-        if self.onboarding.is_some()
-            && !matches!(
-                current_mode,
-                InputMode::ModalOverlay(ModalKind::Help { .. })
-            )
+        if !matches!(
+            current_mode,
+            InputMode::ModalOverlay(ModalKind::Help { .. })
+        ) && let Some(onboarding) = self.onboarding.as_mut()
         {
-            return self.handle_onboarding_key(key, current_mode);
+            let outcome = onboarding.handle_key(
+                key,
+                OnboardingKeyCtx {
+                    mode: &mut self.mode,
+                    sync: &mut self.sync,
+                    clipboard: &*self.backend.clipboard,
+                    last_pulled_seq: self.data.last_pulled_seq,
+                    reduced_motion: self.reduced_motion,
+                    next_request_id: &mut self.next_request_id,
+                },
+            );
+            return self.apply_onboarding_outcome(outcome);
         }
 
         match current_mode {
@@ -925,464 +854,36 @@ impl TuiApp {
         }
     }
 
-    fn handle_onboarding_key(
-        &mut self,
-        key: KeyEvent,
-        current_mode: InputMode,
-    ) -> Option<AppEffect> {
-        match current_mode {
-            InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
-                summary,
-                confirm_focused,
-            }) => {
-                return self.handle_seed_reconcile_modal_key(key, summary, confirm_focused);
-            }
-            InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { confirm_focused }) => {
-                return self.handle_cancel_sync_modal_key(key, confirm_focused);
-            }
-            _ => {}
-        }
-        let stage = self.onboarding.as_ref()?.stage;
-        match stage {
-            OnboardingStage::Welcome => self.handle_onboarding_welcome_key(key),
-            OnboardingStage::Form => match current_mode {
-                InputMode::OnboardingEdit(edit) => self.handle_onboarding_edit_key(key, edit),
-                _ => self.handle_onboarding_form_browse_key(key),
-            },
-            OnboardingStage::PostInitGate => self.handle_onboarding_post_init_key(key),
-            OnboardingStage::DeviceReady => self.handle_onboarding_ready_key(key),
-        }
-    }
-
-    fn request_library_root_probe(&mut self, path: PathBuf) -> Option<AppEffect> {
-        let request_id = self.alloc_request_id();
-        self.latest_probe_req_id = request_id;
-        Some(AppEffect::ProbeLibraryRoot { request_id, path })
-    }
-
-    fn trigger_browse_library_root(&mut self) -> Option<AppEffect> {
-        let initial = {
-            let onboarding = self.onboarding.as_mut()?;
-            if onboarding.browse_in_flight {
-                return None;
-            }
-            onboarding.browse_in_flight = true;
-            onboarding.inline_error = None;
-            let trimmed = onboarding.library_root.trim();
-            (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
-        };
-        let request_id = self.alloc_request_id();
-        self.browse_in_flight_req_id = Some(request_id);
-        Some(AppEffect::BrowseLibraryRoot {
-            request_id,
-            initial,
-        })
-    }
-
-    fn commit_onboarding_field_edit(
-        &mut self,
-        edit: OnboardingFieldEditState,
-    ) -> Option<AppEffect> {
-        let (needs_probe, library_path) = {
-            let onboarding = self.onboarding.as_mut()?;
-            let prev_root = onboarding.library_root.clone();
-            onboarding.set_form_field_value(edit.field, edit.input.value);
-            onboarding.inline_error = None;
-            let changed_root = edit.field == OnboardingFormField::LibraryRoot
-                && (onboarding.library_root != prev_root || onboarding.library_probe.is_none());
-            (changed_root, PathBuf::from(&onboarding.library_root))
-        };
-        if needs_probe {
-            self.request_library_root_probe(library_path)
-        } else {
-            None
-        }
-    }
-
-    fn handle_onboarding_welcome_key(&mut self, key: KeyEvent) -> Option<AppEffect> {
-        let is_repeat = key.kind == KeyEventKind::Repeat;
-        let onboarding = self.onboarding.as_mut()?;
-        if !onboarding.anim_settled {
-            onboarding.settle_animation();
-            return None;
-        }
-        match key.code {
-            KeyCode::Char('q') if !is_repeat => {
+    fn apply_onboarding_outcome(&mut self, outcome: OnboardingOutcome) -> Option<AppEffect> {
+        match outcome {
+            OnboardingOutcome::None => None,
+            OnboardingOutcome::Effect(eff) => Some(eff),
+            OnboardingOutcome::Quit => {
                 self.should_quit = true;
+                None
             }
-            KeyCode::Char('?') if !is_repeat => {
+            OnboardingOutcome::OpenHelp => {
                 self.open_help_overlay();
+                None
             }
-            KeyCode::Char('l') | KeyCode::Esc
-                if !is_repeat && onboarding.replayed_from_initialized =>
-            {
+            OnboardingOutcome::ExitToLibrary {
+                background_sync,
+                done_notice,
+            } => {
                 self.onboarding = None;
+                self.mode = InputMode::Browse;
                 self.active_view = ActiveView::Library;
-            }
-            KeyCode::Char('1') if !is_repeat => {
-                onboarding.welcome_choice = 0;
-            }
-            KeyCode::Char('2') if !is_repeat => {
-                onboarding.welcome_choice = 1;
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                onboarding.welcome_choice = if onboarding.welcome_choice == 0 { 1 } else { 0 };
-            }
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab | KeyCode::BackTab => {
-                onboarding.welcome_choice = if onboarding.welcome_choice == 0 { 1 } else { 0 };
-            }
-            KeyCode::Enter if !is_repeat => {
-                let lib_path = {
-                    let onboarding = self.onboarding.as_mut()?;
-                    onboarding.mode = if onboarding.welcome_choice == 0 {
-                        OnboardingMode::Init
-                    } else {
-                        OnboardingMode::Pair
-                    };
-                    onboarding.stage = OnboardingStage::Form;
-                    onboarding.focused_field = OnboardingFormField::ServerUrl;
-                    onboarding.inline_error = None;
-                    self.mode = InputMode::OnboardingEdit(
-                        onboarding.open_edit_session(OnboardingFormField::ServerUrl),
+                self.focus = LibraryPane::Tracks;
+                self.reload_now();
+                if background_sync {
+                    self.set_info_notice(
+                        "Sync running in background — Library refreshes automatically",
                     );
-                    PathBuf::from(&onboarding.library_root)
-                };
-                return self.request_library_root_probe(lib_path);
-            }
-            _ => {}
-        }
-        None
-    }
-
-    fn handle_onboarding_edit_key(
-        &mut self,
-        key: KeyEvent,
-        mut edit: OnboardingFieldEditState,
-    ) -> Option<AppEffect> {
-        let is_repeat = key.kind == KeyEventKind::Repeat;
-        let is_ctrl_r =
-            matches!(key.code, KeyCode::Char('r')) && key.modifiers.contains(KeyModifiers::CONTROL);
-        let is_ctrl_o =
-            matches!(key.code, KeyCode::Char('o')) && key.modifiers.contains(KeyModifiers::CONTROL);
-
-        if is_ctrl_r {
-            if !is_repeat && let Some(onboarding) = self.onboarding.as_mut() {
-                onboarding.show_secret = !onboarding.show_secret;
-            }
-            self.mode = InputMode::OnboardingEdit(edit);
-            return None;
-        }
-        if is_ctrl_o {
-            if is_repeat {
-                self.mode = InputMode::OnboardingEdit(edit);
-                return None;
-            }
-            let _ = self.commit_onboarding_field_edit(edit);
-            if let Some(onboarding) = self.onboarding.as_mut() {
-                onboarding.focused_field = OnboardingFormField::LibraryRoot;
-            }
-            self.mode = InputMode::Browse;
-            return self.trigger_browse_library_root();
-        }
-
-        match key.code {
-            KeyCode::Esc if !is_repeat => {
-                // Discard uncommitted edits back to [NORMAL] inside Stage 2.
-                self.mode = InputMode::Browse;
-                None
-            }
-            KeyCode::Enter if !is_repeat => {
-                self.mode = InputMode::Browse;
-                self.commit_onboarding_field_edit(edit)
-            }
-            KeyCode::Esc | KeyCode::Enter => {
-                self.mode = InputMode::OnboardingEdit(edit);
-                None
-            }
-            KeyCode::Tab | KeyCode::BackTab => {
-                let forward = key.code == KeyCode::Tab;
-                let current_field = edit.field;
-                let effect = self.commit_onboarding_field_edit(edit);
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    let next = OnboardingState::next_field(current_field, forward);
-                    onboarding.focused_field = next;
-                    if OnboardingState::is_text_field(next) {
-                        self.mode = InputMode::OnboardingEdit(onboarding.open_edit_session(next));
-                    } else {
-                        self.mode = InputMode::Browse;
-                    }
-                }
-                effect
-            }
-            _ => {
-                if matches!(edit.input.handle_key(key), TextInputKeyOutcome::Edited)
-                    && let Some(onboarding) = self.onboarding.as_mut()
-                {
-                    onboarding.inline_error = None;
-                }
-                self.mode = InputMode::OnboardingEdit(edit);
-                None
-            }
-        }
-    }
-
-    fn handle_onboarding_form_browse_key(&mut self, key: KeyEvent) -> Option<AppEffect> {
-        let is_repeat = key.kind == KeyEventKind::Repeat;
-        let is_ctrl_r =
-            matches!(key.code, KeyCode::Char('r')) && key.modifiers.contains(KeyModifiers::CONTROL);
-        let is_ctrl_o =
-            matches!(key.code, KeyCode::Char('o')) && key.modifiers.contains(KeyModifiers::CONTROL);
-
-        if is_ctrl_r || (!is_repeat && matches!(key.code, KeyCode::Char('v'))) {
-            if let Some(onboarding) = self.onboarding.as_mut() {
-                onboarding.show_secret = !onboarding.show_secret;
-            }
-            return None;
-        }
-        if is_ctrl_o || (!is_repeat && matches!(key.code, KeyCode::Char('b'))) {
-            if let Some(onboarding) = self.onboarding.as_mut() {
-                onboarding.focused_field = OnboardingFormField::LibraryRoot;
-            }
-            return self.trigger_browse_library_root();
-        }
-
-        match key.code {
-            KeyCode::Char('q') if !is_repeat => {
-                self.should_quit = true;
-                None
-            }
-            KeyCode::Char('?') if !is_repeat => {
-                self.open_help_overlay();
-                None
-            }
-            KeyCode::Esc if !is_repeat => {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.return_to_welcome();
+                } else if let Some(msg) = done_notice {
+                    self.set_info_notice(msg);
                 }
                 None
             }
-            KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.focused_field =
-                        OnboardingState::next_field(onboarding.focused_field, true);
-                }
-                None
-            }
-            KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.focused_field =
-                        OnboardingState::next_field(onboarding.focused_field, false);
-                }
-                None
-            }
-            KeyCode::Left | KeyCode::Right => {
-                if !is_repeat
-                    && let Some(onboarding) = self.onboarding.as_mut()
-                    && onboarding.focused_field == OnboardingFormField::Platform
-                {
-                    onboarding.platform = onboarding.platform.toggle();
-                    onboarding.inline_error = None;
-                }
-                None
-            }
-            KeyCode::Char(' ') if !is_repeat => {
-                if let Some(onboarding) = self.onboarding.as_mut()
-                    && onboarding.focused_field == OnboardingFormField::Platform
-                {
-                    onboarding.platform = onboarding.platform.toggle();
-                    onboarding.inline_error = None;
-                }
-                None
-            }
-            KeyCode::Enter if !is_repeat => {
-                let focused = self.onboarding.as_ref()?.focused_field;
-                match focused {
-                    OnboardingFormField::ServerUrl
-                    | OnboardingFormField::SecretOrCode
-                    | OnboardingFormField::DeviceName
-                    | OnboardingFormField::LibraryRoot => {
-                        let onboarding = self.onboarding.as_ref()?;
-                        self.mode =
-                            InputMode::OnboardingEdit(onboarding.open_edit_session(focused));
-                        None
-                    }
-                    OnboardingFormField::Platform => {
-                        if let Some(onboarding) = self.onboarding.as_mut() {
-                            onboarding.platform = onboarding.platform.toggle();
-                        }
-                        None
-                    }
-                    OnboardingFormField::Back => {
-                        if let Some(onboarding) = self.onboarding.as_mut() {
-                            onboarding.return_to_welcome();
-                        }
-                        None
-                    }
-                    OnboardingFormField::Submit => {
-                        let validated = {
-                            let onboarding = self.onboarding.as_mut()?;
-                            if onboarding.connect_in_flight {
-                                return None;
-                            }
-                            if let Err(err) = onboarding.validate_form() {
-                                onboarding.inline_error = Some(err);
-                                return None;
-                            }
-                            onboarding.connect_in_flight = true;
-                            onboarding.inline_error = None;
-                            (
-                                onboarding.mode,
-                                onboarding.server_url.trim().to_string(),
-                                onboarding.pairing_code.trim().to_string(),
-                                onboarding.bootstrap_secret.clone(),
-                                onboarding.device_name.trim().to_string(),
-                                onboarding.platform.as_str().to_string(),
-                                PathBuf::from(onboarding.library_root.trim()),
-                            )
-                        };
-                        let request_id = self.alloc_request_id();
-                        self.onboarding_req_id = Some(request_id);
-                        let (
-                            mode,
-                            server_url,
-                            code,
-                            bootstrap_secret,
-                            device_name,
-                            platform,
-                            library_root,
-                        ) = validated;
-                        match mode {
-                            OnboardingMode::Init => Some(AppEffect::OnboardingInit {
-                                request_id,
-                                params: Box::new(OnboardingInitParams {
-                                    server_url,
-                                    bootstrap_secret,
-                                    device_name,
-                                    platform,
-                                    library_root,
-                                }),
-                            }),
-                            OnboardingMode::Pair => Some(AppEffect::OnboardingPair {
-                                request_id,
-                                params: Box::new(OnboardingPairParams {
-                                    server_url,
-                                    code,
-                                    device_name,
-                                    platform,
-                                    library_root,
-                                }),
-                            }),
-                        }
-                    }
-                }
-            }
-            _ => None,
-        }
-    }
-
-    fn handle_onboarding_post_init_key(&mut self, key: KeyEvent) -> Option<AppEffect> {
-        let is_repeat = key.kind == KeyEventKind::Repeat;
-        match key.code {
-            KeyCode::Char('q') if !is_repeat => {
-                self.should_quit = true;
-                None
-            }
-            KeyCode::Char('?') if !is_repeat => {
-                self.open_help_overlay();
-                None
-            }
-            KeyCode::Esc if !is_repeat => {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.return_to_welcome();
-                }
-                None
-            }
-            KeyCode::Up
-            | KeyCode::Char('k')
-            | KeyCode::Down
-            | KeyCode::Char('j')
-            | KeyCode::Tab
-            | KeyCode::BackTab => {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.gate_choice = if onboarding.gate_choice == 0 { 1 } else { 0 };
-                }
-                None
-            }
-            KeyCode::Char('c') if !is_repeat => {
-                let clipboard = self.backend.clipboard.clone();
-                if let Some(onboarding) = self.onboarding.as_mut()
-                    && let Some(qr) = onboarding.qr.as_mut()
-                {
-                    match clipboard.write_text(&qr.uri) {
-                        Ok(()) => {
-                            qr.copied = true;
-                            onboarding.inline_error = None;
-                        }
-                        Err(err) => {
-                            onboarding.inline_error = Some(format!(
-                                "Clipboard unavailable ({err}) — copy the Pair URI shown above"
-                            ));
-                        }
-                    }
-                }
-                None
-            }
-            KeyCode::Enter if !is_repeat => {
-                let should_mint = {
-                    let onboarding = self.onboarding.as_mut()?;
-                    if onboarding.mint_in_flight {
-                        return None;
-                    }
-                    if onboarding.gate_choice == 1 {
-                        onboarding.stage = OnboardingStage::DeviceReady;
-                        onboarding.ready_choice = 0;
-                        onboarding.inline_error = None;
-                        return None;
-                    }
-                    let needs_mint = onboarding
-                        .qr
-                        .as_ref()
-                        .is_none_or(|qr| qr.expires_at <= onboarding.qr_now);
-                    if !needs_mint {
-                        onboarding.stage = OnboardingStage::DeviceReady;
-                        onboarding.ready_choice = 0;
-                        onboarding.inline_error = None;
-                        return None;
-                    }
-                    onboarding.mint_in_flight = true;
-                    onboarding.inline_error = None;
-                    Some(onboarding.server_url.trim().to_string())
-                };
-                if let Some(server_url) = should_mint {
-                    let request_id = self.alloc_request_id();
-                    self.onboarding_req_id = Some(request_id);
-                    Some(AppEffect::MintPairingCode {
-                        request_id,
-                        server_url,
-                    })
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        }
-    }
-
-    fn finish_onboarding_to_library(&mut self) {
-        let done_notice = self.onboarding.as_ref().and_then(|o| match &o.sync_status {
-            ReadySyncStatus::Done(msg) => Some(msg.clone()),
-            _ => None,
-        });
-        let in_flight = self.sync.handoff_to_background();
-        self.onboarding = None;
-        self.mode = InputMode::Browse;
-        self.active_view = ActiveView::Library;
-        self.focus = LibraryPane::Tracks;
-        self.reload_now();
-        if in_flight {
-            self.set_info_notice("Sync running in background — Library refreshes automatically");
-        } else if let Some(msg) = done_notice {
-            self.set_info_notice(msg);
         }
     }
 
@@ -1397,186 +898,6 @@ impl TuiApp {
             }
         } else {
             self.should_quit = true;
-        }
-    }
-
-    fn start_onboarding_first_sync(&mut self) -> Option<AppEffect> {
-        let initial_phase = if self.data.last_pulled_seq == 0 {
-            SyncPhase::PlanningSeed
-        } else {
-            SyncPhase::PullingCatalog
-        };
-        let request_id = self.alloc_request_id();
-        let cancel = self.sync.start_interactive(
-            request_id,
-            SyncOrigin::Onboarding,
-            initial_phase,
-            self.reduced_motion,
-        );
-        if let Some(onboarding) = self.onboarding.as_mut() {
-            onboarding.inline_error = None;
-            onboarding.sync_status = ReadySyncStatus::Syncing;
-        }
-        Some(AppEffect::RunInteractiveSync { request_id, cancel })
-    }
-
-    fn handle_onboarding_ready_key(&mut self, key: KeyEvent) -> Option<AppEffect> {
-        let is_repeat = key.kind == KeyEventKind::Repeat;
-        let sync_status = self.onboarding.as_ref()?.sync_status.clone();
-        let in_flight = matches!(sync_status, ReadySyncStatus::Syncing);
-
-        match key.code {
-            KeyCode::Char('q') if !is_repeat => {
-                self.request_quit_or_confirm_cancel();
-                None
-            }
-            KeyCode::Esc if !is_repeat && in_flight => {
-                self.request_quit_or_confirm_cancel();
-                None
-            }
-            KeyCode::Char('?') if !is_repeat => {
-                self.open_help_overlay();
-                None
-            }
-            KeyCode::Char('l') if !is_repeat => {
-                self.finish_onboarding_to_library();
-                None
-            }
-            KeyCode::Char('b') if !is_repeat && in_flight => {
-                self.finish_onboarding_to_library();
-                None
-            }
-            KeyCode::Up
-            | KeyCode::Char('k')
-            | KeyCode::Down
-            | KeyCode::Char('j')
-            | KeyCode::Tab
-            | KeyCode::BackTab
-                if matches!(sync_status, ReadySyncStatus::Idle) =>
-            {
-                if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.ready_choice = if onboarding.ready_choice == 0 { 1 } else { 0 };
-                }
-                None
-            }
-            KeyCode::Enter if !is_repeat => match sync_status {
-                ReadySyncStatus::Idle => {
-                    let choice = self.onboarding.as_ref()?.ready_choice;
-                    if choice == 1 {
-                        self.finish_onboarding_to_library();
-                        None
-                    } else {
-                        self.start_onboarding_first_sync()
-                    }
-                }
-                ReadySyncStatus::Syncing => None,
-                ReadySyncStatus::Done(_) => {
-                    self.finish_onboarding_to_library();
-                    None
-                }
-                ReadySyncStatus::Error(_) => self.start_onboarding_first_sync(),
-            },
-            _ => None,
-        }
-    }
-
-    fn cancel_seed_reconcile_modal(&mut self) {
-        self.mode = InputMode::Browse;
-        self.sync.clear_pending_reconcile_plan();
-        if let Some(onboarding) = self.onboarding.as_mut() {
-            onboarding.sync_status = ReadySyncStatus::Idle;
-        } else {
-            self.set_info_notice("Seed Reconciliation cancelled");
-        }
-    }
-
-    fn handle_seed_reconcile_modal_key(
-        &mut self,
-        key: KeyEvent,
-        summary: lomus_core::SeedReconcileSummary,
-        confirm_focused: bool,
-    ) -> Option<AppEffect> {
-        let is_repeat = key.kind == KeyEventKind::Repeat;
-        match key.code {
-            KeyCode::Esc if !is_repeat => {
-                self.cancel_seed_reconcile_modal();
-                None
-            }
-            KeyCode::Tab
-            | KeyCode::BackTab
-            | KeyCode::Left
-            | KeyCode::Right
-            | KeyCode::Char('h')
-            | KeyCode::Char('l') => {
-                self.mode = InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
-                    summary,
-                    confirm_focused: !confirm_focused,
-                });
-                None
-            }
-            KeyCode::Enter if !is_repeat => {
-                if !confirm_focused {
-                    self.cancel_seed_reconcile_modal();
-                    return None;
-                }
-                let plan = self.sync.take_pending_reconcile_plan()?;
-                self.mode = InputMode::Browse;
-                let request_id = self.alloc_request_id();
-                let origin = if let Some(onboarding) = self.onboarding.as_mut() {
-                    onboarding.sync_status = ReadySyncStatus::Syncing;
-                    SyncOrigin::Onboarding
-                } else {
-                    SyncOrigin::Background
-                };
-                let cancel =
-                    self.sync
-                        .start_apply_reconcile(request_id, origin, self.reduced_motion);
-                Some(AppEffect::ApplySeedReconcileAndSync {
-                    request_id,
-                    plan: Box::new(plan),
-                    cancel,
-                })
-            }
-            _ => None,
-        }
-    }
-
-    fn handle_cancel_sync_modal_key(
-        &mut self,
-        key: KeyEvent,
-        confirm_focused: bool,
-    ) -> Option<AppEffect> {
-        let is_repeat = key.kind == KeyEventKind::Repeat;
-        match key.code {
-            KeyCode::Esc if !is_repeat => {
-                self.mode = InputMode::Browse;
-                None
-            }
-            KeyCode::Char('q') if !is_repeat => {
-                if self.sync.is_cancelling() {
-                    self.should_quit = true;
-                }
-                None
-            }
-            KeyCode::Tab
-            | KeyCode::BackTab
-            | KeyCode::Left
-            | KeyCode::Right
-            | KeyCode::Char('h')
-            | KeyCode::Char('l') => {
-                self.mode = InputMode::ModalOverlay(ModalKind::ConfirmCancelSync {
-                    confirm_focused: !confirm_focused,
-                });
-                None
-            }
-            KeyCode::Enter if !is_repeat => {
-                self.mode = InputMode::Browse;
-                if confirm_focused {
-                    self.sync.cancel_active(true);
-                }
-                None
-            }
-            _ => None,
         }
     }
 
@@ -2111,10 +1432,36 @@ impl TuiApp {
                 summary,
                 confirm_focused,
             } => {
-                return self.handle_seed_reconcile_modal_key(key, summary, confirm_focused);
+                match handle_seed_reconcile_modal_key(
+                    key,
+                    summary,
+                    confirm_focused,
+                    SeedReconcileModalCtx {
+                        mode: &mut self.mode,
+                        sync: &mut self.sync,
+                        onboarding: self.onboarding.as_mut(),
+                        next_request_id: &mut self.next_request_id,
+                        reduced_motion: self.reduced_motion,
+                    },
+                ) {
+                    SeedReconcileModalOutcome::None => return None,
+                    SeedReconcileModalOutcome::Effect(eff) => return Some(eff),
+                    SeedReconcileModalOutcome::CancelledInBackground => {
+                        self.set_info_notice("Seed Reconciliation cancelled");
+                        return None;
+                    }
+                }
             }
             ModalKind::ConfirmCancelSync { confirm_focused } => {
-                return self.handle_cancel_sync_modal_key(key, confirm_focused);
+                if handle_cancel_sync_modal_key(
+                    key,
+                    confirm_focused,
+                    &mut self.mode,
+                    &mut self.sync,
+                ) {
+                    self.should_quit = true;
+                }
+                return None;
             }
         }
         None

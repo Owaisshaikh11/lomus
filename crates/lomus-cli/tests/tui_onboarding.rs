@@ -730,7 +730,11 @@ fn stage4_sync_status_card_sanitization_no_color_and_breakpoints() {
         .sync
         .active_request_id()
         .expect("active sync request_id");
-    assert!(app.onboarding_req_id.is_none());
+    assert!(
+        app.onboarding
+            .as_ref()
+            .is_none_or(|o| !o.has_auth_request_in_flight())
+    );
 
     let (t_plan, _) = render_frame(&app, 120, 40);
     assert!(t_plan.contains("FIRST-RUN SYNC"));
@@ -833,7 +837,11 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
     // Start interactive sync -> emit live ScanningLibrary progress, then hand off via [b].
     let eff = app.handle_key_event(press(KeyCode::Enter));
     assert!(eff.is_some());
-    assert!(app.onboarding_req_id.is_none());
+    assert!(
+        app.onboarding
+            .as_ref()
+            .is_none_or(|o| !o.has_auth_request_in_flight())
+    );
     let req_id = app.sync.active_request_id().expect("active sync req id");
     assert_eq!(app.sync.active_origin(), Some(SyncOrigin::Onboarding));
     app.apply_message(AppMessage::SyncProgress {
@@ -851,7 +859,11 @@ fn stage4_background_handoff_b_and_l_preserves_progress_and_scanned_tracks() {
 
     assert!(app.handle_key_event(press(KeyCode::Char('b'))).is_none());
     assert!(!app.is_onboarding());
-    assert!(app.onboarding_req_id.is_none());
+    assert!(
+        app.onboarding
+            .as_ref()
+            .is_none_or(|o| !o.has_auth_request_in_flight())
+    );
     assert_eq!(app.sync.active_request_id(), Some(req_id));
     assert_eq!(app.sync.active_origin(), Some(SyncOrigin::Background));
     assert!(
