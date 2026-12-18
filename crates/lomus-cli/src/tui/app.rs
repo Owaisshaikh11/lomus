@@ -1,12 +1,15 @@
 use super::effect_runner::TuiEffectRunner;
-use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow};
+use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow, surface_operation_warnings};
 use super::onboarding::{
     LibraryRootProbe, MintedPairQr, OnboardingKeyCtx, OnboardingMode, OnboardingOutcome,
     OnboardingWorkflow, SeedReconcileModalCtx, SeedReconcileModalOutcome,
     handle_cancel_sync_modal_key, handle_seed_reconcile_modal_key, is_reduced_motion_env,
     render_onboarding,
 };
-use super::ports::{ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher};
+use super::ports::{
+    ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher,
+    collect_cover_art_dimensions,
+};
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
     ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, Notice,
@@ -19,13 +22,11 @@ use futures::StreamExt;
 use lomus_core::{
     CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps, LocalStore, RealFsOps,
     SeedReconcilePlan, SessionAdapters, SyncCancelToken, SyncMode, SyncObserver, SyncOutcome,
-    SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession, SyncSummary, parse_image_dimensions,
+    SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession, SyncSummary,
 };
 use ratatui::Frame;
-use std::collections::HashMap;
 use std::future::Future;
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Command as StdCommand;
 use std::sync::Arc;
@@ -404,6 +405,8 @@ pub struct TuiApp {
     pub(crate) data: LibraryData,
     library: LibraryWorkflow,
     pub(crate) latest_snapshot_req_id: u64,
+    latest_cover_art_req_id: u64,
+    latest_handoff_req_id: u64,
     next_request_id: u64,
     pub(crate) sync: SyncCoordinator,
     pub(crate) notice: Option<Notice>,
@@ -468,6 +471,8 @@ impl TuiApp {
             data,
             library: LibraryWorkflow::default(),
             latest_snapshot_req_id: 0,
+            latest_cover_art_req_id: 0,
+            latest_handoff_req_id: 0,
             next_request_id: 1,
             sync: SyncCoordinator::default(),
             notice: None,
@@ -730,34 +735,57 @@ impl TuiApp {
                 None
             }
             AppMessage::CoverArtReplaced {
-                request_id: _,
+                request_id,
                 result,
                 refreshed,
             } => {
+                if request_id < self.latest_cover_art_req_id {
+                    return None;
+                }
                 self.library.set_cover_art_busy(false);
                 if let Some(Ok(new_data)) = refreshed {
                     self.apply_library_data(new_data);
                 }
                 match result {
                     Ok(Some(outcome)) => {
-                        if outcome.warnings.is_empty() {
-                            self.set_info_notice(outcome.summary);
-                        } else {
-                            self.notice = Some(Notice::warning(outcome.warnings.join(" · ")));
-                        }
+                        surface_operation_warnings(
+                            &mut self.notice,
+                            &outcome.warnings,
+                            outcome.summary,
+                        );
+                        self.library
+                            .set_inspector_footer(if outcome.warnings.is_empty() {
+                                None
+                            } else {
+                                Some(Notice::warning(outcome.warnings.join(" · ")))
+                            });
                     }
-                    Ok(None) => self.set_info_notice("Cover Art selection cancelled"),
-                    Err(err) => self.set_error_notice(format!("Cover Art update failed: {err}")),
+                    Ok(None) => {
+                        let msg = "Cover Art selection cancelled";
+                        self.set_info_notice(msg);
+                        self.library.set_inspector_footer(Some(Notice::info(msg)));
+                    }
+                    Err(err) => {
+                        let msg = format!("Cover Art update failed: {err}");
+                        self.set_error_notice(msg.clone());
+                        self.library.set_inspector_footer(Some(Notice::error(msg)));
+                    }
                 }
                 None
             }
-            AppMessage::ExternalHandoffFinished {
-                request_id: _,
-                result,
-            } => {
+            AppMessage::ExternalHandoffFinished { request_id, result } => {
+                if request_id < self.latest_handoff_req_id {
+                    return None;
+                }
                 match result {
-                    Ok(msg) => self.set_info_notice(msg),
-                    Err(err) => self.set_error_notice(err),
+                    Ok(msg) => {
+                        self.set_info_notice(msg);
+                        self.library.set_inspector_footer(None);
+                    }
+                    Err(err) => {
+                        self.set_error_notice(err.clone());
+                        self.library.set_inspector_footer(Some(Notice::error(err)));
+                    }
                 }
                 None
             }
@@ -846,7 +874,9 @@ impl TuiApp {
             }
             LibraryAction::PickCoverArt { track_id } => {
                 self.library.set_cover_art_busy(true);
+                self.library.set_inspector_footer(None);
                 let request_id = self.alloc_request_id();
+                self.latest_cover_art_req_id = request_id;
                 Some(AppEffect::PickAndReplaceCoverArt {
                     request_id,
                     track_id,
@@ -854,14 +884,18 @@ impl TuiApp {
                 })
             }
             LibraryAction::OpenInPlayer { local_paths } => {
+                self.library.set_inspector_footer(None);
                 let request_id = self.alloc_request_id();
+                self.latest_handoff_req_id = request_id;
                 Some(AppEffect::OpenInExternalPlayer {
                     request_id,
                     local_paths,
                 })
             }
             LibraryAction::ShowInFolder { local_paths } => {
+                self.library.set_inspector_footer(None);
                 let request_id = self.alloc_request_id();
+                self.latest_handoff_req_id = request_id;
                 Some(AppEffect::ShowInFolder {
                     request_id,
                     local_paths,
@@ -1300,31 +1334,4 @@ fn append_sync_warnings(out: &mut String, deferred_fs_ops: usize, warnings: &[St
     for w in warnings {
         out.push_str(&format!(" · Warning: {w}"));
     }
-}
-
-fn collect_cover_art_dimensions(
-    store: &LocalStore,
-    library_root: Option<&Path>,
-    snapshot: &lomus_core::LibrarySnapshot,
-) -> HashMap<String, (u32, u32)> {
-    let mut dims = HashMap::new();
-    let Some(root) = library_root else {
-        return dims;
-    };
-    const MAX_HEADER_BYTES: u64 = 64 * 1024;
-    for blob in &snapshot.cover_art_blobs {
-        let Ok(Some((path, _))) = store.resolve_local_cover_art_path(root, &blob.art_hash) else {
-            continue;
-        };
-        let Ok(file) = std::fs::File::open(path) else {
-            continue;
-        };
-        let mut buf = Vec::new();
-        if file.take(MAX_HEADER_BYTES).read_to_end(&mut buf).is_ok()
-            && let Some(d) = parse_image_dimensions(&buf)
-        {
-            dims.insert(blob.art_hash.clone(), (d.width, d.height));
-        }
-    }
-    dims
 }

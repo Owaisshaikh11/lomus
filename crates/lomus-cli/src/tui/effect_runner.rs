@@ -376,39 +376,50 @@ fn spawn_effect_with_guard(
                 request_id,
                 local_paths,
             } => {
-                let b = backend.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    let lib_root = b.store.get_library_root().map_err(|e| e.to_string())?;
-                    let Some(target) = resolve_track_local_path(lib_root.as_deref(), &local_paths)
-                    else {
-                        return Err("No local audio file found for this Track".to_string());
-                    };
-                    let launcher = b.external_launcher.open_in_player(&target)?;
-                    Ok(format!("Opened in {launcher}"))
+                let result = run_external_handoff(backend, local_paths, |launcher, target| {
+                    launcher
+                        .open_in_player(target)
+                        .map(|name| format!("Opened in {name}"))
                 })
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()));
+                .await;
                 let _ = tx.send(AppMessage::ExternalHandoffFinished { request_id, result });
             }
             AppEffect::ShowInFolder {
                 request_id,
                 local_paths,
             } => {
-                let b = backend.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    let lib_root = b.store.get_library_root().map_err(|e| e.to_string())?;
-                    let Some(target) = resolve_track_local_path(lib_root.as_deref(), &local_paths)
-                    else {
-                        return Err("No local audio file found for this Track".to_string());
-                    };
-                    b.external_launcher.show_in_folder(&target)
+                let result = run_external_handoff(backend, local_paths, |launcher, target| {
+                    launcher.show_in_folder(target)
                 })
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()));
+                .await;
                 let _ = tx.send(AppMessage::ExternalHandoffFinished { request_id, result });
             }
         }
     });
+}
+
+async fn run_external_handoff<F>(
+    backend: TuiBackend,
+    local_paths: Vec<String>,
+    op: F,
+) -> Result<String, String>
+where
+    F: FnOnce(&dyn crate::tui::ports::ExternalLauncher, &std::path::Path) -> Result<String, String>
+        + Send
+        + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let lib_root = backend
+            .store
+            .get_library_root()
+            .map_err(|e| e.to_string())?;
+        let Some(target) = resolve_track_local_path(lib_root.as_deref(), &local_paths) else {
+            return Err("No local audio file found for this Track".to_string());
+        };
+        op(&*backend.external_launcher, &target)
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()))
 }
 
 async fn send_sync_finished(

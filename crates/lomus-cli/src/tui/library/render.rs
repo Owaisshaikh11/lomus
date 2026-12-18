@@ -141,6 +141,9 @@ pub fn render_library_view(
         InputMode::ModalOverlay(ModalKind::DetailDrawer) => {
             render_detail_drawer(frame, area, &env);
         }
+        InputMode::EditTrackField(edit) if edit.from_drawer => {
+            render_detail_drawer(frame, area, &env);
+        }
         _ => {}
     }
 }

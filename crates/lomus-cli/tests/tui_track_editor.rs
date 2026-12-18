@@ -3,9 +3,12 @@ mod common;
 use common::{TuiTestDriver, press, render_text, type_str, write_minimal_flac};
 use crossterm::event::KeyCode;
 use lomus_cli::tui::library::track_editor::{TrackInspectorRow, track_inspector_rows};
+use lomus_cli::tui::ports::collect_cover_art_dimensions;
 use lomus_cli::tui::state::{ActiveView, InputMode, ModalKind, NoticeSeverity, TrackEditField};
 use lomus_cli::tui::theme::Theme;
-use lomus_cli::tui::{ExternalLauncher, ImageFilePicker, TuiApp, TuiBackend};
+use lomus_cli::tui::{
+    AppEffect, AppMessage, ExternalLauncher, ImageFilePicker, TuiApp, TuiBackend,
+};
 use lomus_core::{
     CredentialStore, FsOps, LocalStore, MemoryCredentialStore, MemoryDeviceDiscovery, RealFsOps,
     SessionAdapters, SyncMode, SyncSession,
@@ -361,6 +364,11 @@ fn canonical_filename_sanitization_preview_and_collision_disambiguation() {
         app.handle_key_event(press(KeyCode::Backspace));
     }
     type_str(&mut app, "DRIFT.FLAC");
+    let collision_screen = render_text(&app, 140, 48);
+    assert!(
+        collision_screen.contains("case collision"),
+        "expected live case-collision preview before Enter:\n{collision_screen}"
+    );
     app.handle_key_event(press(KeyCode::Enter));
 
     let deduped = app
@@ -411,11 +419,17 @@ async fn cover_art_metadata_display_and_rfd_replacement_and_error_recovery() {
     assert_eq!(driver.app.notice().unwrap().severity, NoticeSeverity::Info);
     assert!(driver.render_text(140, 48).contains("640x480 · image/png"));
 
-    // Invalid image -> recoverable error notice, Cover Art stays intact.
+    // Invalid image -> recoverable error notice + inline Inspector footer, Cover Art stays intact.
     move_inspector_to(&mut driver.app, TrackInspectorRow::ReplaceCoverArt);
     driver.press_and_drain(press(KeyCode::Enter)).await;
     assert_eq!(driver.app.notice().unwrap().severity, NoticeSeverity::Error);
-    assert!(driver.render_text(140, 48).contains("640x480 · image/png"));
+    let err_screen = driver.render_text(140, 48);
+    assert!(err_screen.contains("640x480 · image/png"));
+    assert!(
+        err_screen.contains("✗ Cover Art update failed"),
+        "expected inline Inspector footer error:\n{err_screen}"
+    );
+    assert!(driver.app.library().inspector_footer().is_some());
 }
 
 #[tokio::test]
@@ -445,7 +459,7 @@ async fn external_player_and_show_in_folder_handoffs() {
     assert_eq!(launcher.played.lock().unwrap().len(), 2);
     assert_eq!(launcher.revealed.lock().unwrap().len(), 2);
 
-    // Recoverable error when launcher fails.
+    // Recoverable error when launcher fails (both notice strip and Inspector footer).
     *launcher.fail_with.lock().unwrap() = Some("Audacious crashed".to_string());
     driver.press_and_drain(press(KeyCode::Char('o'))).await;
     assert_eq!(driver.app.notice().unwrap().severity, NoticeSeverity::Error);
@@ -456,6 +470,16 @@ async fn external_player_and_show_in_folder_handoffs() {
             .unwrap()
             .text
             .contains("Audacious crashed")
+    );
+    let footer = driver
+        .app
+        .library()
+        .inspector_footer()
+        .expect("expected inline Inspector footer on launcher failure");
+    assert!(footer.text.contains("Audacious crashed"));
+    assert!(
+        driver.render_text(100, 32).contains("✗ Audacious crashed"),
+        "expected inline Inspector footer inside DetailDrawer"
     );
 }
 
@@ -483,4 +507,180 @@ fn locked_file_defers_to_pending_fs_ops_with_warning_notice() {
 
     let screen = render_text(&app, 140, 48);
     assert!(screen.contains("Pending FS"));
+}
+
+#[test]
+fn playlist_membership_add_and_remove_updates_rendered_checkbox() {
+    let h = EditorHarness::seeded(Arc::new(RealFsOps));
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 48).unwrap();
+
+    let ambient_id = h
+        .store
+        .effective_library_snapshot()
+        .unwrap()
+        .playlists
+        .into_iter()
+        .find(|p| p.name == "Ambient")
+        .unwrap()
+        .playlist_id;
+    let track_id = app
+        .library()
+        .focused_track(app.data())
+        .unwrap()
+        .track
+        .track_id;
+
+    app.handle_key_event(press(KeyCode::Tab));
+    move_inspector_to(&mut app, TrackInspectorRow::Playlist(ambient_id));
+    let before = render_text(&app, 140, 48);
+    assert!(
+        before.contains("[ ] Ambient"),
+        "expected unchecked:\n{before}"
+    );
+
+    // Add membership.
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(
+        app.library()
+            .focused_track(app.data())
+            .unwrap()
+            .playlist_ids
+            .contains(&ambient_id)
+    );
+    let added = render_text(&app, 140, 48);
+    assert!(added.contains("[✓] Ambient"), "expected checked:\n{added}");
+
+    // Remove membership.
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(
+        !app.library()
+            .focused_track(app.data())
+            .unwrap()
+            .playlist_ids
+            .contains(&ambient_id)
+    );
+    let removed = render_text(&app, 140, 48);
+    assert!(
+        removed.contains("[ ] Ambient"),
+        "expected unchecked after removal:\n{removed}"
+    );
+    assert!(
+        !h.store
+            .effective_library_snapshot()
+            .unwrap()
+            .memberships
+            .iter()
+            .any(|m| m.playlist_id == ambient_id && m.track_id == track_id)
+    );
+}
+
+#[test]
+fn medium_detail_drawer_remains_visible_while_editing_track_field() {
+    let h = EditorHarness::seeded(Arc::new(RealFsOps));
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 100, 32).unwrap();
+
+    app.handle_key_event(press(KeyCode::Char('i')));
+    assert_eq!(
+        *app.mode(),
+        InputMode::ModalOverlay(ModalKind::DetailDrawer)
+    );
+
+    move_inspector_to(&mut app, TrackInspectorRow::TagField(TrackEditField::Title));
+    app.handle_key_event(press(KeyCode::Enter));
+    assert!(matches!(app.mode(), InputMode::EditTrackField(e) if e.from_drawer));
+
+    let editing_screen = render_text(&app, 100, 32);
+    assert!(
+        editing_screen.contains("TRACK INSPECTOR"),
+        "DetailDrawer must remain visible while editing at Medium width:\n{editing_screen}"
+    );
+    assert!(
+        editing_screen.contains("▏"),
+        "expected inline edit cursor inside DetailDrawer:\n{editing_screen}"
+    );
+
+    type_str(&mut app, " (Remaster)");
+    app.handle_key_event(press(KeyCode::Enter));
+    assert_eq!(
+        *app.mode(),
+        InputMode::ModalOverlay(ModalKind::DetailDrawer)
+    );
+}
+
+#[test]
+fn stale_cover_art_and_handoff_request_ids_are_ignored() {
+    let h = EditorHarness::seeded(Arc::new(RealFsOps));
+    let mut app = TuiApp::new(h.backend, Theme::new(false), 140, 48).unwrap();
+
+    app.handle_key_event(press(KeyCode::Tab));
+    move_inspector_to(&mut app, TrackInspectorRow::ReplaceCoverArt);
+    let Some(AppEffect::PickAndReplaceCoverArt {
+        request_id: art_req,
+        ..
+    }) = app.handle_key_event(press(KeyCode::Enter))
+    else {
+        panic!("expected PickAndReplaceCoverArt effect");
+    };
+    assert!(app.library().is_cover_art_busy());
+
+    app.apply_message(AppMessage::CoverArtReplaced {
+        request_id: art_req.saturating_sub(1),
+        result: Err("stale error".to_string()),
+        refreshed: None,
+    });
+    assert!(
+        app.library().is_cover_art_busy(),
+        "stale CoverArtReplaced must not clear busy flag"
+    );
+    assert!(app.library().inspector_footer().is_none());
+
+    let Some(AppEffect::OpenInExternalPlayer {
+        request_id: handoff_req,
+        ..
+    }) = app.handle_key_event(press(KeyCode::Char('o')))
+    else {
+        panic!("expected OpenInExternalPlayer effect");
+    };
+    app.apply_message(AppMessage::ExternalHandoffFinished {
+        request_id: handoff_req.saturating_sub(1),
+        result: Err("stale launcher error".to_string()),
+    });
+    assert!(
+        app.library().inspector_footer().is_none(),
+        "stale ExternalHandoffFinished must be ignored"
+    );
+}
+
+#[test]
+fn jpeg_cover_art_dimensions_parsed_past_64kib_exif_metadata() {
+    let h = EditorHarness::seeded(Arc::new(RealFsOps));
+    let track_id = h.store.effective_library_snapshot().unwrap().tracks[0].track_id;
+
+    // Build minimal JPEG with >70 KiB APP1 metadata before SOF0 (800x600).
+    let mut jpeg = vec![0xFF, 0xD8];
+    for _ in 0..2 {
+        jpeg.extend_from_slice(&[0xFF, 0xE1]);
+        let payload_len = 40_000u16;
+        jpeg.extend_from_slice(&(payload_len + 2).to_be_bytes());
+        jpeg.extend(std::iter::repeat_n(0x41u8, payload_len as usize));
+    }
+    jpeg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x0B, 0x08]);
+    jpeg.extend_from_slice(&600u16.to_be_bytes());
+    jpeg.extend_from_slice(&800u16.to_be_bytes());
+    jpeg.extend_from_slice(&[0x03, 0x01, 0x11, 0x00, 0xFF, 0xD9]);
+    assert!(jpeg.len() > 70_000);
+
+    let art = lomus_core::cover_art_from_bytes(jpeg).unwrap();
+    let session = h.backend.open_session().unwrap();
+    session
+        .update_track_tags(
+            track_id,
+            &[("cover_art_hash", Some(&art.art_hash))],
+            Some(&art),
+        )
+        .unwrap();
+
+    let snap = h.store.effective_library_snapshot().unwrap();
+    let dims = collect_cover_art_dimensions(&h.store, Some(h.lib_root.as_path()), &snap);
+    assert_eq!(dims.get(&art.art_hash), Some(&(800, 600)));
 }

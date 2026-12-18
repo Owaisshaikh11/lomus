@@ -49,6 +49,7 @@ pub struct LibraryWorkflow {
     pub(super) batch_editor: BatchEditorState,
     pub(super) batch_panel_active: bool,
     pub(super) cover_art_busy: bool,
+    pub(super) inspector_footer: Option<Notice>,
 }
 
 impl Default for LibraryWorkflow {
@@ -65,11 +66,12 @@ impl Default for LibraryWorkflow {
             batch_editor: BatchEditorState::default(),
             batch_panel_active: false,
             cover_art_busy: false,
+            inspector_footer: None,
         }
     }
 }
 
-pub(super) fn surface_operation_warnings(
+pub(crate) fn surface_operation_warnings(
     notice: &mut Option<Notice>,
     warnings: &[String],
     ok_msg: String,
@@ -120,6 +122,14 @@ impl LibraryWorkflow {
 
     pub fn is_cover_art_busy(&self) -> bool {
         self.cover_art_busy
+    }
+
+    pub fn inspector_footer(&self) -> Option<&Notice> {
+        self.inspector_footer.as_ref()
+    }
+
+    pub fn set_inspector_footer(&mut self, notice: Option<Notice>) {
+        self.inspector_footer = notice;
     }
 
     pub fn is_batch_mode(&self) -> bool {
