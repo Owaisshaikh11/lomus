@@ -1,11 +1,14 @@
-use super::app::{AppEffect, AppMessage, TuiApp, TuiBackend, TuiSyncOutcome};
+use super::app::{
+    AppEffect, AppMessage, CoverArtUpdateOutcome, TuiApp, TuiBackend, TuiSyncOutcome,
+};
 use super::onboarding::{
     LibraryRootProbe, MintedPairQr, OnboardingMode, build_qr_lines, probe_library_root,
 };
+use super::ports::resolve_track_local_path;
 use super::state::LibraryData;
 use lomus_core::{
     CoreError, InitOptions, PairOptions, SyncObserver, SyncProgressEvent, SyncSession,
-    build_pairing_uri,
+    build_pairing_uri, cover_art_from_file, parse_image_dimensions,
 };
 use std::future::Future;
 use std::path::PathBuf;
@@ -322,8 +325,101 @@ fn spawn_effect_with_guard(
                 .map_err(|e| e.to_string());
                 let _ = tx.send(AppMessage::PairingCodeMinted { request_id, result });
             }
+            AppEffect::PickAndReplaceCoverArt {
+                request_id,
+                track_id,
+                initial_dir,
+            } => {
+                let picked = backend.image_picker.pick_image(initial_dir).await;
+                let (result, refreshed) = match picked {
+                    Ok(None) => (Ok(None), None),
+                    Err(err) => (Err(err), None),
+                    Ok(Some(path)) => {
+                        let b = backend.clone();
+                        match tokio::task::spawn_blocking(move || {
+                            let art = cover_art_from_file(&path)?;
+                            let dims = parse_image_dimensions(&art.bytes)
+                                .map(|d| format!("{}x{} · ", d.width, d.height))
+                                .unwrap_or_default();
+                            let summary = format!(
+                                "Updated Cover Art ({dims}{} · {} bytes)",
+                                art.mime_type,
+                                art.bytes.len()
+                            );
+                            let session = b.open_session()?;
+                            let warnings = session.update_track_tags(
+                                track_id,
+                                &[("cover_art_hash", Some(&art.art_hash))],
+                                Some(&art),
+                            )?;
+                            let refreshed = b.load_library_data().map_err(|e| e.to_string());
+                            Ok::<_, CoreError>((
+                                CoverArtUpdateOutcome { summary, warnings },
+                                refreshed,
+                            ))
+                        })
+                        .await
+                        {
+                            Ok(Ok((outcome, refreshed))) => (Ok(Some(outcome)), Some(refreshed)),
+                            Ok(Err(err)) => (Err(err.to_string()), None),
+                            Err(err) => (Err(err.to_string()), None),
+                        }
+                    }
+                };
+                let _ = tx.send(AppMessage::CoverArtReplaced {
+                    request_id,
+                    result,
+                    refreshed,
+                });
+            }
+            AppEffect::OpenInExternalPlayer {
+                request_id,
+                local_paths,
+            } => {
+                let result = run_external_handoff(backend, local_paths, |launcher, target| {
+                    launcher
+                        .open_in_player(target)
+                        .map(|name| format!("Opened in {name}"))
+                })
+                .await;
+                let _ = tx.send(AppMessage::ExternalHandoffFinished { request_id, result });
+            }
+            AppEffect::ShowInFolder {
+                request_id,
+                local_paths,
+            } => {
+                let result = run_external_handoff(backend, local_paths, |launcher, target| {
+                    launcher.show_in_folder(target)
+                })
+                .await;
+                let _ = tx.send(AppMessage::ExternalHandoffFinished { request_id, result });
+            }
         }
     });
+}
+
+async fn run_external_handoff<F>(
+    backend: TuiBackend,
+    local_paths: Vec<String>,
+    op: F,
+) -> Result<String, String>
+where
+    F: FnOnce(&dyn crate::tui::ports::ExternalLauncher, &std::path::Path) -> Result<String, String>
+        + Send
+        + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let lib_root = backend
+            .store
+            .get_library_root()
+            .map_err(|e| e.to_string())?;
+        let Some(target) = resolve_track_local_path(lib_root.as_deref(), &local_paths) else {
+            return Err("No local audio file found for this Track".to_string());
+        };
+        op(&*backend.external_launcher, &target)
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()))
 }
 
 async fn send_sync_finished(

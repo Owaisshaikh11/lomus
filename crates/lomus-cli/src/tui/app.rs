@@ -1,10 +1,14 @@
 use super::effect_runner::TuiEffectRunner;
-use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow};
+use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow, surface_operation_warnings};
 use super::onboarding::{
     LibraryRootProbe, MintedPairQr, OnboardingKeyCtx, OnboardingMode, OnboardingOutcome,
     OnboardingWorkflow, SeedReconcileModalCtx, SeedReconcileModalOutcome,
     handle_cancel_sync_modal_key, handle_seed_reconcile_modal_key, is_reduced_motion_env,
     render_onboarding,
+};
+use super::ports::{
+    ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher,
+    collect_cover_art_dimensions,
 };
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
@@ -27,6 +31,7 @@ use std::pin::Pin;
 use std::process::Command as StdCommand;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 /// Async directory picker port (`rfd` in production, deterministic mock in tests).
 pub trait DirectoryPicker: Send + Sync {
@@ -110,6 +115,8 @@ pub struct TuiBackend {
     pub remote_override: Option<Arc<dyn CatalogRemote>>,
     pub discovery_override: Option<Arc<dyn DeviceDiscovery>>,
     pub directory_picker: Arc<dyn DirectoryPicker>,
+    pub image_picker: Arc<dyn ImageFilePicker>,
+    pub external_launcher: Arc<dyn ExternalLauncher>,
     pub clipboard: Arc<dyn ClipboardPort>,
     pub credential_storage_label: &'static str,
 }
@@ -123,6 +130,8 @@ impl TuiBackend {
             remote_override: None,
             discovery_override: None,
             directory_picker: Arc::new(RfdDirectoryPicker),
+            image_picker: Arc::new(RfdImageFilePicker),
+            external_launcher: Arc::new(SystemExternalLauncher),
             clipboard: Arc::new(SystemClipboardPort),
             credential_storage_label: "local 0600 file",
         }
@@ -135,6 +144,16 @@ impl TuiBackend {
 
     pub fn with_directory_picker(mut self, picker: Arc<dyn DirectoryPicker>) -> Self {
         self.directory_picker = picker;
+        self
+    }
+
+    pub fn with_image_picker(mut self, picker: Arc<dyn ImageFilePicker>) -> Self {
+        self.image_picker = picker;
+        self
+    }
+
+    pub fn with_external_launcher(mut self, launcher: Arc<dyn ExternalLauncher>) -> Self {
+        self.external_launcher = launcher;
         self
     }
 
@@ -157,6 +176,8 @@ impl TuiBackend {
         let hygiene_summary = self.store.query_hygiene_summary().unwrap_or_default();
         let snapshot = self.store.effective_library_snapshot()?;
         let local_files = self.store.list_local_files()?;
+        let cover_art_dimensions =
+            collect_cover_art_dimensions(&self.store, library_root.as_deref(), &snapshot);
 
         Ok(LibraryData::from_parts(super::state::LibraryDataParts {
             initialized,
@@ -171,6 +192,7 @@ impl TuiBackend {
             hygiene_summary,
             snapshot,
             local_files: &local_files,
+            cover_art_dimensions,
         }))
     }
 
@@ -285,6 +307,22 @@ pub enum AppMessage {
         request_id: u64,
         result: Result<MintedPairQr, String>,
     },
+    CoverArtReplaced {
+        request_id: u64,
+        result: Result<Option<CoverArtUpdateOutcome>, String>,
+        refreshed: Option<Result<LibraryData, String>>,
+    },
+    ExternalHandoffFinished {
+        request_id: u64,
+        result: Result<String, String>,
+    },
+}
+
+/// Outcome returned after picking and applying a replacement Cover Art image.
+#[derive(Debug, Clone)]
+pub struct CoverArtUpdateOutcome {
+    pub summary: String,
+    pub warnings: Vec<String>,
 }
 
 /// Owned payload for [`AppEffect::OnboardingInit`].
@@ -342,6 +380,19 @@ pub enum AppEffect {
         request_id: u64,
         server_url: String,
     },
+    PickAndReplaceCoverArt {
+        request_id: u64,
+        track_id: Uuid,
+        initial_dir: Option<PathBuf>,
+    },
+    OpenInExternalPlayer {
+        request_id: u64,
+        local_paths: Vec<String>,
+    },
+    ShowInFolder {
+        request_id: u64,
+        local_paths: Vec<String>,
+    },
 }
 
 /// Pure Elm-Architecture model for the Desktop TUI.
@@ -354,6 +405,8 @@ pub struct TuiApp {
     pub(crate) data: LibraryData,
     library: LibraryWorkflow,
     pub(crate) latest_snapshot_req_id: u64,
+    latest_cover_art_req_id: u64,
+    latest_handoff_req_id: u64,
     next_request_id: u64,
     pub(crate) sync: SyncCoordinator,
     pub(crate) notice: Option<Notice>,
@@ -418,6 +471,8 @@ impl TuiApp {
             data,
             library: LibraryWorkflow::default(),
             latest_snapshot_req_id: 0,
+            latest_cover_art_req_id: 0,
+            latest_handoff_req_id: 0,
             next_request_id: 1,
             sync: SyncCoordinator::default(),
             notice: None,
@@ -679,6 +734,61 @@ impl TuiApp {
                 }
                 None
             }
+            AppMessage::CoverArtReplaced {
+                request_id,
+                result,
+                refreshed,
+            } => {
+                if request_id < self.latest_cover_art_req_id {
+                    return None;
+                }
+                self.library.set_cover_art_busy(false);
+                if let Some(Ok(new_data)) = refreshed {
+                    self.apply_library_data(new_data);
+                }
+                match result {
+                    Ok(Some(outcome)) => {
+                        surface_operation_warnings(
+                            &mut self.notice,
+                            &outcome.warnings,
+                            outcome.summary,
+                        );
+                        self.library
+                            .set_inspector_footer(if outcome.warnings.is_empty() {
+                                None
+                            } else {
+                                Some(Notice::warning(outcome.warnings.join(" · ")))
+                            });
+                    }
+                    Ok(None) => {
+                        let msg = "Cover Art selection cancelled";
+                        self.set_info_notice(msg);
+                        self.library.set_inspector_footer(Some(Notice::info(msg)));
+                    }
+                    Err(err) => {
+                        let msg = format!("Cover Art update failed: {err}");
+                        self.set_error_notice(msg.clone());
+                        self.library.set_inspector_footer(Some(Notice::error(msg)));
+                    }
+                }
+                None
+            }
+            AppMessage::ExternalHandoffFinished { request_id, result } => {
+                if request_id < self.latest_handoff_req_id {
+                    return None;
+                }
+                match result {
+                    Ok(msg) => {
+                        self.set_info_notice(msg);
+                        self.library.set_inspector_footer(None);
+                    }
+                    Err(err) => {
+                        self.set_error_notice(err.clone());
+                        self.library.set_inspector_footer(Some(Notice::error(err)));
+                    }
+                }
+                None
+            }
         }
     }
 
@@ -751,11 +861,46 @@ impl TuiApp {
         self.library.apply_library_data(&self.data, prev_track_id);
     }
 
-    fn apply_library_action(&mut self, action: LibraryAction) {
+    fn apply_library_action(&mut self, action: LibraryAction) -> Option<AppEffect> {
         match action {
-            LibraryAction::None => {}
-            LibraryAction::ReloadLibrary => self.reload_now(),
-            LibraryAction::OpenHelp => self.open_help_overlay(),
+            LibraryAction::None => None,
+            LibraryAction::ReloadLibrary => {
+                self.reload_now();
+                None
+            }
+            LibraryAction::OpenHelp => {
+                self.open_help_overlay();
+                None
+            }
+            LibraryAction::PickCoverArt { track_id } => {
+                self.library.set_cover_art_busy(true);
+                self.library.set_inspector_footer(None);
+                let request_id = self.alloc_request_id();
+                self.latest_cover_art_req_id = request_id;
+                Some(AppEffect::PickAndReplaceCoverArt {
+                    request_id,
+                    track_id,
+                    initial_dir: self.data.library_root.clone(),
+                })
+            }
+            LibraryAction::OpenInPlayer { local_paths } => {
+                self.library.set_inspector_footer(None);
+                let request_id = self.alloc_request_id();
+                self.latest_handoff_req_id = request_id;
+                Some(AppEffect::OpenInExternalPlayer {
+                    request_id,
+                    local_paths,
+                })
+            }
+            LibraryAction::ShowInFolder { local_paths } => {
+                self.library.set_inspector_footer(None);
+                let request_id = self.alloc_request_id();
+                self.latest_handoff_req_id = request_id;
+                Some(AppEffect::ShowInFolder {
+                    request_id,
+                    local_paths,
+                })
+            }
         }
     }
 
@@ -809,6 +954,19 @@ impl TuiApp {
                 self.library
                     .handle_edit_field_key(key, edit, &self.data, &mut self.mode);
                 None
+            }
+            InputMode::EditTrackField(edit) => {
+                let action = self.library.handle_track_edit_field_key(
+                    key,
+                    edit,
+                    LibraryCtx {
+                        data: &self.data,
+                        mode: &mut self.mode,
+                        backend: &self.backend,
+                        notice: &mut self.notice,
+                    },
+                );
+                self.apply_library_action(action)
             }
             InputMode::OnboardingEdit(_) => None,
             InputMode::Filter => {
@@ -915,8 +1073,7 @@ impl TuiApp {
                 notice: &mut self.notice,
             },
         );
-        self.apply_library_action(action);
-        None
+        self.apply_library_action(action)
     }
 
     fn handle_modal_key(&mut self, key: KeyEvent, modal: ModalKind) -> Option<AppEffect> {
@@ -1004,7 +1161,7 @@ impl TuiApp {
                         notice: &mut self.notice,
                     },
                 );
-                self.apply_library_action(action);
+                return self.apply_library_action(action);
             }
         }
         None

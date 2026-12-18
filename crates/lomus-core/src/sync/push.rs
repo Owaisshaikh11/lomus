@@ -5,8 +5,8 @@ use super::pull::{materialize_pulled_deltas, pull_deltas};
 use super::reconcile::load_track_from_conn;
 use crate::audio::{CoverArtData, EMBEDDED_TAG_FIELDS};
 use crate::domain::{
-    CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOpPayload, Playlist, Track, TrackTag,
-    truncate_utc_micros, validate_track_tag_field,
+    CatalogEntityType, CoverArtBlob, MutationOp, PendingFsOpPayload, Playlist,
+    RenameTrackFilenameResult, Track, TrackTag, truncate_utc_micros, validate_track_tag_field,
 };
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, can_rename_target, rename_path_with_retry, retry_on_sharing_violation};
@@ -160,17 +160,29 @@ pub(super) fn update_canonical_filename_with(
     track_id: Uuid,
     new_filename: &str,
 ) -> Result<String, CoreError> {
-    let store = ctx.store;
+    update_canonical_filename_detailed_with(ctx, device_id, track_id, new_filename)
+        .map(|res| res.canonical_filename)
+}
 
-    if new_filename.trim().is_empty() {
+pub(super) fn update_canonical_filename_detailed_with(
+    ctx: &mut SyncDiskContext<'_>,
+    device_id: Uuid,
+    track_id: Uuid,
+    new_filename: &str,
+) -> Result<RenameTrackFilenameResult, CoreError> {
+    let store = ctx.store;
+    let requested_filename = new_filename.trim().to_string();
+
+    if requested_filename.is_empty() {
         return Err(CoreError::InvalidTagField(
             "canonical filename cannot be empty".to_string(),
         ));
     }
-    let sanitized = sanitize_canonical_filename(new_filename);
+    let sanitized_name = sanitize_canonical_filename(&requested_filename);
+    let sanitized = sanitized_name != requested_filename;
     let now = truncate_utc_micros(Utc::now());
 
-    let final_filename = store.with_tx(|conn| {
+    let (final_filename, disambiguated) = store.with_tx(|conn| {
         let mut active_names_ci: HashMap<String, Uuid> = HashMap::new();
         {
             let mut stmt = conn.prepare(
@@ -214,17 +226,18 @@ pub(super) fn update_canonical_filename_with(
             return Err(CoreError::TrackNotFound(track_id));
         }
 
-        let final_name = if active_names_ci
-            .get(&sanitized.to_lowercase())
+        let (final_name, disambiguated) = if active_names_ci
+            .get(&sanitized_name.to_lowercase())
             .is_some_and(|&owner| owner != track_id)
         {
-            disambiguate_canonical_filename(&sanitized, |cand| {
+            let deduped = disambiguate_canonical_filename(&sanitized_name, |cand| {
                 active_names_ci
                     .get(cand)
                     .is_some_and(|&owner| owner != track_id)
-            })
+            });
+            (deduped, true)
         } else {
-            sanitized
+            (sanitized_name, false)
         };
 
         track.canonical_filename = final_name.clone();
@@ -263,11 +276,18 @@ pub(super) fn update_canonical_filename_with(
             ],
         )?;
 
-        Ok(final_name)
+        Ok((final_name, disambiguated))
     })?;
 
     align_local_track_filenames(ctx, track_id)?;
-    Ok(final_filename)
+    let warnings = std::mem::take(&mut ctx.warnings);
+    Ok(RenameTrackFilenameResult {
+        canonical_filename: final_filename,
+        requested_filename,
+        sanitized,
+        disambiguated,
+        warnings,
+    })
 }
 
 pub(super) async fn push_outbox_batches_with_progress(

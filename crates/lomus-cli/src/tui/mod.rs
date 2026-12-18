@@ -3,6 +3,7 @@ pub mod effect_runner;
 pub mod help;
 pub mod library;
 pub mod onboarding;
+pub mod ports;
 pub mod shell;
 pub mod state;
 pub mod sync_coordinator;
@@ -16,4 +17,9 @@ pub use app::{
     run_interactive_tui_with_options,
 };
 pub use effect_runner::{EffectDrainReport, TuiEffectRunner};
+pub use ports::{
+    ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher,
+    resolve_track_local_path,
+};
+pub use state::{CoverArtSummary, TrackEditField, TrackFieldEditState};
 pub use sync_coordinator::{ActiveSync, SyncCoordinator, SyncOrigin};

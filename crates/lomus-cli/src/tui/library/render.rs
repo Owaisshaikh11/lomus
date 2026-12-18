@@ -4,6 +4,7 @@ use super::modals::{
     render_confirm_batch_tombstone_modal, render_confirm_tombstone_playlist_modal,
     render_detail_drawer, render_narrow_playlist_drawer, render_playlist_name_modal,
 };
+use super::track_editor::render_single_track_inspector;
 use crate::tui::state::{
     Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, PlaylistFilterItem, TrackRow,
 };
@@ -12,7 +13,7 @@ use crate::tui::theme::{Theme, glyphs};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Padding, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 
 pub(super) struct RenderEnv<'a> {
     pub(super) workflow: &'a LibraryWorkflow,
@@ -138,6 +139,9 @@ pub fn render_library_view(
             render_narrow_playlist_drawer(frame, area, &env);
         }
         InputMode::ModalOverlay(ModalKind::DetailDrawer) => {
+            render_detail_drawer(frame, area, &env);
+        }
+        InputMode::EditTrackField(edit) if edit.from_drawer => {
             render_detail_drawer(frame, area, &env);
         }
         _ => {}
@@ -528,7 +532,10 @@ fn render_empty_tracks_state(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<
 
 fn render_right_morphing_pane(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
     let is_focused = env.workflow.focus == LibraryPane::Inspector
-        && matches!(*env.mode, InputMode::Browse | InputMode::EditField(_));
+        && matches!(
+            *env.mode,
+            InputMode::Browse | InputMode::EditField(_) | InputMode::EditTrackField(_)
+        );
     render_right_pane_content(frame, area, env, is_focused);
 }
 
@@ -553,198 +560,6 @@ pub(super) fn render_right_pane_content(
 
     let focused_track = env.workflow.focused_track(env.data);
     render_single_track_inspector(frame, area, env, focused_track, is_focused);
-}
-
-fn render_single_track_inspector(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    env: &RenderEnv<'_>,
-    track_opt: Option<&TrackRow>,
-    is_focused: bool,
-) {
-    let (border_type, border_style) = env.theme.pane_border(is_focused);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::horizontal(1))
-        .title(Line::from(Span::styled(
-            " TRACK INSPECTOR ",
-            env.theme.accent,
-        )));
-
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    if inner.height < 3 || inner.width < 12 {
-        return;
-    }
-
-    let Some(tr) = track_opt else {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                "Select a Track to inspect memberships and metadata.",
-                env.theme.ink_muted,
-            )))
-            .wrap(Wrap { trim: false }),
-            inner,
-        );
-        return;
-    };
-
-    let budget = inner.width as usize;
-    let mut lines: Vec<Line<'static>> = Vec::new();
-
-    // Group 1: PLAYLIST MEMBERSHIPS
-    lines.push(Line::from(vec![
-        Span::styled("PLAYLIST MEMBERSHIPS ", env.theme.accent_soft),
-        Span::styled(
-            if is_focused {
-                "(Enter/Space toggle)"
-            } else {
-                "(Tab to toggle)"
-            },
-            env.theme.ink_muted,
-        ),
-    ]));
-    let mut custom_idx = 0usize;
-    for item in &env.data.playlists {
-        if let PlaylistFilterItem::Playlist { playlist, .. } = item {
-            let checked = tr.playlist_ids.contains(&playlist.playlist_id);
-            let focused_row = is_focused && env.workflow.inspector_playlist_cursor == custom_idx;
-            let prefix = if focused_row {
-                format!("{} ", glyphs::FOCUS)
-            } else {
-                "  ".to_string()
-            };
-            let box_str = if checked {
-                glyphs::CHECK_ON
-            } else {
-                glyphs::CHECK_OFF
-            };
-            let name = truncate_end_graphemes(&playlist.name, budget.saturating_sub(7));
-            let row_line = Line::from(vec![
-                Span::styled(prefix, env.theme.accent),
-                Span::styled(
-                    format!("{box_str} "),
-                    if checked {
-                        env.theme.accent_soft
-                    } else {
-                        env.theme.ink_muted
-                    },
-                ),
-                Span::styled(name, env.theme.ink_primary),
-            ]);
-            lines.push(if focused_row {
-                row_line.style(env.theme.focused_row)
-            } else {
-                row_line
-            });
-            custom_idx += 1;
-        }
-    }
-    if custom_idx == 0 {
-        lines.push(Line::from(Span::styled(
-            "  (No Playlists)",
-            env.theme.ink_muted,
-        )));
-    }
-    lines.push(Line::default());
-
-    // Group 2: CATALOG FIELDS
-    lines.push(Line::from(Span::styled(
-        "CATALOG FIELDS",
-        env.theme.accent_soft,
-    )));
-    push_kv_line(
-        &mut lines,
-        "File",
-        &truncate_middle_graphemes(&tr.track.canonical_filename, budget.saturating_sub(11)),
-        env.theme,
-    );
-    push_kv_line(
-        &mut lines,
-        "Rating",
-        tr.tag("rating").unwrap_or("—"),
-        env.theme,
-    );
-    push_kv_line(
-        &mut lines,
-        "Notes",
-        &truncate_end_graphemes(tr.tag("notes").unwrap_or("—"), budget.saturating_sub(11)),
-        env.theme,
-    );
-    lines.push(Line::default());
-
-    // Group 3: EMBEDDED TAGS
-    lines.push(Line::from(Span::styled(
-        "EMBEDDED TAGS",
-        env.theme.accent_soft,
-    )));
-    for (label, key) in [
-        ("Title", "title"),
-        ("Artist", "artist"),
-        ("Album", "album"),
-        ("Genre", "genre"),
-        ("Year", "year"),
-        ("Track #", "track_number"),
-    ] {
-        push_kv_line(
-            &mut lines,
-            label,
-            &truncate_end_graphemes(tr.tag(key).unwrap_or("—"), budget.saturating_sub(11)),
-            env.theme,
-        );
-    }
-    let sample_rate = tr
-        .track
-        .sample_rate_hz
-        .map(|hz| format!("{hz} Hz"))
-        .unwrap_or_else(|| "—".to_string());
-    let audio_meta = format!(
-        "{} · {} · {} · {}",
-        tr.track.codec.to_uppercase(),
-        sample_rate,
-        format_duration_ms(tr.track.duration_ms),
-        format_bytes(tr.track.byte_size)
-    );
-    push_kv_line(
-        &mut lines,
-        "Audio",
-        &truncate_end_graphemes(&audio_meta, budget.saturating_sub(11)),
-        env.theme,
-    );
-    lines.push(Line::default());
-
-    // Group 4: COVER ART & HANDOFFS
-    lines.push(Line::from(Span::styled(
-        "COVER ART & HANDOFFS",
-        env.theme.accent_soft,
-    )));
-    let art_label = match tr.cover_art_hash.as_deref() {
-        Some(h) if h.len() >= 8 => format!("Cached ({})", &h[..8]),
-        Some(h) => format!("Cached ({h})"),
-        None => "None".to_string(),
-    };
-    push_kv_line(&mut lines, "Cover", &art_label, env.theme);
-    push_kv_line(
-        &mut lines,
-        "Files",
-        &format!("{} local file(s)", tr.local_paths.len()),
-        env.theme,
-    );
-    lines.push(Line::from(Span::styled(
-        truncate_end_graphemes("Inline tag edit & player handoff arrive in #40.", budget),
-        env.theme.ink_muted,
-    )));
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
-}
-
-fn push_kv_line(lines: &mut Vec<Line<'static>>, key: &str, value: &str, theme: Theme) {
-    lines.push(Line::from(vec![
-        Span::styled(format!("  {key:<8} "), theme.ink_secondary),
-        Span::styled(value.to_string(), theme.ink_primary),
-    ]));
 }
 
 fn format_membership_badge(tr: &TrackRow, in_all_tracks: bool, badge_budget: usize) -> String {
@@ -775,7 +590,7 @@ fn format_membership_badge(tr: &TrackRow, in_all_tracks: bool, badge_budget: usi
     }
 }
 
-fn format_duration_ms(ms: Option<i64>) -> String {
+pub(super) fn format_duration_ms(ms: Option<i64>) -> String {
     let Some(ms) = ms else {
         return "—".to_string();
     };
@@ -785,7 +600,7 @@ fn format_duration_ms(ms: Option<i64>) -> String {
     format!("{mins}:{secs:02}")
 }
 
-fn format_bytes(bytes: i64) -> String {
+pub(super) fn format_bytes(bytes: i64) -> String {
     let b = bytes.max(0) as f64;
     if b >= 1_048_576.0 {
         format!("{:.1} MB", b / 1_048_576.0)

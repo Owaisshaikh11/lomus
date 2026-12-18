@@ -1,7 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lomus_core::{
     HygieneSummary, LibrarySnapshot, Playlist, SeedReconcileSummary, SyncMode, Track,
-    sanitize_playlist_name,
+    sanitize_canonical_filename, sanitize_playlist_name,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -89,6 +89,15 @@ pub enum PlaylistFilterItem {
     },
 }
 
+/// Pre-computed Cover Art metadata displayed in the Track Inspector without image protocols.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverArtSummary {
+    pub art_hash: String,
+    pub mime_type: String,
+    pub byte_size: i64,
+    pub dimensions: Option<(u32, u32)>,
+}
+
 /// Denormalized Track row rendered in View 1 Tracks pane & Inspector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackRow {
@@ -98,6 +107,7 @@ pub struct TrackRow {
     pub tags: HashMap<String, String>,
     pub local_paths: Vec<String>,
     pub cover_art_hash: Option<String>,
+    pub cover_art: Option<CoverArtSummary>,
 }
 
 impl TrackRow {
@@ -400,12 +410,83 @@ pub enum ModalKind {
     DetailDrawer,
 }
 
+/// Editable single-Track inspector fields covering Catalog-only fields, embedded tags, and filename.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TrackEditField {
+    Rating,
+    Notes,
+    Title,
+    Artist,
+    Album,
+    Genre,
+    Year,
+    CanonicalFilename,
+}
+
+impl TrackEditField {
+    pub const ALL: [Self; 8] = [
+        Self::Rating,
+        Self::Notes,
+        Self::Title,
+        Self::Artist,
+        Self::Album,
+        Self::Genre,
+        Self::Year,
+        Self::CanonicalFilename,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Rating => "rating",
+            Self::Notes => "notes",
+            Self::Title => "title",
+            Self::Artist => "artist",
+            Self::Album => "album",
+            Self::Genre => "genre",
+            Self::Year => "year",
+            Self::CanonicalFilename => "canonical_filename",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Rating => "Rating",
+            Self::Notes => "Notes",
+            Self::Title => "Title",
+            Self::Artist => "Artist",
+            Self::Album => "Album",
+            Self::Genre => "Genre",
+            Self::Year => "Year",
+            Self::CanonicalFilename => "Filename",
+        }
+    }
+
+    pub fn is_rating(self) -> bool {
+        self == Self::Rating
+    }
+
+    pub fn is_filename(self) -> bool {
+        self == Self::CanonicalFilename
+    }
+}
+
+/// Inline field edit session for a single Track in the grouped Track Inspector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackFieldEditState {
+    pub track_id: Uuid,
+    pub field: TrackEditField,
+    pub input: TextInput,
+    pub error: Option<String>,
+    pub from_drawer: bool,
+}
+
 /// Strict input-mode grammar (`DESIGN.md` Interaction Architecture).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputMode {
     Browse,
     Filter,
     EditField(BatchFieldEditState),
+    EditTrackField(TrackFieldEditState),
     OnboardingEdit(OnboardingFieldEditState),
     ModalOverlay(ModalKind),
 }
@@ -415,7 +496,7 @@ impl InputMode {
         match self {
             Self::Browse => "[NORMAL]",
             Self::Filter => "[FILTER]",
-            Self::EditField(_) | Self::OnboardingEdit(_) => "[EDIT]",
+            Self::EditField(_) | Self::EditTrackField(_) | Self::OnboardingEdit(_) => "[EDIT]",
             Self::ModalOverlay(_) => "[MODAL]",
         }
     }
@@ -453,6 +534,7 @@ pub struct LibraryDataParts<'a> {
     pub hygiene_summary: HygieneSummary,
     pub snapshot: LibrarySnapshot,
     pub local_files: &'a [lomus_core::LocalFileRecord],
+    pub cover_art_dimensions: HashMap<String, (u32, u32)>,
 }
 
 impl LibraryData {
@@ -470,7 +552,23 @@ impl LibraryData {
             hygiene_summary,
             snapshot,
             local_files,
+            cover_art_dimensions,
         } = parts;
+        let cover_art_by_hash: HashMap<String, CoverArtSummary> = snapshot
+            .cover_art_blobs
+            .iter()
+            .map(|blob| {
+                (
+                    blob.art_hash.clone(),
+                    CoverArtSummary {
+                        art_hash: blob.art_hash.clone(),
+                        mime_type: blob.mime_type.clone(),
+                        byte_size: blob.byte_size,
+                        dimensions: cover_art_dimensions.get(&blob.art_hash).copied(),
+                    },
+                )
+            })
+            .collect();
         let mut playlist_names_by_id: HashMap<Uuid, String> = HashMap::new();
         for p in &snapshot.playlists {
             playlist_names_by_id.insert(p.playlist_id, p.name.clone());
@@ -531,6 +629,17 @@ impl LibraryData {
                 playlist_names.sort_by_key(|n| n.to_lowercase());
                 let tags = tags_by_track.remove(&t.track_id).unwrap_or_default();
                 let cover_art_hash = tags.get("cover_art_hash").cloned();
+                let cover_art = cover_art_hash.as_deref().map(|hash| {
+                    cover_art_by_hash
+                        .get(hash)
+                        .cloned()
+                        .unwrap_or_else(|| CoverArtSummary {
+                            art_hash: hash.to_string(),
+                            mime_type: "unknown".to_string(),
+                            byte_size: 0,
+                            dimensions: cover_art_dimensions.get(hash).copied(),
+                        })
+                });
                 let local_paths = files_by_stream
                     .get(&(t.codec.clone(), t.stream_hash.clone()))
                     .cloned()
@@ -542,6 +651,7 @@ impl LibraryData {
                     tags,
                     local_paths,
                     cover_art_hash,
+                    cover_art,
                 }
             })
             .collect();
@@ -580,4 +690,16 @@ pub fn preview_playlist_sanitization(raw: &str) -> (String, usize) {
     let clean = sanitize_playlist_name(trimmed);
     let bytes = clean.len();
     (clean, bytes)
+}
+
+/// Computes live 180B cross-OS sanitization preview for a Track Canonical Filename input.
+pub fn preview_canonical_filename_sanitization(raw: &str) -> (String, usize, bool) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (String::new(), 0, false);
+    }
+    let clean = sanitize_canonical_filename(trimmed);
+    let changed = clean != trimmed;
+    let bytes = clean.len();
+    (clean, bytes, changed)
 }

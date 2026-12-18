@@ -367,6 +367,7 @@ fn render_footer(
     let (context_hints, right_hint) = match mode {
         InputMode::Filter => ("Type to filter · Enter Keep", "Esc Clear"),
         InputMode::EditField(_) => ("Type tag value · Enter Stage · Tab Next", "Esc Cancel"),
+        InputMode::EditTrackField(_) => ("Edit field · Enter Save · Tab Next", "Esc Cancel"),
         InputMode::OnboardingEdit(_) => ("Type value · Tab Next Field · Enter Done", "Esc Cancel"),
         InputMode::ModalOverlay(ModalKind::Help { .. }) => {
             ("j/k Scroll · Ctrl+D/U Page", "?/Esc/q Close")

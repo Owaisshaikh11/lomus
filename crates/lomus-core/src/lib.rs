@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod blob_transfer;
+pub mod cover_art;
 pub mod credentials;
 pub mod domain;
 pub mod error;
@@ -20,15 +21,19 @@ pub use audio::{
     write_tags_to_temp_and_verify, write_tags_to_temp_and_verify_with_fs,
 };
 
+pub use cover_art::{
+    ImageDimensions, MAX_COVER_ART_BYTES, cover_art_from_bytes, cover_art_from_file,
+    parse_image_dimensions, sniff_image_mime,
+};
 pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{
     ALL_TRACK_TAG_FIELDS, BatchTrackUpdate, BatchTrackUpdateResult, BlobDeliveryState, BlobKind,
     CONFLICT_PRUNE_DAYS, CatalogEntityType, ConflictKind, ConflictResolution, CoverArtBlob,
     DEFAULT_MAX_CLOCK_SKEW_SECS, DuplicateIgnore, LibrarySnapshot, LocalFileRecord,
     LocalTrashEntry, MutationOp, PendingDownload, PendingFsOp, PendingFsOpKind, PendingFsOpPayload,
-    Playlist, PlaylistMembership, RenamePlaylistResult, ScanSummary, SyncConflict, SyncMode,
-    SyncOutboxItem, TRASH_RETENTION_DAYS, Track, TrackTag, truncate_utc_micros,
-    validate_track_tag_field,
+    Playlist, PlaylistMembership, RenamePlaylistResult, RenameTrackFilenameResult, ScanSummary,
+    SyncConflict, SyncMode, SyncOutboxItem, TRASH_RETENTION_DAYS, Track, TrackTag,
+    truncate_utc_micros, validate_track_tag_field,
 };
 pub use error::CoreError;
 pub use fs_ops::{FsOps, RealFsOps, is_os_sharing_violation, retry_on_sharing_violation};

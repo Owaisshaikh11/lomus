@@ -2,6 +2,7 @@ pub mod batch;
 mod keys;
 mod modals;
 pub mod render;
+pub mod track_editor;
 
 pub use render::render_library_view;
 
@@ -12,14 +13,18 @@ use super::state::{
 };
 use batch::batch_action_rows;
 use std::collections::HashSet;
+use track_editor::track_inspector_rows;
 use uuid::Uuid;
 
 /// Side-effect requested by [`LibraryWorkflow`] for [`super::app::TuiApp`] to execute.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LibraryAction {
     None,
     ReloadLibrary,
     OpenHelp,
+    PickCoverArt { track_id: Uuid },
+    OpenInPlayer { local_paths: Vec<String> },
+    ShowInFolder { local_paths: Vec<String> },
 }
 
 /// Shared host references passed into [`LibraryWorkflow`] key and modal handlers.
@@ -43,6 +48,8 @@ pub struct LibraryWorkflow {
     pub(super) inspector_playlist_cursor: usize,
     pub(super) batch_editor: BatchEditorState,
     pub(super) batch_panel_active: bool,
+    pub(super) cover_art_busy: bool,
+    pub(super) inspector_footer: Option<Notice>,
 }
 
 impl Default for LibraryWorkflow {
@@ -58,11 +65,13 @@ impl Default for LibraryWorkflow {
             inspector_playlist_cursor: 0,
             batch_editor: BatchEditorState::default(),
             batch_panel_active: false,
+            cover_art_busy: false,
+            inspector_footer: None,
         }
     }
 }
 
-pub(super) fn surface_operation_warnings(
+pub(crate) fn surface_operation_warnings(
     notice: &mut Option<Notice>,
     warnings: &[String],
     ok_msg: String,
@@ -105,6 +114,22 @@ impl LibraryWorkflow {
 
     pub fn batch_panel_active(&self) -> bool {
         self.batch_panel_active
+    }
+
+    pub fn set_cover_art_busy(&mut self, busy: bool) {
+        self.cover_art_busy = busy;
+    }
+
+    pub fn is_cover_art_busy(&self) -> bool {
+        self.cover_art_busy
+    }
+
+    pub fn inspector_footer(&self) -> Option<&Notice> {
+        self.inspector_footer.as_ref()
+    }
+
+    pub fn set_inspector_footer(&mut self, notice: Option<Notice>) {
+        self.inspector_footer = notice;
     }
 
     pub fn is_batch_mode(&self) -> bool {
@@ -157,12 +182,12 @@ impl LibraryWorkflow {
             self.batch_panel_active = true;
         }
 
-        let custom_pl_count = self.custom_playlist_count(data);
-        if custom_pl_count == 0 {
+        let inspector_row_count = track_inspector_rows(data).len();
+        if inspector_row_count == 0 {
             self.inspector_playlist_cursor = 0;
         } else {
             self.inspector_playlist_cursor =
-                self.inspector_playlist_cursor.min(custom_pl_count - 1);
+                self.inspector_playlist_cursor.min(inspector_row_count - 1);
         }
 
         self.recompute_filtered_tracks(data, prev_track_id);
@@ -323,7 +348,7 @@ impl LibraryWorkflow {
         if self.is_batch_mode() {
             batch_action_rows(data).len()
         } else {
-            self.custom_playlist_count(data)
+            track_inspector_rows(data).len()
         }
     }
 
@@ -341,12 +366,5 @@ impl LibraryWorkflow {
         } else {
             self.inspector_playlist_cursor = idx;
         }
-    }
-
-    fn custom_playlist_count(&self, data: &LibraryData) -> usize {
-        data.playlists
-            .iter()
-            .filter(|p| matches!(p, PlaylistFilterItem::Playlist { .. }))
-            .count()
     }
 }

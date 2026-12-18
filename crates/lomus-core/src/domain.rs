@@ -574,3 +574,13 @@ pub struct RenamePlaylistResult {
     pub playlist: Playlist,
     pub warnings: Vec<String>,
 }
+
+/// Result returned by [`crate::SyncSession::update_canonical_filename_detailed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenameTrackFilenameResult {
+    pub canonical_filename: String,
+    pub requested_filename: String,
+    pub sanitized: bool,
+    pub disambiguated: bool,
+    pub warnings: Vec<String>,
+}
