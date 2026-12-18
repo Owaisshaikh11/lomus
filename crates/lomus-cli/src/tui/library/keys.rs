@@ -132,6 +132,8 @@ impl LibraryWorkflow {
             KeyCode::Char('i') | KeyCode::Char('e') => {
                 self.open_inspector_or_focus(breakpoint, ctx.mode);
             }
+            KeyCode::Char('o') => return self.trigger_open_in_player(&mut ctx),
+            KeyCode::Char('f') => return self.trigger_show_in_folder(&mut ctx),
             KeyCode::Enter => return self.handle_enter_in_browse(breakpoint, &mut ctx),
             _ => {}
         }
@@ -440,6 +442,8 @@ impl LibraryWorkflow {
                 KeyCode::Char(' ') | KeyCode::Enter if !is_repeat => {
                     return self.activate_inspector_row(&mut ctx);
                 }
+                KeyCode::Char('o') if !is_repeat => return self.trigger_open_in_player(&mut ctx),
+                KeyCode::Char('f') if !is_repeat => return self.trigger_show_in_folder(&mut ctx),
                 KeyCode::Char('a') if !is_repeat => {
                     if self.is_batch_mode() {
                         return self.apply_pending_batch_changes(&mut ctx);
@@ -628,56 +632,7 @@ impl LibraryWorkflow {
         if self.is_batch_mode() {
             return self.activate_batch_row(ctx);
         }
-        let Some(track_id) = self.focused_track(ctx.data).map(|tr| tr.track.track_id) else {
-            return LibraryAction::None;
-        };
-        let playlists: Vec<Uuid> = ctx
-            .data
-            .playlists
-            .iter()
-            .filter_map(|p| match p {
-                PlaylistFilterItem::Playlist { playlist, .. } => Some(playlist.playlist_id),
-                _ => None,
-            })
-            .collect();
-        let Some(&playlist_id) = playlists.get(self.inspector_playlist_cursor) else {
-            return LibraryAction::None;
-        };
-        let currently_member = self
-            .focused_track(ctx.data)
-            .is_some_and(|tr| tr.playlist_ids.contains(&playlist_id));
-
-        let update = if currently_member {
-            BatchTrackUpdate {
-                remove_playlist_ids: &[playlist_id],
-                ..BatchTrackUpdate::default()
-            }
-        } else {
-            BatchTrackUpdate {
-                add_playlist_ids: &[playlist_id],
-                ..BatchTrackUpdate::default()
-            }
-        };
-
-        match ctx
-            .backend
-            .open_session()
-            .and_then(|session| session.batch_update_tracks(&[track_id], &update))
-        {
-            Ok(res) => {
-                let ok_msg = if currently_member {
-                    "Removed Playlist Membership".to_string()
-                } else {
-                    "Added Playlist Membership".to_string()
-                };
-                surface_operation_warnings(ctx.notice, &res.warnings, ok_msg);
-                LibraryAction::ReloadLibrary
-            }
-            Err(err) => {
-                *ctx.notice = Some(Notice::error(err.to_string()));
-                LibraryAction::None
-            }
-        }
+        self.activate_single_track_row(ctx)
     }
 
     fn activate_batch_row(&mut self, ctx: &mut LibraryCtx<'_>) -> LibraryAction {

@@ -128,17 +128,23 @@ pub fn help_lines_with_onboarding(
                         lines.push(row("/", "Filter Tracks (Enter keep, Esc clear)"));
                         lines.push(row(
                             "Enter / e / i",
-                            "Inspect Track details or open Inspector",
+                            "Inspect/edit Track metadata or open Inspector",
                         ));
+                        lines.push(row("o / f", "Open in External Player / Show in Folder"));
                         lines.push(Line::default());
                     }
                     LibraryPane::Inspector => {
                         lines.push(section("LIBRARY — TRACK INSPECTOR (FOCUSED)"));
                         lines.push(row(
                             "j/k / Up/Down",
-                            "Navigate Playlist Membership checkboxes",
+                            "Navigate memberships, fields, Cover Art, and handoffs",
                         ));
-                        lines.push(row("Space / Enter", "Toggle [✓]/[ ] Playlist Membership"));
+                        lines.push(row(
+                            "Space / Enter",
+                            "Toggle checkbox, edit field, or trigger action",
+                        ));
+                        lines.push(row("1–5 / 0 / ←→", "Set or clear Rating while editing"));
+                        lines.push(row("o / f", "Open in External Player / Show in Folder"));
                         lines.push(row("h / BackTab", "Return focus to Tracks pane"));
                         lines.push(Line::default());
                     }
@@ -178,8 +184,8 @@ pub fn help_lines_with_onboarding(
     let mode_label = match mode {
         InputMode::Browse => "Active mode: Browse (navigation & shortcuts live)",
         InputMode::Filter => "Active mode: Filter (typing filters live; Enter keep, Esc clear)",
-        InputMode::EditField(_) | InputMode::OnboardingEdit(_) => {
-            "Active mode: EditField (Enter stage change, Esc cancel)"
+        InputMode::EditField(_) | InputMode::EditTrackField(_) | InputMode::OnboardingEdit(_) => {
+            "Active mode: EditField (Enter save/stage, Tab next, Esc cancel)"
         }
         InputMode::ModalOverlay(_) => "Active mode: ModalOverlay (Esc closes dialog)",
     };

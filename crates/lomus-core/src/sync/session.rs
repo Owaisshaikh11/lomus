@@ -6,7 +6,9 @@ use super::hygiene::{
     consolidate_duplicates, ignore_duplicate_pair, remove_duplicate_ignore, restore_trashed_track,
 };
 use super::progress::{SyncCancelToken, SyncObserver, SyncReporter};
-use super::push::{update_canonical_filename_with, update_track_tags_with};
+use super::push::{
+    update_canonical_filename_detailed_with, update_canonical_filename_with, update_track_tags_with,
+};
 use super::seed_reconcile::{
     SeedReconcileOutcome, SeedReconcilePlan, SeedReconcileSummary,
     apply_seed_reconciliation_with_progress, plan_seed_reconciliation_with_progress,
@@ -448,6 +450,22 @@ impl SyncSession {
     ) -> Result<String, CoreError> {
         let mut ctx = self.inner.disk_context();
         update_canonical_filename_with(&mut ctx, self.inner.device_id, track_id, new_filename)
+    }
+
+    /// Updates a **Track**'s **Canonical Filename** and returns sanitization/collision flags plus
+    /// any non-blocking `pending_fs_ops` deferral warnings.
+    pub fn update_canonical_filename_detailed(
+        &self,
+        track_id: Uuid,
+        new_filename: &str,
+    ) -> Result<crate::RenameTrackFilenameResult, CoreError> {
+        let mut ctx = self.inner.disk_context();
+        update_canonical_filename_detailed_with(
+            &mut ctx,
+            self.inner.device_id,
+            track_id,
+            new_filename,
+        )
     }
 
     /// Creates a new **Playlist** using the session's `FsOps` and queues sync outbox.
