@@ -146,7 +146,8 @@ fn shell_tabs_help_overlay_scroll_and_exact_cursor_restoration() {
 
     app.handle_key_event(press(KeyCode::Char('4')));
     assert_eq!(app.active_view(), ActiveView::DevicesAndTrash);
-    assert!(render_text(&app, 140, 40).contains("DEVICES & TRASH"));
+    let view4 = render_text(&app, 140, 40);
+    assert!(view4.contains("PAIRED DEVICES") && view4.contains(".LOMUS/TRASH"));
 
     app.handle_key_event(press(KeyCode::Char('1')));
     assert_eq!(app.active_view(), ActiveView::Library);

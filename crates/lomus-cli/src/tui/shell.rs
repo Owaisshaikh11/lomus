@@ -1,3 +1,6 @@
+use super::devices_view::{
+    DevicesViewRenderCtx, DevicesViewWorkflow, render_devices_modal, render_devices_view,
+};
 use super::help::{HelpRenderCtx, render_help_overlay};
 use super::library::{LibraryWorkflow, render_library_view};
 use super::onboarding::{render_cancel_sync_modal, render_seed_reconcile_modal};
@@ -24,6 +27,7 @@ pub struct ShellRenderState<'a> {
     pub theme: Theme,
     pub library: &'a LibraryWorkflow,
     pub sync_view: &'a SyncViewWorkflow,
+    pub devices_view: &'a DevicesViewWorkflow,
     pub sync_in_flight: bool,
     pub sync_progress: Option<&'a SyncLiveState>,
     pub notice: Option<&'a Notice>,
@@ -120,7 +124,18 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
             state.theme,
         ),
         ActiveView::DevicesAndTrash => {
-            render_devices_placeholder_view(frame, body_area, state.data, state.theme)
+            render_devices_view(
+                frame,
+                body_area,
+                &DevicesViewRenderCtx {
+                    workflow: state.devices_view,
+                    fleet: state.sync_view.fleet.as_ref(),
+                    fleet_refresh: &state.sync_view.refresh_state,
+                    data: state.data,
+                    bp,
+                    theme: state.theme,
+                },
+            );
         }
     }
 
@@ -164,6 +179,17 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                     .sync_progress
                     .and_then(|p| p.active_phase.map(|ph| ph.label())),
                 *confirm_focused,
+                state.theme,
+            );
+        }
+        InputMode::ModalOverlay(modal) => {
+            render_devices_modal(
+                frame,
+                area,
+                modal,
+                state.devices_view,
+                state.data,
+                bp,
                 state.theme,
             );
         }
@@ -396,9 +422,16 @@ fn render_footer(
         InputMode::ModalOverlay(ModalKind::ConfirmTombstonePlaylist { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmBatchTombstone { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile { .. })
-        | InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { .. }) => {
+        | InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { .. })
+        | InputMode::ModalOverlay(ModalKind::ConfirmRevokeDevice { .. })
+        | InputMode::ModalOverlay(ModalKind::ConfirmPurgeTrash { .. }) => {
             ("Tab Switch Button · Enter Confirm", "Esc Cancel")
         }
+        InputMode::ModalOverlay(ModalKind::PairDeviceQr) => ("c Copy URI · r Retry", "Esc Close"),
+        InputMode::ModalOverlay(ModalKind::RestoreTrashPlaylistPicker { .. }) => (
+            "Space Toggle · Tab Restore/Cancel · Enter Confirm",
+            "Esc Cancel",
+        ),
         InputMode::ModalOverlay(_) => ("Enter Select", "Esc Close"),
         InputMode::Browse => match view {
             ActiveView::Library => {
@@ -423,9 +456,11 @@ fn render_footer(
                 "m/←→ Sync Mode · s Sync · L Serve LAN · r Refresh · Tab/j/k Nav · Enter Open · q Quit",
                 "? Help",
             ),
-            ActiveView::Hygiene | ActiveView::DevicesAndTrash => {
-                ("1-4 Views · s Sync · q Quit", "? Help")
-            }
+            ActiveView::DevicesAndTrash => (
+                "Tab/[] Pane · j/k Nav · p Pair QR · x Revoke · R Seed Reconcile · r Restore · D Purge · q Quit",
+                "? Help",
+            ),
+            ActiveView::Hygiene => ("1-4 Views · s Sync · q Quit", "? Help"),
         },
     };
 
@@ -518,55 +553,6 @@ fn render_hygiene_placeholder_view(
         Line::default(),
         Line::from(Span::styled(
             "Interactive consolidation & conflict resolution arrive in an upcoming view ticket.",
-            theme.ink_muted,
-        )),
-    ];
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
-}
-
-fn render_devices_placeholder_view(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    data: &LibraryData,
-    theme: Theme,
-) {
-    let (border_type, border_style) = theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::uniform(1))
-        .title(Line::from(Span::styled(
-            " DEVICES & TRASH (View 4) ",
-            theme.accent,
-        )));
-
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
-    let lines = vec![
-        Line::from(Span::styled(
-            "This Device & Quarantine Summary",
-            theme.accent_soft,
-        )),
-        Line::default(),
-        Line::from(format!(
-            "Device ID:    {}",
-            data.device_id
-                .map(|id| id.to_string())
-                .unwrap_or_else(|| "Uninitialized".to_string())
-        )),
-        Line::from(format!(
-            "Library Root: {}",
-            data.library_root
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "—".to_string())
-        )),
-        Line::from(format!("Local Trash:  {} Track(s)", data.local_trash_count)),
-        Line::default(),
-        Line::from(Span::styled(
-            "Fleet device pairing, TLS rotation & trash restore UI arrive in an upcoming view ticket.",
             theme.ink_muted,
         )),
     ];

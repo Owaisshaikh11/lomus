@@ -439,6 +439,107 @@ fn spawn_effect_with_guard(
                     result: Ok(addr),
                 });
             }
+            AppEffect::RevokeDevice {
+                request_id,
+                device_id,
+                device_name,
+            } => {
+                let result = async {
+                    let session = backend.open_session()?;
+                    session.revoke_device(device_id).await
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let fleet = if result.is_ok() {
+                    Some(refresh_fleet_snapshot(&backend).await)
+                } else {
+                    None
+                };
+                let _ = tx.send(AppMessage::DeviceRevoked {
+                    request_id,
+                    device_name,
+                    result,
+                    fleet,
+                });
+            }
+            AppEffect::PlanSeedReconcile { request_id, cancel } => {
+                let result = async {
+                    let session = backend.open_session()?;
+                    session
+                        .plan_seed_reconciliation_with_options(None, Some(cancel))
+                        .await
+                        .map(Box::new)
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let _ = tx.send(AppMessage::SeedReconcilePlanned { request_id, result });
+            }
+            AppEffect::RestoreTrashTrack {
+                request_id,
+                track_id,
+                target_playlist_ids,
+                label,
+            } => {
+                let result = async {
+                    let session = backend.open_session()?;
+                    session
+                        .restore_trashed_track_to_playlists(track_id, &target_playlist_ids)
+                        .await
+                        .map(|_| ())
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let refreshed = if result.is_ok() {
+                    let b = backend.clone();
+                    Some(
+                        tokio::task::spawn_blocking(move || {
+                            b.load_library_data().map_err(|e| e.to_string())
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string())),
+                    )
+                } else {
+                    None
+                };
+                let _ = tx.send(AppMessage::TrashTrackRestored {
+                    request_id,
+                    label,
+                    result,
+                    refreshed,
+                });
+            }
+            AppEffect::PurgeTrashEntry {
+                request_id,
+                track_id,
+                label,
+            } => {
+                let b = backend.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    let session = b.open_session()?;
+                    session.purge_trashed_track_now(track_id)
+                })
+                .await
+                .unwrap_or_else(|e| Err(CoreError::Io(std::io::Error::other(e.to_string()))))
+                .map_err(|e| e.to_string());
+                let refreshed = if result.is_ok() {
+                    let b = backend.clone();
+                    Some(
+                        tokio::task::spawn_blocking(move || {
+                            b.load_library_data().map_err(|e| e.to_string())
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string())),
+                    )
+                } else {
+                    None
+                };
+                let _ = tx.send(AppMessage::TrashEntryPurged {
+                    request_id,
+                    label,
+                    result,
+                    refreshed,
+                });
+            }
         }
     });
 }

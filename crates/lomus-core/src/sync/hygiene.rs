@@ -1,7 +1,7 @@
 use super::SyncSessionInner;
 use super::pull::{materialize_pulled_deltas_filtering, pending_outbox_entity_sets, pull_deltas};
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
-use crate::domain::{DuplicateIgnore, Track};
+use crate::domain::{BatchTrackUpdate, DuplicateIgnore, Track};
 use crate::error::CoreError;
 use crate::protocol::{
     ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse, DeleteDuplicateIgnoreResponse,
@@ -143,10 +143,50 @@ pub(super) async fn restore_trashed_track(
     session: &SyncSessionInner,
     track_id: Uuid,
 ) -> Result<Track, CoreError> {
+    restore_trashed_track_to_playlists(session, track_id, &[]).await
+}
+
+pub(super) async fn restore_trashed_track_to_playlists(
+    session: &SyncSessionInner,
+    track_id: Uuid,
+    target_playlist_ids: &[Uuid],
+) -> Result<Track, CoreError> {
     let body = session.remote.restore_trashed_track(track_id).await?;
 
     pull_and_materialize(session).await?;
-    place_track_into_playlists_if_local(session, &body.track, &body.restored_playlist_ids)?;
+
+    let mut all_target_ids: Vec<Uuid> = body.restored_playlist_ids.clone();
+    if !target_playlist_ids.is_empty() {
+        {
+            let mut ctx = session.disk_context();
+            let _ = super::library::batch_update_tracks_with(
+                &mut ctx,
+                session.device_id,
+                &[track_id],
+                &BatchTrackUpdate {
+                    add_playlist_ids: target_playlist_ids,
+                    ..Default::default()
+                },
+            )?;
+            let reporter = super::progress::SyncReporter::new(None, None);
+            let _ = super::push::push_outbox_batches_with_progress(
+                &mut ctx,
+                session.remote.as_ref(),
+                &reporter,
+            )
+            .await?;
+        }
+        pull_and_materialize(session).await?;
+        let mut ctx = session.disk_context();
+        let _ = super::fs_align::restore_track_from_trash_if_needed(&mut ctx, track_id)?;
+        for pid in target_playlist_ids {
+            if !all_target_ids.contains(pid) {
+                all_target_ids.push(*pid);
+            }
+        }
+    }
+
+    place_track_into_playlists_if_local(session, &body.track, &all_target_ids)?;
 
     session
         .store

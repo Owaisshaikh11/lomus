@@ -175,6 +175,13 @@ impl SyncCoordinator {
         self.pending_reconcile_plan = None;
     }
 
+    /// Stores a standalone Seed Reconciliation plan (e.g. triggered from View `4`) for confirmation.
+    pub fn set_pending_reconcile_plan(&mut self, plan: SeedReconcilePlan) -> SeedReconcileSummary {
+        let summary = plan.summary.clone();
+        self.pending_reconcile_plan = Some(plan);
+        summary
+    }
+
     /// Switches an in-flight `Onboarding` sync to `Background` in place without copying IDs or plans.
     pub fn handoff_to_background(&mut self) -> bool {
         let in_flight = self

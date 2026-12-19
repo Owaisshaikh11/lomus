@@ -1,3 +1,4 @@
+use super::devices_view::{DevicesViewAction, DevicesViewWorkflow};
 use super::effect_runner::TuiEffectRunner;
 use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow, surface_operation_warnings};
 use super::onboarding::{
@@ -333,6 +334,28 @@ pub enum AppMessage {
         request_id: u64,
         result: Result<Option<std::net::SocketAddr>, String>,
     },
+    DeviceRevoked {
+        request_id: u64,
+        device_name: String,
+        result: Result<lomus_core::RevokeDeviceResponse, String>,
+        fleet: Option<Result<FleetSnapshot, String>>,
+    },
+    SeedReconcilePlanned {
+        request_id: u64,
+        result: Result<Box<SeedReconcilePlan>, String>,
+    },
+    TrashTrackRestored {
+        request_id: u64,
+        label: String,
+        result: Result<(), String>,
+        refreshed: Option<Result<LibraryData, String>>,
+    },
+    TrashEntryPurged {
+        request_id: u64,
+        label: String,
+        result: Result<bool, String>,
+        refreshed: Option<Result<LibraryData, String>>,
+    },
 }
 
 /// Outcome returned after picking and applying a replacement Cover Art image.
@@ -419,6 +442,26 @@ pub enum AppEffect {
     StopLanServe {
         request_id: u64,
     },
+    RevokeDevice {
+        request_id: u64,
+        device_id: Uuid,
+        device_name: String,
+    },
+    PlanSeedReconcile {
+        request_id: u64,
+        cancel: SyncCancelToken,
+    },
+    RestoreTrashTrack {
+        request_id: u64,
+        track_id: Uuid,
+        target_playlist_ids: Vec<Uuid>,
+        label: String,
+    },
+    PurgeTrashEntry {
+        request_id: u64,
+        track_id: Uuid,
+        label: String,
+    },
 }
 
 /// Pure Elm-Architecture model for the Desktop TUI.
@@ -431,6 +474,7 @@ pub struct TuiApp {
     pub(crate) data: LibraryData,
     library: LibraryWorkflow,
     sync_view: SyncViewWorkflow,
+    devices_view: DevicesViewWorkflow,
     hygiene_tab: HygieneTab,
     pub(crate) latest_snapshot_req_id: u64,
     latest_cover_art_req_id: u64,
@@ -501,6 +545,7 @@ impl TuiApp {
             data,
             library: LibraryWorkflow::default(),
             sync_view: SyncViewWorkflow::new(),
+            devices_view: DevicesViewWorkflow::new(),
             hygiene_tab: HygieneTab::default(),
             latest_snapshot_req_id: 0,
             latest_cover_art_req_id: 0,
@@ -551,6 +596,12 @@ impl TuiApp {
             }
             return None;
         }
+        if sync_tick.is_none()
+            && self.devices_view.has_live_pair_qr()
+            && matches!(self.mode, InputMode::ModalOverlay(ModalKind::PairDeviceQr))
+        {
+            return Some(Duration::from_millis(250));
+        }
         sync_tick
     }
 
@@ -595,6 +646,7 @@ impl TuiApp {
             theme: self.theme,
             library: &self.library,
             sync_view: &self.sync_view,
+            devices_view: &self.devices_view,
             sync_in_flight: self.sync.is_in_flight(),
             sync_progress: self.sync.progress(),
             notice: self.notice.as_ref(),
@@ -778,6 +830,8 @@ impl TuiApp {
             AppMessage::PairingCodeMinted { request_id, result } => {
                 if let Some(onboarding) = self.onboarding.as_mut() {
                     onboarding.handle_pairing_code_minted(request_id, result);
+                } else {
+                    self.devices_view.on_pair_code_minted(request_id, result);
                 }
                 None
             }
@@ -869,6 +923,82 @@ impl TuiApp {
                     Ok(Some(addr)) => self.set_info_notice(format!("Stopped LAN serve on {addr}")),
                     Ok(None) => {}
                     Err(err) => self.set_error_notice(format!("LAN stop error: {err}")),
+                }
+                None
+            }
+            AppMessage::DeviceRevoked {
+                device_name,
+                result,
+                fleet,
+                ..
+            } => {
+                let ok = result.is_ok();
+                let msg = self.devices_view.on_revoke_finished(&device_name, result);
+                if ok {
+                    self.set_info_notice(msg);
+                    if let Some(fleet_res) = fleet {
+                        self.sync_view.apply_refresh_result(fleet_res);
+                    }
+                } else {
+                    self.set_error_notice(msg);
+                }
+                None
+            }
+            AppMessage::SeedReconcilePlanned { request_id, result } => {
+                if self.devices_view.seed_request_id != Some(request_id) {
+                    return None;
+                }
+                self.devices_view.seed_scanning = false;
+                self.devices_view.seed_request_id = None;
+                match result {
+                    Ok(plan) => {
+                        let summary = self.sync.set_pending_reconcile_plan(*plan);
+                        self.mode = InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile {
+                            summary,
+                            confirm_focused: false,
+                        });
+                    }
+                    Err(err) => {
+                        let msg = format!("Seed Reconciliation scan failed: {err}");
+                        self.devices_view.last_error = Some(msg.clone());
+                        self.set_error_notice(msg);
+                    }
+                }
+                None
+            }
+            AppMessage::TrashTrackRestored {
+                label,
+                result,
+                refreshed,
+                ..
+            } => {
+                let ok = result.is_ok();
+                let msg = self.devices_view.on_restore_finished(&label, result);
+                if let Some(Ok(new_data)) = refreshed {
+                    self.apply_library_data(new_data);
+                }
+                if ok {
+                    self.set_info_notice(msg);
+                } else {
+                    self.set_error_notice(msg);
+                }
+                None
+            }
+            AppMessage::TrashEntryPurged {
+                label,
+                result,
+                refreshed,
+                ..
+            } => {
+                let ok = result.is_ok();
+                let msg = self.devices_view.on_purge_finished(&label, result);
+                if let Some(Ok(new_data)) = refreshed {
+                    self.apply_library_data(new_data);
+                }
+                if ok {
+                    self.set_info_notice(msg);
+                } else {
+                    self.set_error_notice(msg);
                 }
                 None
             }
@@ -1132,10 +1262,11 @@ impl TuiApp {
             }
             KeyCode::Char(d @ ('1' | '2' | '3' | '4')) if !is_repeat => {
                 if let Some(view) = ActiveView::from_digit(d) {
-                    let entering_sync = view == ActiveView::SyncAndServe
-                        && self.active_view != ActiveView::SyncAndServe;
+                    let entering_fleet_view =
+                        matches!(view, ActiveView::SyncAndServe | ActiveView::DevicesAndTrash)
+                            && self.active_view != view;
                     self.active_view = view;
-                    if entering_sync && self.data.initialized {
+                    if entering_fleet_view && self.data.initialized {
                         return self.trigger_fleet_refresh();
                     }
                 }
@@ -1154,6 +1285,16 @@ impl TuiApp {
                 self.data.pending_fs_ops.len(),
             );
             return self.apply_sync_view_action(action);
+        }
+
+        if self.active_view == ActiveView::DevicesAndTrash {
+            let action = self.devices_view.handle_key(
+                key,
+                self.sync_view.fleet.as_ref(),
+                &self.data,
+                chrono::Utc::now(),
+            );
+            return self.apply_devices_view_action(action);
         }
 
         if self.active_view != ActiveView::Library {
@@ -1246,6 +1387,19 @@ impl TuiApp {
                     self.should_quit = true;
                 }
                 return None;
+            }
+            mut devices_modal @ (ModalKind::PairDeviceQr
+            | ModalKind::ConfirmRevokeDevice { .. }
+            | ModalKind::ConfirmPurgeTrash { .. }
+            | ModalKind::RestoreTrashPlaylistPicker { .. }) => {
+                let action =
+                    self.devices_view
+                        .handle_modal_key(&mut devices_modal, key, &self.data);
+                if matches!(action, DevicesViewAction::None) {
+                    self.mode = InputMode::ModalOverlay(devices_modal);
+                    return None;
+                }
+                return self.apply_devices_view_action(action);
             }
             library_modal => {
                 let action = self.library.handle_modal_key(
@@ -1362,6 +1516,106 @@ impl TuiApp {
             SyncViewAction::JumpToHygiene(tab) => {
                 self.hygiene_tab = tab;
                 self.active_view = ActiveView::Hygiene;
+                None
+            }
+        }
+    }
+
+    fn apply_devices_view_action(&mut self, action: DevicesViewAction) -> Option<AppEffect> {
+        match action {
+            DevicesViewAction::None => None,
+            DevicesViewAction::MintPairingCode => {
+                if !self.data.initialized {
+                    self.set_error_notice("Device not initialized — run lomus init or lomus pair");
+                    return None;
+                }
+                let Some(server_url) = self.data.server_url.clone() else {
+                    self.set_error_notice("Server URL not configured for pairing");
+                    return None;
+                };
+                let req = self.alloc_request_id();
+                self.devices_view.start_pair_mint_with_id(req);
+                self.mode = InputMode::ModalOverlay(ModalKind::PairDeviceQr);
+                Some(AppEffect::MintPairingCode {
+                    request_id: req,
+                    server_url,
+                })
+            }
+            DevicesViewAction::CopyPairingUri(uri) => {
+                match self.backend.clipboard.write_text(&uri) {
+                    Ok(()) => {
+                        self.devices_view.mark_pair_uri_copied();
+                        self.set_info_notice("Copied pairing URI to clipboard");
+                    }
+                    Err(err) => {
+                        self.set_error_notice(format!("Clipboard copy failed: {err}"));
+                    }
+                }
+                None
+            }
+            DevicesViewAction::RevokeDevice {
+                device_id,
+                device_name,
+            } => {
+                self.mode = InputMode::Browse;
+                self.devices_view.on_revoke_started(device_id);
+                let req = self.alloc_request_id();
+                Some(AppEffect::RevokeDevice {
+                    request_id: req,
+                    device_id,
+                    device_name,
+                })
+            }
+            DevicesViewAction::StartSeedReconcile => {
+                if !self.data.initialized {
+                    self.set_error_notice("Device not initialized — run lomus init or lomus pair");
+                    return None;
+                }
+                let req = self.alloc_request_id();
+                self.devices_view.seed_scanning = true;
+                self.devices_view.seed_request_id = Some(req);
+                self.devices_view.last_notice = None;
+                Some(AppEffect::PlanSeedReconcile {
+                    request_id: req,
+                    cancel: SyncCancelToken::new(),
+                })
+            }
+            DevicesViewAction::RefreshFleet => self.trigger_fleet_refresh(),
+            DevicesViewAction::RestoreTrash {
+                track_id,
+                target_playlist_ids,
+                label,
+            } => {
+                self.mode = InputMode::Browse;
+                self.devices_view.on_restore_started(track_id);
+                let req = self.alloc_request_id();
+                Some(AppEffect::RestoreTrashTrack {
+                    request_id: req,
+                    track_id,
+                    target_playlist_ids,
+                    label,
+                })
+            }
+            DevicesViewAction::PurgeTrash { track_id, label } => {
+                self.mode = InputMode::Browse;
+                self.devices_view.on_purge_started(track_id);
+                let req = self.alloc_request_id();
+                Some(AppEffect::PurgeTrashEntry {
+                    request_id: req,
+                    track_id,
+                    label,
+                })
+            }
+            DevicesViewAction::OpenModal(modal) => {
+                self.mode = InputMode::ModalOverlay(modal);
+                None
+            }
+            DevicesViewAction::CloseModal => {
+                self.mode = InputMode::Browse;
+                None
+            }
+            DevicesViewAction::Status(msg) => {
+                self.set_info_notice(msg);
                 None
             }
         }
