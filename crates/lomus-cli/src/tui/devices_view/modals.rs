@@ -5,7 +5,7 @@ use crate::tui::sync_view::format_bytes_short;
 use crate::tui::text::{
     display_width, sanitize_terminal_text, truncate_end_graphemes, truncate_middle_graphemes,
 };
-use crate::tui::theme::{Theme, glyphs};
+use crate::tui::theme::{DevicePlatform, Theme, glyphs};
 use chrono::Utc;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -223,11 +223,13 @@ pub(super) fn render_confirm_revoke_modal(
     let popup_w = area.width.saturating_sub(6).clamp(38, 66);
     let clean_name = sanitize_terminal_text(device_name);
     let clean_platform = sanitize_terminal_text(platform);
+    let icon = DevicePlatform::from_platform_str(platform).icon(theme.nerd_fonts);
     let body = vec![
         Line::from(vec![
             Span::styled("Device: ", theme.ink_secondary),
+            Span::styled(format!("{icon} "), theme.ink_secondary),
             Span::styled(
-                truncate_end_graphemes(&clean_name, popup_w.saturating_sub(14) as usize),
+                truncate_end_graphemes(&clean_name, popup_w.saturating_sub(20) as usize),
                 theme.ink_primary,
             ),
             Span::styled(format!(" ({clean_platform})"), theme.ink_muted),

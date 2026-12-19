@@ -3,11 +3,15 @@ use crate::tui::state::Breakpoint;
 use crate::tui::sync_view::{
     FleetRefreshState, FleetSnapshot, format_bytes_short, format_relative_age,
 };
-use crate::tui::text::{sanitize_terminal_text, truncate_end_graphemes, truncate_middle_graphemes};
-use crate::tui::theme::{Theme, glyphs};
+use crate::tui::text::{
+    display_width, sanitize_terminal_text, truncate_end_graphemes, truncate_middle_graphemes,
+};
+use crate::tui::theme::{DevicePlatform, Theme, glyphs};
 use chrono::{DateTime, Utc};
+use lomus_core::protocol::DeviceInfo;
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
 use uuid::Uuid;
@@ -164,38 +168,123 @@ pub(super) fn render_devices_pane(frame: &mut Frame<'_>, area: Rect, ctx: &Devic
         let badge = if is_current { " [this device]" } else { "" };
         let name = sanitize_terminal_text(&dev.name);
         let platform = sanitize_terminal_text(&dev.platform);
+        let platform_kind = DevicePlatform::resolve(&dev.platform, is_current);
+        let icon = platform_kind.icon(theme.nerd_fonts);
         let fp = fingerprint_prefix(dev.tls_fingerprint.as_deref());
         let last_sync = dev
             .last_sync_at
             .map(|ts| format_relative_age(ts, now_utc))
             .unwrap_or_else(|| "never".to_string());
-
-        let header_style = if is_selected && focused {
-            theme.focused_row
-        } else if is_selected {
-            theme.accent_soft
+        let platform_suffix = if matches!(bp, Breakpoint::Narrow | Breakpoint::TooSmall) {
+            String::new()
         } else {
-            theme.ink_primary
+            format!(" ({platform})")
         };
-        let status_tag = if is_revoking { " (revoking…)" } else { "" };
-        let top_line = truncate_end_graphemes(
-            &format!("{marker} {name} ({platform}){badge}{status_tag}"),
-            max_w,
-        );
-        lines.push(Line::from(Span::styled(top_line, header_style)));
 
-        let meta_line = truncate_end_graphemes(
-            &format!(
-                "    tls {fp}  ·  sync {last_sync}  ·  seq {}",
+        if is_selected {
+            let row_style = if focused {
+                theme.focused_row
+            } else {
+                theme.accent_soft
+            };
+            let top_line = truncate_end_graphemes(
+                &format!("{marker} {icon} {name}{platform_suffix}{badge}"),
+                max_w,
+            );
+            lines.push(Line::from(Span::styled(top_line, row_style)));
+        } else {
+            let prefix = format!("{marker} ");
+            let icon_seg = format!("{icon} ");
+            let icon_style = if is_current {
+                theme.accent_soft
+            } else {
+                theme.ink_secondary
+            };
+            let used = display_width(&prefix) + display_width(&icon_seg);
+            let rest = truncate_end_graphemes(
+                &format!("{name}{platform_suffix}{badge}"),
+                max_w.saturating_sub(used),
+            );
+            let mut spans = vec![
+                Span::styled(prefix, theme.ink_primary),
+                Span::styled(icon_seg, icon_style),
+            ];
+            let name_w = display_width(&name);
+            let rest_w = display_width(&rest);
+            if rest_w >= name_w && rest.starts_with(&name) {
+                let after_name = &rest[name.len()..];
+                spans.push(Span::styled(name, theme.ink_primary));
+                if !platform_suffix.is_empty() && after_name.starts_with(&platform_suffix) {
+                    let after_plat = &after_name[platform_suffix.len()..];
+                    spans.push(Span::styled(platform_suffix, theme.ink_muted));
+                    if !after_plat.is_empty() {
+                        spans.push(Span::styled(after_plat.to_string(), theme.accent_soft));
+                    }
+                } else if !after_name.is_empty() {
+                    let style = if !platform_suffix.is_empty() {
+                        theme.ink_muted
+                    } else {
+                        theme.accent_soft
+                    };
+                    spans.push(Span::styled(after_name.to_string(), style));
+                }
+            } else {
+                spans.push(Span::styled(rest, theme.ink_primary));
+            }
+            lines.push(Line::from(spans));
+        }
+
+        let (status_label, status_style) =
+            device_status_badge(dev, is_revoking, snapshot.current_seq, theme);
+        let indent = "    ";
+        let status_text =
+            truncate_end_graphemes(&status_label, max_w.saturating_sub(display_width(indent)));
+        let tail_raw = if matches!(bp, Breakpoint::Narrow | Breakpoint::TooSmall) {
+            format!("  ·  sync {last_sync}  ·  seq {}", dev.last_pulled_seq)
+        } else {
+            format!(
+                "  ·  tls {fp}  ·  sync {last_sync}  ·  seq {}",
                 dev.last_pulled_seq
-            ),
-            max_w,
-        );
-        lines.push(Line::from(Span::styled(meta_line, theme.ink_muted)));
+            )
+        };
+        let tail_budget = max_w.saturating_sub(display_width(indent) + display_width(&status_text));
+        let mut meta_spans = vec![Span::raw(indent), Span::styled(status_text, status_style)];
+        if tail_budget > 0 {
+            meta_spans.push(Span::styled(
+                truncate_end_graphemes(&tail_raw, tail_budget),
+                theme.ink_muted,
+            ));
+        }
+        lines.push(Line::from(meta_spans));
         rendered_rows += 2;
     }
 
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn device_status_badge(
+    dev: &DeviceInfo,
+    is_revoking: bool,
+    current_seq: Option<i64>,
+    theme: Theme,
+) -> (String, Style) {
+    if is_revoking {
+        (format!("{} revoking", glyphs::SYNCING), theme.info)
+    } else if dev.last_sync_at.is_none() {
+        (
+            format!("{} never synced", glyphs::LOCAL_ONLY),
+            theme.ink_muted,
+        )
+    } else if dev.pending_blob_deliveries > 0 {
+        (
+            format!("{} pending {}", glyphs::WARN, dev.pending_blob_deliveries),
+            theme.status_warning,
+        )
+    } else if current_seq.is_some_and(|seq| dev.last_pulled_seq < seq) {
+        (format!("{} behind", glyphs::WARN), theme.status_warning)
+    } else {
+        (format!("{} synced", glyphs::SYNCED), theme.status_synced)
+    }
 }
 
 /// Borrowed inputs for the reusable 30-day `<Library Root>/.lomus/trash/` recovery pane.

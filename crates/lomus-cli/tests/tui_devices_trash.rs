@@ -11,7 +11,7 @@ use lomus_core::{
     BatchTrackUpdate, CredentialStore, LocalStore, LocalTrashEntry, MemoryCatalogServer,
     MemoryDeviceDiscovery, RemoteFault, RemoteMethod, SyncRunOptions,
 };
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
@@ -471,4 +471,76 @@ async fn view4_help_overlay_documents_actions() {
     assert!(help.contains("Purge selected"));
     driver.press_key(press(KeyCode::Esc));
     assert_eq!(driver.app.mode(), &InputMode::Browse);
+}
+
+#[tokio::test]
+async fn view4_renders_platform_icons_selection_highlight_and_state_badges() {
+    // Default plain-text fallback tags across OS + Linux distros.
+    let server = MemoryCatalogServer::new();
+    let (_tmp, _lib, _id, backend, _clip) = memory_backend(&server, "Omarchy Box", "omarchy");
+    server.register_device(Uuid::new_v4(), "Pixel Phone", "android");
+    server.register_device(Uuid::new_v4(), "Work Laptop", "windows");
+    server.register_device(Uuid::new_v4(), "Arch Rig", "linux-arch");
+    server.register_device(Uuid::new_v4(), "Nix Server", "nixos");
+    server.register_device(Uuid::new_v4(), "Debian NAS", "debian");
+
+    let app = TuiApp::new(backend, Theme::new(false), 120, 40).unwrap();
+    let mut driver = TuiTestDriver::new(app);
+    driver.press_and_drain(press(KeyCode::Char('4'))).await;
+
+    let text = driver.render_text(120, 40);
+    assert!(text.contains("[OMR] Omarchy Box (omarchy) [this device]"));
+    assert!(text.contains("[AND] Pixel Phone (android)"));
+    assert!(text.contains("[WIN] Work Laptop (windows)"));
+    assert!(text.contains("[ARC] Arch Rig (linux-arch)"));
+    assert!(text.contains("[NIX] Nix Server (nixos)"));
+    assert!(text.contains("[DEB] Debian NAS (debian)"));
+    assert!(text.contains("never synced"));
+
+    // Narrow omits redundant `(platform)` suffix while keeping icon and name.
+    let narrow = driver.render_text(60, 28);
+    assert!(narrow.contains("[OMR] Omarchy Box [this device]"));
+    assert!(!narrow.contains("Omarchy Box (omarchy)"));
+
+    // Nerd Font mode renders OS/distro glyphs and highlights the selected icon uniformly.
+    let server_nf = MemoryCatalogServer::new();
+    let (_tmp2, _lib2, _id2, backend_nf, _clip2) =
+        memory_backend(&server_nf, "Omarchy Box", "omarchy");
+    server_nf.register_device(Uuid::new_v4(), "Work Laptop", "windows");
+    server_nf.register_device(Uuid::new_v4(), "Pixel Phone", "android");
+    server_nf.register_device(Uuid::new_v4(), "Arch Rig", "arch");
+    server_nf.register_device(Uuid::new_v4(), "Nix Server", "nixos");
+
+    let app_nf = TuiApp::new(backend_nf, Theme::with_options(false, true), 120, 40).unwrap();
+    let mut driver_nf = TuiTestDriver::new(app_nf);
+    driver_nf.press_and_drain(press(KeyCode::Char('4'))).await;
+
+    let (nf_text, nf_buf) = driver_nf.render_frame(120, 40);
+    assert!(nf_text.contains("\u{25a3} Omarchy Box (omarchy) [this device]"));
+    assert!(nf_text.contains("\u{f17a} Work Laptop (windows)"));
+    assert!(nf_text.contains("\u{f17b} Pixel Phone (android)"));
+    assert!(nf_text.contains("\u{f303} Arch Rig (arch)"));
+    assert!(nf_text.contains("\u{f313} Nix Server (nixos)"));
+
+    // First device row is selected & focused, so its icon cell carries REVERSED | BOLD.
+    let icon_cell = nf_buf
+        .content
+        .iter()
+        .find(|c| c.symbol() == "\u{25a3}")
+        .expect("omarchy icon cell must be rendered");
+    assert!(icon_cell.modifier.contains(Modifier::REVERSED));
+    assert!(icon_cell.modifier.contains(Modifier::BOLD));
+
+    // Move to the Windows laptop and verify the Revoke modal carries the Windows icon too.
+    for _ in 0..4 {
+        driver_nf.press_key(press(KeyCode::Char('j')));
+        let cur = driver_nf.render_text(120, 40);
+        if cur.contains("▸ \u{f17a} Work Laptop") {
+            break;
+        }
+    }
+    driver_nf.press_key(press(KeyCode::Char('x')));
+    let modal = driver_nf.render_text(120, 40);
+    assert!(modal.contains("Revoke Paired Device"));
+    assert!(modal.contains("Device: \u{f17a} Work Laptop (windows)"));
 }
