@@ -314,4 +314,137 @@ async fn view2_jump_links_navigate_to_matching_hygiene_tab_and_help_overlay() {
             .render_text(120, 40)
             .contains("Active tab: Missing Tags")
     );
+
+    // Jump 3: Incomplete Metadata → HygieneTab::MissingTags.
+    driver.press_and_drain(press(KeyCode::Char('2'))).await;
+    driver.press_key(press(KeyCode::Char('j')));
+    driver.press_key(press(KeyCode::Enter));
+    assert_eq!(driver.app.active_view(), ActiveView::Hygiene);
+    assert_eq!(driver.app.hygiene_tab(), HygieneTab::MissingTags);
+    assert!(
+        driver
+            .render_text(120, 40)
+            .contains("Incomplete Metadata: 0")
+    );
+}
+
+#[tokio::test]
+async fn view2_unreachable_without_cache_does_not_claim_all_in_sync() {
+    let server = MemoryCatalogServer::new();
+    let discovery = Arc::new(MemoryDeviceDiscovery::new());
+    let (_tmp, _dev_id, backend) = memory_backend(&server, discovery, "Linux PC", "linux");
+
+    server.inject_fault(RemoteFault::OnMethod {
+        method: RemoteMethod::ListDevices,
+        fault: Box::new(RemoteFault::ServerError {
+            status: 503,
+            body: "service unavailable",
+        }),
+    });
+
+    let app = TuiApp::new(backend, Theme::new(false), 120, 40).unwrap();
+    let mut driver = TuiTestDriver::new(app);
+    driver.press_and_drain(press(KeyCode::Char('2'))).await;
+
+    let text = driver.render_text(120, 40);
+    assert!(!text.contains("ALL DEVICES IN SYNC"));
+    assert!(text.contains("FLEET STATUS UNAVAILABLE"));
+    assert!(text.contains("Control plane unreachable"));
+}
+
+#[tokio::test]
+async fn view2_sync_now_trigger_and_overflow_devices_and_helpers() {
+    use lomus_cli::tui::sync_view::{
+        LanServeMeta, LanServeStatus, format_pending_fs_op_path_truncated,
+    };
+    use lomus_core::{PendingFsOp, PendingFsOpKind};
+
+    // Non-ASCII fingerprint must never panic when slicing short_fingerprint.
+    let status = LanServeStatus::Active(LanServeMeta {
+        local_addr: "127.0.0.1:8443".parse().unwrap(),
+        fingerprint: "éééééééééééééééé".to_string(),
+    });
+    assert_eq!(status.short_fingerprint().unwrap().chars().count(), 12);
+
+    // RenameFile truncates each path independently so both extensions survive.
+    let rename_op = PendingFsOp {
+        op_id: 1,
+        op_kind: PendingFsOpKind::RenameFile,
+        payload: PendingFsOpPayload::RenameFile {
+            track_id: Some(Uuid::new_v4()),
+            from_relative_path: "Very Long Artist Name/Very Long Album Title/01_track.flac"
+                .to_string(),
+            to_relative_path: "Another Very Long Artist/Another Long Album/01_track.flac"
+                .to_string(),
+        },
+        attempts: 2,
+        last_error: Some("locked".to_string()),
+        created_at: Utc::now(),
+    };
+    let truncated = format_pending_fs_op_path_truncated(&rename_op, 36);
+    assert!(truncated.contains(".flac →"), "got: {truncated}");
+    assert!(truncated.ends_with(".flac"), "got: {truncated}");
+
+    let server = MemoryCatalogServer::new();
+    let discovery = Arc::new(MemoryDeviceDiscovery::new());
+    let (_tmp, linux_id, backend) = memory_backend(&server, discovery, "Linux PC", "linux");
+    let app = TuiApp::new(backend, Theme::new(false), 120, 40).unwrap();
+    let mut driver = TuiTestDriver::new(app);
+    driver.press_and_drain(press(KeyCode::Char('2'))).await;
+
+    // Seed 5 registered Devices to verify Medium and Narrow overflow indicators.
+    let devices: Vec<DeviceInfo> = (0..5)
+        .map(|i| {
+            let id = if i == 0 { linux_id } else { Uuid::new_v4() };
+            sample_device(id, &format!("Device {i}"), "linux", 5, 0, 0)
+        })
+        .collect();
+    driver.app.apply_message(AppMessage::FleetRefreshed {
+        request_id: u64::MAX,
+        result: Ok(FleetSnapshot {
+            devices,
+            current_seq: Some(5),
+            lan_devices: HashMap::new(),
+            fetched_at: Utc::now(),
+        }),
+    });
+    assert!(
+        driver
+            .render_text(96, 30)
+            .contains("+2 more registered Device(s)")
+    );
+    assert!(
+        driver
+            .render_text(60, 28)
+            .contains("+2 more registered Device(s)")
+    );
+
+    // Pressing `s` triggers RunInteractiveSync non-blockingly from View 2 and renders LIVE TRANSFER card.
+    let eff = driver.app.handle_key_event(press(KeyCode::Char('s')));
+    assert!(matches!(
+        eff,
+        Some(lomus_cli::tui::AppEffect::RunInteractiveSync { .. })
+    ));
+    let req_id = driver
+        .app
+        .sync()
+        .active_request_id()
+        .expect("active sync req_id");
+    driver.app.apply_message(AppMessage::SyncProgress {
+        request_id: req_id,
+        event: lomus_core::SyncProgressEvent {
+            phase: lomus_core::SyncPhase::DownloadingTracks,
+            items_done: 1,
+            items_total: Some(2),
+            bytes_done: 512 * 1024,
+            bytes_total: Some(1024 * 1024),
+            current_item: Some("Ambient/Rain.flac".to_string()),
+            phase_completed: false,
+        },
+    });
+    let live = driver.render_text(120, 40);
+    assert!(live.contains("LIVE TRANSFER"));
+    assert!(live.contains("Downloading Tracks"));
+    assert!(live.contains("50%"));
+    assert!(live.contains("Ambient/Rain.flac"));
 }

@@ -473,7 +473,7 @@ fn render_hygiene_placeholder_view(
         (HygieneTab::Duplicates, h.duplicate_groups.len()),
         (
             HygieneTab::MissingTags,
-            h.missing_tags.missing_core_tags.len(),
+            h.missing_tags.missing_core_tags.len() + h.missing_tags.incomplete_metadata.len(),
         ),
         (HygieneTab::Trash, h.trash_entries.len()),
     ]
@@ -505,6 +505,10 @@ fn render_hygiene_placeholder_view(
         Line::from(format!(
             "Missing Core Tags:   {}",
             h.missing_tags.missing_core_tags.len()
+        )),
+        Line::from(format!(
+            "Incomplete Metadata: {}",
+            h.missing_tags.incomplete_metadata.len()
         )),
         Line::from(format!(
             "Open Sync Conflicts: {}",

@@ -1,8 +1,10 @@
+mod panels;
 mod render;
 
 pub use render::{SyncViewRenderCtx, render_sync_view};
 
 use super::state::{HygieneTab, LibraryData};
+use super::text::truncate_middle_graphemes;
 use chrono::{DateTime, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use lomus_core::{
@@ -30,23 +32,26 @@ pub enum FleetRefreshState {
     Error(String),
 }
 
+/// Connection metadata returned when the embedded LAN P2P server starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanServeMeta {
+    pub local_addr: SocketAddr,
+    pub fingerprint: String,
+}
+
 /// Live state of the embedded HTTPS + mDNS LAN P2P server toggled with `L`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum LanServeStatus {
     #[default]
     Stopped,
     Starting,
-    Active {
-        local_addr: SocketAddr,
-        fingerprint: String,
-        advertised_addr: Option<String>,
-    },
+    Active(LanServeMeta),
     Stopping,
 }
 
 impl LanServeStatus {
     pub fn is_active(&self) -> bool {
-        matches!(self, Self::Active { .. })
+        matches!(self, Self::Active(_))
     }
 
     pub fn is_transitioning(&self) -> bool {
@@ -55,16 +60,20 @@ impl LanServeStatus {
 
     pub fn port(&self) -> Option<u16> {
         match self {
-            Self::Active { local_addr, .. } => Some(local_addr.port()),
+            Self::Active(meta) => Some(meta.local_addr.port()),
             _ => None,
         }
     }
 
     pub fn short_fingerprint(&self) -> Option<&str> {
         match self {
-            Self::Active { fingerprint, .. } => {
-                let end = fingerprint.len().min(12);
-                Some(&fingerprint[..end])
+            Self::Active(meta) => {
+                let end = meta
+                    .fingerprint
+                    .char_indices()
+                    .nth(12)
+                    .map_or(meta.fingerprint.len(), |(idx, _)| idx);
+                Some(&meta.fingerprint[..end])
             }
             _ => None,
         }
@@ -163,6 +172,7 @@ pub struct SyncViewWorkflow {
     pub focus: SyncViewFocus,
     pub selected_jump: usize,
     pub fs_ops_expanded: bool,
+    pub fs_ops_scroll: usize,
 }
 
 impl SyncViewWorkflow {
@@ -186,7 +196,12 @@ impl SyncViewWorkflow {
         }
     }
 
-    pub fn handle_browse_key(&mut self, key: KeyEvent, current_mode: SyncMode) -> SyncViewAction {
+    pub fn handle_browse_key(
+        &mut self,
+        key: KeyEvent,
+        current_mode: SyncMode,
+        pending_ops_len: usize,
+    ) -> SyncViewAction {
         let is_repeat = key.kind == KeyEventKind::Repeat;
         match key.code {
             KeyCode::Tab if !is_repeat => {
@@ -230,7 +245,12 @@ impl SyncViewWorkflow {
                     }
                     SyncViewAction::None
                 }
-                SyncViewFocus::PendingFsOps => SyncViewAction::None,
+                SyncViewFocus::PendingFsOps => {
+                    if self.fs_ops_expanded && self.fs_ops_scroll + 1 < pending_ops_len {
+                        self.fs_ops_scroll += 1;
+                    }
+                    SyncViewAction::None
+                }
             },
             KeyCode::Up | KeyCode::Char('k') => match self.focus {
                 SyncViewFocus::Controls => SyncViewAction::None,
@@ -243,8 +263,12 @@ impl SyncViewWorkflow {
                     SyncViewAction::None
                 }
                 SyncViewFocus::PendingFsOps => {
-                    self.focus = SyncViewFocus::JumpLinks;
-                    self.selected_jump = HygieneJumpTarget::ALL.len().saturating_sub(1);
+                    if self.fs_ops_expanded && self.fs_ops_scroll > 0 {
+                        self.fs_ops_scroll -= 1;
+                    } else {
+                        self.focus = SyncViewFocus::JumpLinks;
+                        self.selected_jump = HygieneJumpTarget::ALL.len().saturating_sub(1);
+                    }
                     SyncViewAction::None
                 }
             },
@@ -261,6 +285,9 @@ impl SyncViewWorkflow {
                 }
                 SyncViewFocus::PendingFsOps => {
                     self.fs_ops_expanded = !self.fs_ops_expanded;
+                    if !self.fs_ops_expanded {
+                        self.fs_ops_scroll = 0;
+                    }
                     SyncViewAction::None
                 }
             },
@@ -313,9 +340,9 @@ impl SyncViewWorkflow {
         self_device_id: Option<Uuid>,
     ) -> DeviceLanStatus {
         if Some(dev.device_id) == self_device_id
-            && let LanServeStatus::Active { local_addr, .. } = &self.serve_status
+            && let LanServeStatus::Active(meta) = &self.serve_status
         {
-            return DeviceLanStatus::Serving(*local_addr);
+            return DeviceLanStatus::Serving(meta.local_addr);
         }
         if let Some(fleet) = &self.fleet
             && let Some(source) = fleet.lan_devices.get(&dev.device_id)
@@ -395,20 +422,34 @@ pub fn format_bytes_short(bytes: i64) -> String {
     }
 }
 
-pub fn format_pending_fs_op_path(op: &PendingFsOp) -> String {
+pub fn format_pending_fs_op_path_truncated(op: &PendingFsOp, budget: usize) -> String {
     match &op.payload {
-        PendingFsOpPayload::WriteTags { relative_path, .. } => relative_path.clone(),
+        PendingFsOpPayload::WriteTags { relative_path, .. }
+        | PendingFsOpPayload::DeleteFile { relative_path } => {
+            truncate_middle_graphemes(relative_path, budget)
+        }
+        PendingFsOpPayload::MoveToTrash {
+            from_relative_path, ..
+        } => truncate_middle_graphemes(from_relative_path, budget),
         PendingFsOpPayload::RenameFile {
             from_relative_path,
             to_relative_path,
             ..
-        } => format!("{from_relative_path} → {to_relative_path}"),
-        PendingFsOpPayload::RenameDir { from_name, to_name } => {
-            format!("{from_name}/ → {to_name}/")
+        } => {
+            let side = budget.saturating_sub(3) / 2;
+            format!(
+                "{} → {}",
+                truncate_middle_graphemes(from_relative_path, side.max(8)),
+                truncate_middle_graphemes(to_relative_path, side.max(8))
+            )
         }
-        PendingFsOpPayload::DeleteFile { relative_path } => relative_path.clone(),
-        PendingFsOpPayload::MoveToTrash {
-            from_relative_path, ..
-        } => from_relative_path.clone(),
+        PendingFsOpPayload::RenameDir { from_name, to_name } => {
+            let side = budget.saturating_sub(5) / 2;
+            format!(
+                "{}/ → {}/",
+                truncate_middle_graphemes(from_name, side.max(6)),
+                truncate_middle_graphemes(to_name, side.max(6))
+            )
+        }
     }
 }

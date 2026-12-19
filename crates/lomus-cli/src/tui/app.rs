@@ -15,7 +15,9 @@ use super::state::{
     ActiveView, Breakpoint, HygieneTab, InputMode, LibraryData, LibraryPane, ModalKind, Notice,
 };
 use super::sync_coordinator::{SeedReconcileDispatch, SyncCompletion, SyncCoordinator, SyncOrigin};
-use super::sync_view::{FleetSnapshot, LanServeStatus, SyncViewAction, SyncViewWorkflow};
+use super::sync_view::{
+    FleetSnapshot, LanServeMeta, LanServeStatus, SyncViewAction, SyncViewWorkflow,
+};
 use super::theme::Theme;
 use crate::credentials::detect_credential_storage_label;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -325,7 +327,7 @@ pub enum AppMessage {
     },
     LanServeStarted {
         request_id: u64,
-        result: Result<(std::net::SocketAddr, String, Option<String>), String>,
+        result: Result<LanServeMeta, String>,
     },
     LanServeStopped {
         request_id: u64,
@@ -846,13 +848,10 @@ impl TuiApp {
                     return None;
                 }
                 match result {
-                    Ok((local_addr, fingerprint, advertised_addr)) => {
-                        self.sync_view.serve_status = LanServeStatus::Active {
-                            local_addr,
-                            fingerprint,
-                            advertised_addr,
-                        };
-                        self.set_info_notice(format!("LAN P2P serving on {local_addr}"));
+                    Ok(meta) => {
+                        let addr = meta.local_addr;
+                        self.sync_view.serve_status = LanServeStatus::Active(meta);
+                        self.set_info_notice(format!("LAN P2P serving on {addr}"));
                     }
                     Err(err) => {
                         self.sync_view.serve_status = LanServeStatus::Stopped;
@@ -1149,7 +1148,11 @@ impl TuiApp {
         }
 
         if self.active_view == ActiveView::SyncAndServe {
-            let action = self.sync_view.handle_browse_key(key, self.data.sync_mode);
+            let action = self.sync_view.handle_browse_key(
+                key,
+                self.data.sync_mode,
+                self.data.pending_fs_ops.len(),
+            );
             return self.apply_sync_view_action(action);
         }
 

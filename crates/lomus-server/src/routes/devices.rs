@@ -218,9 +218,12 @@ pub async fn list_devices(
     _device: AuthenticatedDevice,
 ) -> Result<Json<DevicesListResponse>, ServerError> {
     let mut tx = state.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
     let (_, current_seq) = crate::routes::catalog::current_catalog_seq(&mut tx).await?;
+    let devices = query_active_devices(&mut *tx, None).await?;
     tx.commit().await?;
-    let devices = query_active_devices(&state.pool, None).await?;
     Ok(Json(DevicesListResponse {
         devices,
         current_seq: Some(current_seq),
@@ -406,10 +409,13 @@ pub async fn revoke_device(
     }))
 }
 
-async fn query_active_devices(
-    pool: &sqlx::PgPool,
+async fn query_active_devices<'e, E>(
+    executor: E,
     only_device_id: Option<Uuid>,
-) -> Result<Vec<DeviceInfo>, ServerError> {
+) -> Result<Vec<DeviceInfo>, ServerError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
     let rows = sqlx::query!(
         "SELECT
              d.device_id,
@@ -421,36 +427,35 @@ async fn query_active_devices(
              COALESCE(s.last_pulled_seq, 0)::BIGINT AS \"last_pulled_seq!\",
              s.last_sync_at,
              s.last_seen_ip,
-             COALESCE((
-                 SELECT COUNT(*)
-                 FROM blob_deliveries bd
-                 WHERE bd.device_id = d.device_id
-                   AND bd.state = 'pending'
-             ), 0)::BIGINT AS \"pending_blob_deliveries!\",
-             COALESCE((
-                 SELECT SUM(
+             COALESCE(pending.pending_blob_deliveries, 0)::BIGINT AS \"pending_blob_deliveries!\",
+             COALESCE(pending.pending_blob_bytes, 0)::BIGINT AS \"pending_blob_bytes!\"
+         FROM devices d
+         LEFT JOIN device_sync_state s ON s.device_id = d.device_id
+         LEFT JOIN (
+             SELECT
+                 bd.device_id,
+                 COUNT(*)::BIGINT AS pending_blob_deliveries,
+                 COALESCE(SUM(
                      CASE
                          WHEN bd.blob_kind = 'track' THEN COALESCE(t.byte_size, 0)
                          WHEN bd.blob_kind = 'cover_art' THEN COALESCE(c.byte_size, 0)
                          ELSE 0
                      END
-                 )
-                 FROM blob_deliveries bd
-                 LEFT JOIN tracks t
-                   ON bd.blob_kind = 'track' AND t.track_id::text = bd.blob_id
-                 LEFT JOIN cover_art_blobs c
-                   ON bd.blob_kind = 'cover_art' AND c.art_hash = bd.blob_id
-                 WHERE bd.device_id = d.device_id
-                   AND bd.state = 'pending'
-             ), 0)::BIGINT AS \"pending_blob_bytes!\"
-         FROM devices d
-         LEFT JOIN device_sync_state s ON s.device_id = d.device_id
+                 ), 0)::BIGINT AS pending_blob_bytes
+             FROM blob_deliveries bd
+             LEFT JOIN tracks t
+               ON bd.blob_kind = 'track' AND t.track_id::text = bd.blob_id
+             LEFT JOIN cover_art_blobs c
+               ON bd.blob_kind = 'cover_art' AND c.art_hash = bd.blob_id
+             WHERE bd.state = 'pending'
+             GROUP BY bd.device_id
+         ) pending ON pending.device_id = d.device_id
          WHERE d.revoked_at IS NULL
            AND ($1::uuid IS NULL OR d.device_id = $1)
          ORDER BY d.created_at ASC",
         only_device_id,
     )
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
 
     Ok(rows

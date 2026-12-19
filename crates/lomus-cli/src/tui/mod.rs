@@ -25,6 +25,6 @@ pub use ports::{
 pub use state::{CoverArtSummary, HygieneTab, TrackEditField, TrackFieldEditState};
 pub use sync_coordinator::{ActiveSync, SyncCoordinator, SyncOrigin};
 pub use sync_view::{
-    FleetRefreshState, FleetSnapshot, HygieneJumpTarget, LanServeStatus, SyncViewAction,
-    SyncViewFocus, SyncViewWorkflow,
+    FleetRefreshState, FleetSnapshot, HygieneJumpTarget, LanServeMeta, LanServeStatus,
+    SyncViewAction, SyncViewFocus, SyncViewWorkflow,
 };

@@ -472,14 +472,13 @@ async fn refresh_fleet_snapshot(backend: &TuiBackend) -> Result<FleetSnapshot, S
 async fn start_lan_serve_effect(
     backend: &TuiBackend,
     active_serve: &Arc<Mutex<Option<ServeSession>>>,
-) -> Result<(std::net::SocketAddr, String, Option<String>), String> {
+) -> Result<super::sync_view::LanServeMeta, String> {
     let mut guard = active_serve.lock().await;
     if let Some(existing) = guard.as_ref() {
-        return Ok((
-            existing.local_addr,
-            existing.fingerprint.clone(),
-            existing.advertised_p2p_addr.clone(),
-        ));
+        return Ok(super::sync_view::LanServeMeta {
+            local_addr: existing.local_addr,
+            fingerprint: existing.fingerprint.clone(),
+        });
     }
     let session = backend.open_session().map_err(|e| e.to_string())?;
     let serve = session
@@ -491,11 +490,10 @@ async fn start_lan_serve_effect(
         })
         .await
         .map_err(|e| e.to_string())?;
-    let meta = (
-        serve.local_addr,
-        serve.fingerprint.clone(),
-        serve.advertised_p2p_addr.clone(),
-    );
+    let meta = super::sync_view::LanServeMeta {
+        local_addr: serve.local_addr,
+        fingerprint: serve.fingerprint.clone(),
+    };
     *guard = Some(serve);
     Ok(meta)
 }
