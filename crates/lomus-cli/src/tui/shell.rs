@@ -139,15 +139,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
         }
     }
 
-    render_footer(
-        frame,
-        footer_area,
-        state.active_view,
-        state.library.focus(),
-        state.mode,
-        state.library.is_batch_mode(),
-        state.theme,
-    );
+    render_footer(frame, footer_area, state);
 
     match state.mode {
         InputMode::ModalOverlay(ModalKind::Help { scroll }) => {
@@ -400,15 +392,13 @@ fn render_notice_strip(
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn render_footer(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    view: ActiveView,
-    pane: LibraryPane,
-    mode: &InputMode,
-    batch_active: bool,
-    theme: Theme,
-) {
+fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>) {
+    let view = state.active_view;
+    let pane = state.library.focus();
+    let mode = state.mode;
+    let batch_active = state.library.is_batch_mode();
+    let pair_qr_error = state.devices_view.is_pair_qr_error();
+    let theme = state.theme;
     let (context_hints, right_hint) = match mode {
         InputMode::Filter => ("Type to filter · Enter Keep", "Esc Clear"),
         InputMode::EditField(_) => ("Type tag value · Enter Stage · Tab Next", "Esc Cancel"),
@@ -427,9 +417,16 @@ fn render_footer(
         | InputMode::ModalOverlay(ModalKind::ConfirmPurgeTrash { .. }) => {
             ("Tab Switch Button · Enter Confirm", "Esc Cancel")
         }
-        InputMode::ModalOverlay(ModalKind::PairDeviceQr) => ("c Copy URI · r Retry", "Esc Close"),
+        InputMode::ModalOverlay(ModalKind::PairDeviceQr) => (
+            if pair_qr_error {
+                "r Retry"
+            } else {
+                "c Copy URI"
+            },
+            "Esc Close",
+        ),
         InputMode::ModalOverlay(ModalKind::RestoreTrashPlaylistPicker { .. }) => (
-            "Space Toggle · Tab Restore/Cancel · Enter Confirm",
+            "Space Toggle · Tab/h/l Restore/Cancel · Enter Confirm",
             "Esc Cancel",
         ),
         InputMode::ModalOverlay(_) => ("Enter Select", "Esc Close"),

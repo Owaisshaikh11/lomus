@@ -485,19 +485,12 @@ fn spawn_effect_with_guard(
                     session
                         .restore_trashed_track_to_playlists(track_id, &target_playlist_ids)
                         .await
-                        .map(|_| ())
+                        .map(|res| res.warnings)
                 }
                 .await
                 .map_err(|e| e.to_string());
                 let refreshed = if result.is_ok() {
-                    let b = backend.clone();
-                    Some(
-                        tokio::task::spawn_blocking(move || {
-                            b.load_library_data().map_err(|e| e.to_string())
-                        })
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string())),
-                    )
+                    Some(reload_library_data(&backend).await)
                 } else {
                     None
                 };
@@ -522,14 +515,7 @@ fn spawn_effect_with_guard(
                 .unwrap_or_else(|e| Err(CoreError::Io(std::io::Error::other(e.to_string()))))
                 .map_err(|e| e.to_string());
                 let refreshed = if result.is_ok() {
-                    let b = backend.clone();
-                    Some(
-                        tokio::task::spawn_blocking(move || {
-                            b.load_library_data().map_err(|e| e.to_string())
-                        })
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string())),
-                    )
+                    Some(reload_library_data(&backend).await)
                 } else {
                     None
                 };
@@ -542,6 +528,13 @@ fn spawn_effect_with_guard(
             }
         }
     });
+}
+
+async fn reload_library_data(backend: &TuiBackend) -> Result<LibraryData, String> {
+    let b = backend.clone();
+    tokio::task::spawn_blocking(move || b.load_library_data().map_err(|e| e.to_string()))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
 }
 
 async fn refresh_fleet_snapshot(backend: &TuiBackend) -> Result<FleetSnapshot, String> {

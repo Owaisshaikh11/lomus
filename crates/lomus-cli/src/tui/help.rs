@@ -188,7 +188,7 @@ pub fn help_lines_with_onboarding(
         ActiveView::DevicesAndTrash => {
             lines.push(section("DEVICES & TRASH VIEW (4)"));
             lines.push(row(
-                "Tab / BackTab / [ ]",
+                "Tab / h / l / [ ]",
                 "Switch between Paired Devices and .lomus/trash/",
             ));
             lines.push(row("j / k / ↑ / ↓", "Move selection in active pane"));

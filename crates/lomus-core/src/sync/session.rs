@@ -429,7 +429,7 @@ impl SyncSession {
         &self,
         track_id: Uuid,
         target_playlist_ids: &[Uuid],
-    ) -> Result<Track, CoreError> {
+    ) -> Result<crate::domain::RestoreTrashedTrackResult, CoreError> {
         restore_trashed_track_to_playlists(&self.inner, track_id, target_playlist_ids).await
     }
 

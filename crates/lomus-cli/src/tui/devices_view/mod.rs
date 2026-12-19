@@ -1,3 +1,4 @@
+mod modals;
 mod panels;
 mod render;
 
@@ -9,8 +10,15 @@ use super::state::{LibraryData, ModalKind};
 use super::sync_view::FleetSnapshot;
 use chrono::{DateTime, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
-use lomus_core::{DeviceInfo, LocalTrashEntry, TRASH_RETENTION_DAYS};
+use lomus_core::{DeviceInfo, LocalTrashEntry, SyncCancelToken, TRASH_RETENTION_DAYS};
 use uuid::Uuid;
+
+/// Active `.lomus/trash/` operation rendered in the View `4` status banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrashBusyAction {
+    Restore,
+    Purge,
+}
 
 /// Focusable pane inside View `4` (`Devices & Trash`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,6 +69,7 @@ pub enum DevicesViewAction {
         device_name: String,
     },
     StartSeedReconcile,
+    CancelSeedReconcile,
     RefreshFleet,
     RestoreTrash {
         track_id: Uuid,
@@ -85,8 +94,10 @@ pub struct DevicesViewWorkflow {
     pub pair_qr: Option<PairQrModalState>,
     pub seed_scanning: bool,
     pub seed_request_id: Option<u64>,
+    pub seed_cancel: Option<SyncCancelToken>,
     pub revoking_device_id: Option<Uuid>,
     pub trash_busy_track: Option<Uuid>,
+    pub trash_busy_action: Option<TrashBusyAction>,
     pub last_error: Option<String>,
     pub last_notice: Option<String>,
     pub pending_pair_request_id: Option<u64>,
@@ -106,6 +117,48 @@ impl DevicesViewWorkflow {
 
     pub fn has_live_pair_qr(&self) -> bool {
         matches!(self.pair_qr, Some(PairQrModalState::Ready(_)))
+    }
+
+    pub fn is_pair_qr_error(&self) -> bool {
+        matches!(self.pair_qr, Some(PairQrModalState::Error(_)))
+    }
+
+    pub fn begin_seed_scan(&mut self, request_id: u64, cancel: SyncCancelToken) {
+        self.seed_scanning = true;
+        self.seed_request_id = Some(request_id);
+        self.seed_cancel = Some(cancel);
+        self.last_error = None;
+        self.last_notice = None;
+    }
+
+    pub fn cancel_seed_scan(&mut self) -> Option<String> {
+        if !self.seed_scanning {
+            return None;
+        }
+        if let Some(cancel) = self.seed_cancel.take() {
+            cancel.cancel();
+        }
+        self.seed_scanning = false;
+        self.seed_request_id = None;
+        let msg = "Seed Reconciliation scan cancelled.".to_string();
+        self.last_notice = Some(msg.clone());
+        Some(msg)
+    }
+
+    pub fn take_seed_scan_if_current(&mut self, request_id: u64) -> bool {
+        if self.seed_request_id != Some(request_id) {
+            return false;
+        }
+        self.seed_scanning = false;
+        self.seed_request_id = None;
+        self.seed_cancel = None;
+        true
+    }
+
+    pub fn on_seed_scan_failed(&mut self, err: &str) -> String {
+        let msg = format!("Seed Reconciliation scan failed: {err}");
+        self.last_error = Some(msg.clone());
+        msg
     }
 
     pub fn start_pair_mint_with_id(&mut self, request_id: u64) {
@@ -174,52 +227,68 @@ impl DevicesViewWorkflow {
 
     pub fn on_restore_started(&mut self, track_id: Uuid) {
         self.trash_busy_track = Some(track_id);
+        self.trash_busy_action = Some(TrashBusyAction::Restore);
         self.last_error = None;
         self.last_notice = None;
     }
 
-    pub fn on_restore_finished(&mut self, label: &str, result: Result<(), String>) -> String {
+    pub fn on_restore_finished(
+        &mut self,
+        label: &str,
+        result: Result<Vec<String>, String>,
+    ) -> (bool, String) {
         self.trash_busy_track = None;
+        self.trash_busy_action = None;
         match result {
-            Ok(()) => {
-                let msg = format!("Restored {label} from .lomus/trash/.");
+            Ok(warnings) => {
+                let msg = if warnings.is_empty() {
+                    format!("Restored {label} from .lomus/trash/.")
+                } else {
+                    format!("Restored {label} with warning: {}", warnings.join(" · "))
+                };
                 self.last_error = None;
                 self.last_notice = Some(msg.clone());
-                msg
+                (true, msg)
             }
             Err(err) => {
                 let msg = format!("Failed to restore {label}: {err}");
                 self.last_error = Some(msg.clone());
-                msg
+                (false, msg)
             }
         }
     }
 
     pub fn on_purge_started(&mut self, track_id: Uuid) {
         self.trash_busy_track = Some(track_id);
+        self.trash_busy_action = Some(TrashBusyAction::Purge);
         self.last_error = None;
         self.last_notice = None;
     }
 
-    pub fn on_purge_finished(&mut self, label: &str, result: Result<bool, String>) -> String {
+    pub fn on_purge_finished(
+        &mut self,
+        label: &str,
+        result: Result<bool, String>,
+    ) -> (bool, String) {
         self.trash_busy_track = None;
+        self.trash_busy_action = None;
         match result {
             Ok(true) => {
                 let msg = format!("Purged {label} from .lomus/trash/.");
                 self.last_error = None;
                 self.last_notice = Some(msg.clone());
-                msg
+                (true, msg)
             }
             Ok(false) => {
                 let msg = format!("{label} was already removed from .lomus/trash/.");
                 self.last_error = None;
                 self.last_notice = Some(msg.clone());
-                msg
+                (true, msg)
             }
             Err(err) => {
                 let msg = format!("Failed to purge {label}: {err}");
                 self.last_error = Some(msg.clone());
-                msg
+                (false, msg)
             }
         }
     }
@@ -258,7 +327,17 @@ impl DevicesViewWorkflow {
         self.clamp_cursors(device_len, trash.len());
 
         match key.code {
-            KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('[') | KeyCode::Char(']') => {
+            KeyCode::Esc if !is_repeat && self.seed_scanning => {
+                DevicesViewAction::CancelSeedReconcile
+            }
+            KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Char('h')
+            | KeyCode::Char('l')
+            | KeyCode::Char('[')
+            | KeyCode::Char(']') => {
                 self.focus = self.focus.toggle();
                 DevicesViewAction::None
             }
@@ -361,7 +440,7 @@ impl DevicesViewWorkflow {
                         original_playlist: entry.original_playlist.clone(),
                         cursor: 0,
                         selected_playlist_ids: preselected,
-                        confirm_focused: false,
+                        confirm_focused: true,
                     })
                 }
             }
@@ -410,14 +489,9 @@ impl DevicesViewWorkflow {
                         DevicesViewAction::None
                     }
                 }
-                KeyCode::Char('r') | KeyCode::Enter if !is_repeat => {
+                KeyCode::Char('r') if !is_repeat => {
                     if matches!(self.pair_qr, Some(PairQrModalState::Error(_))) {
                         DevicesViewAction::MintPairingCode
-                    } else if matches!(self.pair_qr, Some(PairQrModalState::Ready(_)))
-                        && key.code == KeyCode::Enter
-                    {
-                        self.close_pair_modal();
-                        DevicesViewAction::CloseModal
                     } else {
                         DevicesViewAction::None
                     }
@@ -429,57 +503,23 @@ impl DevicesViewWorkflow {
                 device_name,
                 confirm_focused,
                 ..
-            } => match key.code {
-                KeyCode::Esc if !is_repeat => DevicesViewAction::CloseModal,
-                KeyCode::Tab
-                | KeyCode::BackTab
-                | KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Char('h')
-                | KeyCode::Char('l') => {
-                    *confirm_focused = !*confirm_focused;
-                    DevicesViewAction::None
+            } => handle_confirm_key(key.code, is_repeat, confirm_focused, || {
+                DevicesViewAction::RevokeDevice {
+                    device_id: *device_id,
+                    device_name: device_name.clone(),
                 }
-                KeyCode::Enter if !is_repeat => {
-                    if *confirm_focused {
-                        DevicesViewAction::RevokeDevice {
-                            device_id: *device_id,
-                            device_name: device_name.clone(),
-                        }
-                    } else {
-                        DevicesViewAction::CloseModal
-                    }
-                }
-                _ => DevicesViewAction::None,
-            },
+            }),
             ModalKind::ConfirmPurgeTrash {
                 track_id,
                 filename,
                 confirm_focused,
                 ..
-            } => match key.code {
-                KeyCode::Esc if !is_repeat => DevicesViewAction::CloseModal,
-                KeyCode::Tab
-                | KeyCode::BackTab
-                | KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Char('h')
-                | KeyCode::Char('l') => {
-                    *confirm_focused = !*confirm_focused;
-                    DevicesViewAction::None
+            } => handle_confirm_key(key.code, is_repeat, confirm_focused, || {
+                DevicesViewAction::PurgeTrash {
+                    track_id: *track_id,
+                    label: filename.clone(),
                 }
-                KeyCode::Enter if !is_repeat => {
-                    if *confirm_focused {
-                        DevicesViewAction::PurgeTrash {
-                            track_id: *track_id,
-                            label: filename.clone(),
-                        }
-                    } else {
-                        DevicesViewAction::CloseModal
-                    }
-                }
-                _ => DevicesViewAction::None,
-            },
+            }),
             ModalKind::RestoreTrashPlaylistPicker {
                 track_id,
                 filename,
@@ -513,23 +553,23 @@ impl DevicesViewWorkflow {
                         }
                         DevicesViewAction::None
                     }
-                    KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    KeyCode::Tab
+                    | KeyCode::BackTab
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Char('h')
+                    | KeyCode::Char('l') => {
                         *confirm_focused = !*confirm_focused;
                         DevicesViewAction::None
                     }
                     KeyCode::Enter if !is_repeat => {
-                        if *confirm_focused {
+                        if !*confirm_focused {
                             DevicesViewAction::CloseModal
                         } else if selected_playlist_ids.is_empty() {
-                            if let Some((pid, _)) = playlists.get(*cursor) {
-                                DevicesViewAction::RestoreTrash {
-                                    track_id: *track_id,
-                                    target_playlist_ids: vec![*pid],
-                                    label: filename.clone(),
-                                }
-                            } else {
-                                DevicesViewAction::CloseModal
-                            }
+                            let msg = "Select at least one Playlist with Space before restoring."
+                                .to_string();
+                            self.last_error = Some(msg.clone());
+                            DevicesViewAction::Status(msg)
                         } else {
                             DevicesViewAction::RestoreTrash {
                                 track_id: *track_id,
@@ -543,6 +583,35 @@ impl DevicesViewWorkflow {
             }
             _ => DevicesViewAction::None,
         }
+    }
+}
+
+/// Shared keyboard handler for destructive two-button confirmation modals.
+fn handle_confirm_key(
+    code: KeyCode,
+    is_repeat: bool,
+    confirm_focused: &mut bool,
+    on_confirm: impl FnOnce() -> DevicesViewAction,
+) -> DevicesViewAction {
+    match code {
+        KeyCode::Esc if !is_repeat => DevicesViewAction::CloseModal,
+        KeyCode::Tab
+        | KeyCode::BackTab
+        | KeyCode::Left
+        | KeyCode::Right
+        | KeyCode::Char('h')
+        | KeyCode::Char('l') => {
+            *confirm_focused = !*confirm_focused;
+            DevicesViewAction::None
+        }
+        KeyCode::Enter if !is_repeat => {
+            if *confirm_focused {
+                on_confirm()
+            } else {
+                DevicesViewAction::CloseModal
+            }
+        }
+        _ => DevicesViewAction::None,
     }
 }
 

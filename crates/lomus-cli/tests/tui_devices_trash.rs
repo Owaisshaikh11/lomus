@@ -6,7 +6,7 @@ use crossterm::event::KeyCode;
 use lomus_cli::DesktopCredentialStore;
 use lomus_cli::tui::state::{ActiveView, InputMode, ModalKind};
 use lomus_cli::tui::theme::Theme;
-use lomus_cli::tui::{ClipboardPort, TuiApp, TuiBackend};
+use lomus_cli::tui::{AppEffect, ClipboardPort, TuiApp, TuiBackend};
 use lomus_core::{
     BatchTrackUpdate, CredentialStore, LocalStore, LocalTrashEntry, MemoryCatalogServer,
     MemoryDeviceDiscovery, RemoteFault, RemoteMethod, SyncRunOptions,
@@ -214,6 +214,8 @@ async fn view4_revokes_remote_device_with_cancel_default_and_blocks_self_revoke(
 
     // Confirm revocation removes device and refreshes fleet.
     driver.press_key(press(KeyCode::Char('x')));
+    let modal_medium = driver.render_text(100, 30);
+    assert!(modal_medium.contains("Revoke Paired Device"));
     driver.press_key(press(KeyCode::Tab));
     driver.press_and_drain(press(KeyCode::Enter)).await;
     let after_ok = driver.render_text(120, 40);
@@ -260,6 +262,26 @@ async fn view4_seed_reconcile_shows_confirmation_summary_and_supports_cancel_and
     driver.press_and_drain(press(KeyCode::Enter)).await;
     assert_eq!(driver.app.mode(), &InputMode::Browse);
     assert!(unknown_path.exists());
+
+    // In-flight seed scan: banner promises Esc cancel, `s` is blocked, and Esc cancels the token.
+    let eff = driver.app.handle_key_event(press(KeyCode::Char('R')));
+    let cancel_token = match eff {
+        Some(AppEffect::PlanSeedReconcile { cancel, .. }) => cancel,
+        other => panic!("expected PlanSeedReconcile effect, got {other:?}"),
+    };
+    let scanning_banner = driver.render_text(120, 40);
+    assert!(scanning_banner.contains("Esc cancels"));
+    assert!(
+        driver
+            .app
+            .handle_key_event(press(KeyCode::Char('s')))
+            .is_none()
+    );
+    assert!(!driver.app.sync().is_in_flight());
+    assert!(driver.app.handle_key_event(press(KeyCode::Esc)).is_none());
+    assert!(cancel_token.is_cancelled());
+    let after_cancel = driver.render_text(120, 40);
+    assert!(after_cancel.contains("cancelled"));
 }
 
 #[tokio::test]
@@ -342,11 +364,18 @@ async fn view4_trash_restore_and_purge_with_confirmation_and_playlist_picker() {
     let mut driver = TuiTestDriver::new(app);
     driver.press_and_drain(press(KeyCode::Char('4'))).await;
 
-    // Focus Trash pane via Tab.
+    // Focus Trash pane via Tab (also verify NO_COLOR renders populated Trash rows).
     driver.press_key(press(KeyCode::Tab));
     let screen = driver.render_text(120, 40);
     assert!(screen.contains("OldCrate (deleted)"));
     assert!(screen.contains("28d left"));
+    let no_color_app = TuiApp::new(backend.clone(), Theme::new(true), 100, 30).unwrap();
+    let mut nc_driver = TuiTestDriver::new(no_color_app);
+    nc_driver.press_and_drain(press(KeyCode::Char('4'))).await;
+    nc_driver.press_key(press(KeyCode::Tab));
+    let nc_screen = nc_driver.render_text(100, 30);
+    assert!(nc_screen.contains("OldCrate (deleted)"));
+    assert!(nc_screen.contains("28d left"));
 
     // Beta is oldest (28d left), so `r` opens the target Playlist picker modal.
     driver.press_key(press(KeyCode::Char('r')));
@@ -361,7 +390,11 @@ async fn view4_trash_restore_and_purge_with_confirmation_and_playlist_picker() {
     assert!(picker.contains("Restore to Playlist(s)"));
     assert!(picker.contains("Keepers"));
 
-    // Confirm restore to Keepers (only live playlist, preselected).
+    // Verify Medium/Narrow breakpoints render populated Trash cleanly.
+    let picker_narrow = driver.render_text(72, 24);
+    assert!(picker_narrow.contains("Restore to Playlist(s)"));
+
+    // Confirm restore to Keepers (only live playlist, preselected; `[ Restore ]` default).
     driver.press_and_drain(press(KeyCode::Enter)).await;
     assert_eq!(driver.app.mode(), &InputMode::Browse);
     assert!(

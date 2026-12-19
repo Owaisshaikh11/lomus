@@ -1,9 +1,9 @@
-use super::panels::{
-    DevicesPaneCtx, RestorePickerCtx, TrashPaneCtx, render_confirm_purge_modal,
-    render_confirm_revoke_modal, render_devices_pane, render_pair_qr_modal,
-    render_restore_playlist_picker_modal, render_trash_pane,
+use super::modals::{
+    RestorePickerCtx, render_confirm_purge_modal, render_confirm_revoke_modal,
+    render_pair_qr_modal, render_restore_playlist_picker_modal,
 };
-use super::{DevicesFocus, DevicesViewWorkflow, build_trash_views};
+use super::panels::{DevicesPaneCtx, TrashPaneCtx, render_devices_pane, render_trash_pane};
+use super::{DevicesFocus, DevicesViewWorkflow, TrashBusyAction, build_trash_views};
 use crate::tui::state::{Breakpoint, LibraryData, ModalKind};
 use crate::tui::sync_view::{FleetRefreshState, FleetSnapshot};
 use crate::tui::text::truncate_end_graphemes;
@@ -54,10 +54,12 @@ pub fn render_devices_view(frame: &mut Frame<'_>, area: Rect, ctx: &DevicesViewR
     } else if let Some(ref err) = workflow.last_error {
         Some((format!("{} {err}", glyphs::ERR), theme.status_error))
     } else if workflow.trash_busy_track.is_some() {
-        Some((
-            format!("{} Updating .lomus/trash/…", glyphs::SYNCING),
-            theme.info,
-        ))
+        let label = match workflow.trash_busy_action {
+            Some(TrashBusyAction::Restore) => "Restoring Track…",
+            Some(TrashBusyAction::Purge) => "Purging Track…",
+            None => "Updating .lomus/trash/…",
+        };
+        Some((format!("{} {label}", glyphs::SYNCING), theme.info))
     } else {
         workflow
             .last_notice
@@ -80,72 +82,44 @@ pub fn render_devices_view(frame: &mut Frame<'_>, area: Rect, ctx: &DevicesViewR
         area
     };
 
+    let devices_ctx = DevicesPaneCtx {
+        fleet,
+        fleet_refresh,
+        current_device_id: data.device_id,
+        cursor: workflow.device_cursor,
+        revoking_device_id: workflow.revoking_device_id,
+        focused: matches!(bp, Breakpoint::Narrow | Breakpoint::TooSmall)
+            || workflow.focus == DevicesFocus::Devices,
+        bp,
+        now_utc,
+        theme,
+    };
+    let trash_ctx = TrashPaneCtx {
+        entries: &trash_entries,
+        cursor: workflow.trash_cursor,
+        busy_track: workflow.trash_busy_track,
+        focused: matches!(bp, Breakpoint::Narrow | Breakpoint::TooSmall)
+            || workflow.focus == DevicesFocus::Trash,
+        bp,
+        theme,
+    };
+
     match bp {
         Breakpoint::Wide => {
             let [left, right] = Layout::default()
                 .direction(Direction::Horizontal)
                 .constraints([Constraint::Percentage(52), Constraint::Percentage(48)])
                 .areas(content_area);
-            render_devices_pane(
-                frame,
-                left,
-                &DevicesPaneCtx {
-                    fleet,
-                    fleet_refresh,
-                    current_device_id: data.device_id,
-                    cursor: workflow.device_cursor,
-                    revoking_device_id: workflow.revoking_device_id,
-                    focused: workflow.focus == DevicesFocus::Devices,
-                    bp,
-                    now_utc,
-                    theme,
-                },
-            );
-            render_trash_pane(
-                frame,
-                right,
-                &TrashPaneCtx {
-                    entries: &trash_entries,
-                    cursor: workflow.trash_cursor,
-                    busy_track: workflow.trash_busy_track,
-                    focused: workflow.focus == DevicesFocus::Trash,
-                    bp,
-                    theme,
-                },
-            );
+            render_devices_pane(frame, left, &devices_ctx);
+            render_trash_pane(frame, right, &trash_ctx);
         }
         Breakpoint::Medium => {
             let [top, bottom] = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Percentage(52), Constraint::Percentage(48)])
                 .areas(content_area);
-            render_devices_pane(
-                frame,
-                top,
-                &DevicesPaneCtx {
-                    fleet,
-                    fleet_refresh,
-                    current_device_id: data.device_id,
-                    cursor: workflow.device_cursor,
-                    revoking_device_id: workflow.revoking_device_id,
-                    focused: workflow.focus == DevicesFocus::Devices,
-                    bp,
-                    now_utc,
-                    theme,
-                },
-            );
-            render_trash_pane(
-                frame,
-                bottom,
-                &TrashPaneCtx {
-                    entries: &trash_entries,
-                    cursor: workflow.trash_cursor,
-                    busy_track: workflow.trash_busy_track,
-                    focused: workflow.focus == DevicesFocus::Trash,
-                    bp,
-                    theme,
-                },
-            );
+            render_devices_pane(frame, top, &devices_ctx);
+            render_trash_pane(frame, bottom, &trash_ctx);
         }
         Breakpoint::Narrow | Breakpoint::TooSmall => {
             let [tabs_rect, pane_rect] = Layout::default()
@@ -173,37 +147,12 @@ pub fn render_devices_view(frame: &mut Frame<'_>, area: Rect, ctx: &DevicesViewR
                         theme.ink_muted
                     },
                 ),
-                Span::styled("  [Tab / [ ]]", theme.ink_muted),
+                Span::styled("  [Tab / h l / [ ]]", theme.ink_muted),
             ]);
             frame.render_widget(Paragraph::new(tabs), tabs_rect);
             match workflow.focus {
-                DevicesFocus::Devices => render_devices_pane(
-                    frame,
-                    pane_rect,
-                    &DevicesPaneCtx {
-                        fleet,
-                        fleet_refresh,
-                        current_device_id: data.device_id,
-                        cursor: workflow.device_cursor,
-                        revoking_device_id: workflow.revoking_device_id,
-                        focused: true,
-                        bp,
-                        now_utc,
-                        theme,
-                    },
-                ),
-                DevicesFocus::Trash => render_trash_pane(
-                    frame,
-                    pane_rect,
-                    &TrashPaneCtx {
-                        entries: &trash_entries,
-                        cursor: workflow.trash_cursor,
-                        busy_track: workflow.trash_busy_track,
-                        focused: true,
-                        bp,
-                        theme,
-                    },
-                ),
+                DevicesFocus::Devices => render_devices_pane(frame, pane_rect, &devices_ctx),
+                DevicesFocus::Trash => render_trash_pane(frame, pane_rect, &trash_ctx),
             }
         }
     }

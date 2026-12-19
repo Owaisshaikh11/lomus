@@ -347,7 +347,7 @@ pub enum AppMessage {
     TrashTrackRestored {
         request_id: u64,
         label: String,
-        result: Result<(), String>,
+        result: Result<Vec<String>, String>,
         refreshed: Option<Result<LibraryData, String>>,
     },
     TrashEntryPurged {
@@ -945,11 +945,9 @@ impl TuiApp {
                 None
             }
             AppMessage::SeedReconcilePlanned { request_id, result } => {
-                if self.devices_view.seed_request_id != Some(request_id) {
+                if !self.devices_view.take_seed_scan_if_current(request_id) {
                     return None;
                 }
-                self.devices_view.seed_scanning = false;
-                self.devices_view.seed_request_id = None;
                 match result {
                     Ok(plan) => {
                         let summary = self.sync.set_pending_reconcile_plan(*plan);
@@ -959,8 +957,7 @@ impl TuiApp {
                         });
                     }
                     Err(err) => {
-                        let msg = format!("Seed Reconciliation scan failed: {err}");
-                        self.devices_view.last_error = Some(msg.clone());
+                        let msg = self.devices_view.on_seed_scan_failed(&err);
                         self.set_error_notice(msg);
                     }
                 }
@@ -972,16 +969,8 @@ impl TuiApp {
                 refreshed,
                 ..
             } => {
-                let ok = result.is_ok();
-                let msg = self.devices_view.on_restore_finished(&label, result);
-                if let Some(Ok(new_data)) = refreshed {
-                    self.apply_library_data(new_data);
-                }
-                if ok {
-                    self.set_info_notice(msg);
-                } else {
-                    self.set_error_notice(msg);
-                }
+                let (ok, msg) = self.devices_view.on_restore_finished(&label, result);
+                self.finish_trash_op(ok, msg, refreshed);
                 None
             }
             AppMessage::TrashEntryPurged {
@@ -990,16 +979,8 @@ impl TuiApp {
                 refreshed,
                 ..
             } => {
-                let ok = result.is_ok();
-                let msg = self.devices_view.on_purge_finished(&label, result);
-                if let Some(Ok(new_data)) = refreshed {
-                    self.apply_library_data(new_data);
-                }
-                if ok {
-                    self.set_info_notice(msg);
-                } else {
-                    self.set_error_notice(msg);
-                }
+                let (ok, msg) = self.devices_view.on_purge_finished(&label, result);
+                self.finish_trash_op(ok, msg, refreshed);
                 None
             }
         }
@@ -1273,6 +1254,12 @@ impl TuiApp {
                 return None;
             }
             KeyCode::Char('s') if !is_repeat => {
+                if self.devices_view.seed_scanning {
+                    self.set_info_notice(
+                        "Seed Reconciliation scan in progress — wait or press Esc to cancel",
+                    );
+                    return None;
+                }
                 return self.trigger_sync();
             }
             _ => {}
@@ -1521,6 +1508,22 @@ impl TuiApp {
         }
     }
 
+    fn finish_trash_op(
+        &mut self,
+        ok: bool,
+        msg: String,
+        refreshed: Option<Result<LibraryData, String>>,
+    ) {
+        if let Some(Ok(new_data)) = refreshed {
+            self.apply_library_data(new_data);
+        }
+        if ok {
+            self.set_info_notice(msg);
+        } else {
+            self.set_error_notice(msg);
+        }
+    }
+
     fn apply_devices_view_action(&mut self, action: DevicesViewAction) -> Option<AppEffect> {
         match action {
             DevicesViewAction::None => None,
@@ -1571,14 +1574,25 @@ impl TuiApp {
                     self.set_error_notice("Device not initialized — run lomus init or lomus pair");
                     return None;
                 }
+                if self.sync.is_in_flight() {
+                    self.set_info_notice(
+                        "Sync already in progress — wait before starting Seed Reconciliation",
+                    );
+                    return None;
+                }
                 let req = self.alloc_request_id();
-                self.devices_view.seed_scanning = true;
-                self.devices_view.seed_request_id = Some(req);
-                self.devices_view.last_notice = None;
+                let cancel = SyncCancelToken::new();
+                self.devices_view.begin_seed_scan(req, cancel.clone());
                 Some(AppEffect::PlanSeedReconcile {
                     request_id: req,
-                    cancel: SyncCancelToken::new(),
+                    cancel,
                 })
+            }
+            DevicesViewAction::CancelSeedReconcile => {
+                if let Some(msg) = self.devices_view.cancel_seed_scan() {
+                    self.set_info_notice(msg);
+                }
+                None
             }
             DevicesViewAction::RefreshFleet => self.trigger_fleet_refresh(),
             DevicesViewAction::RestoreTrash {
