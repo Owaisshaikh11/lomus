@@ -187,7 +187,33 @@ pub fn help_lines_with_onboarding(
         }
         ActiveView::DevicesAndTrash => {
             lines.push(section("DEVICES & TRASH VIEW (4)"));
-            lines.push(row("s", "Refresh fleet & Catalog sync state"));
+            lines.push(row(
+                "Tab / h / l / [ ]",
+                "Switch between Paired Devices and .lomus/trash/",
+            ));
+            lines.push(row("j / k / ↑ / ↓", "Move selection in active pane"));
+            lines.push(row(
+                "p",
+                "Mint single-use pairing code & display terminal QR",
+            ));
+            lines.push(row(
+                "x",
+                "Revoke selected paired Device (with confirmation)",
+            ));
+            lines.push(row(
+                "R",
+                "Scan & preview USB/SSD Seed Reconciliation before mutating",
+            ));
+            lines.push(row("f", "Refresh paired Devices roster"));
+            lines.push(row(
+                "r",
+                "Restore selected .lomus/trash/ Track to Playlist(s)",
+            ));
+            lines.push(row(
+                "D",
+                "Purge selected .lomus/trash/ file now (with confirmation)",
+            ));
+            lines.push(row("s", "Run Catalog sync in-place"));
             lines.push(row("1..4", "Switch top-level view"));
             lines.push(Line::default());
         }

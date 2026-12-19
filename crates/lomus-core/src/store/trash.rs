@@ -65,6 +65,35 @@ impl LocalStore {
         }
         Ok(purged)
     }
+
+    /// Immediately purges a single quarantined entry from `<Library Root>/.lomus/trash/` and SQLite.
+    ///
+    /// Returns `Ok(false)` if no row exists for `track_id`, `Ok(true)` once both the file (or
+    /// already-missing file) and SQLite row are removed, or an explicit error if the file cannot be
+    /// removed (e.g. a sharing violation or permission error).
+    pub fn purge_local_trash_entry(
+        &self,
+        track_id: Uuid,
+        library_root: &Path,
+        fs_ops: &dyn FsOps,
+    ) -> Result<bool, CoreError> {
+        let Some(entry) = self.get_local_trash_for_track(track_id)? else {
+            return Ok(false);
+        };
+        let abs_path = library_root.join(&entry.trash_relative_path);
+        let (res, _) = retry_on_sharing_violation(fs_ops, || fs_ops.remove_file(&abs_path));
+        match res {
+            Ok(()) => {
+                self.remove_local_trash_for_track(entry.track_id)?;
+                Ok(true)
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                self.remove_local_trash_for_track(entry.track_id)?;
+                Ok(true)
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
 }
 
 pub(crate) fn list_local_trash_conn(conn: &Connection) -> Result<Vec<LocalTrashEntry>, CoreError> {
@@ -197,4 +226,118 @@ pub(crate) fn remove_local_trash_tx(conn: &Connection, track_id: Uuid) -> Result
         params![track_id.to_string()],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fs_ops::RealFsOps;
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct LockingFsOps {
+        attempts: AtomicUsize,
+    }
+
+    impl FsOps for LockingFsOps {
+        fn rename_file(&self, from: &Path, to: &Path) -> io::Result<()> {
+            RealFsOps.rename_file(from, to)
+        }
+        fn rename_dir(&self, from: &Path, to: &Path) -> io::Result<()> {
+            RealFsOps.rename_dir(from, to)
+        }
+        fn remove_file(&self, _path: &Path) -> io::Result<()> {
+            self.attempts.fetch_add(1, Ordering::Relaxed);
+            Err(io::Error::from_raw_os_error(32))
+        }
+        fn is_sharing_violation(&self, err: &io::Error) -> bool {
+            err.raw_os_error() == Some(32)
+        }
+        fn retry_delays(&self) -> Vec<std::time::Duration> {
+            vec![std::time::Duration::ZERO]
+        }
+    }
+
+    fn sample_entry(track_id: Uuid, rel: &str) -> LocalTrashEntry {
+        LocalTrashEntry {
+            trash_id: 0,
+            track_id,
+            codec: "flac".to_string(),
+            stream_hash: "abc".repeat(16),
+            original_relative_path: "Synthwave/Test.flac".to_string(),
+            trash_relative_path: rel.to_string(),
+            byte_size: 42,
+            trashed_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn purge_local_trash_entry_removes_file_and_row_or_reports_lock() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LocalStore::open(dir.path().join("lomus.db")).expect("open store");
+        let lib = dir.path().join("music");
+        let trash_dir = lib.join(".lomus/trash");
+        fs::create_dir_all(&trash_dir).expect("create trash dir");
+
+        // Missing row returns Ok(false).
+        assert!(
+            !store
+                .purge_local_trash_entry(Uuid::new_v4(), &lib, &RealFsOps)
+                .expect("missing ok")
+        );
+
+        // Present file is deleted and SQLite row is cleared.
+        let tid = Uuid::new_v4();
+        let rel = ".lomus/trash/t1.flac";
+        fs::write(lib.join(rel), b"audio").expect("write trash");
+        store
+            .record_local_trash(&sample_entry(tid, rel))
+            .expect("record");
+        assert!(
+            store
+                .purge_local_trash_entry(tid, &lib, &RealFsOps)
+                .expect("purge ok")
+        );
+        assert!(!lib.join(rel).exists());
+        assert!(store.get_local_trash_for_track(tid).expect("get").is_none());
+
+        // Already-missing file clears stale row and returns Ok(true).
+        let tid2 = Uuid::new_v4();
+        store
+            .record_local_trash(&sample_entry(tid2, ".lomus/trash/gone.flac"))
+            .expect("record2");
+        assert!(
+            store
+                .purge_local_trash_entry(tid2, &lib, &RealFsOps)
+                .expect("purge missing file ok")
+        );
+        assert!(
+            store
+                .get_local_trash_for_track(tid2)
+                .expect("get2")
+                .is_none()
+        );
+
+        // Sharing violation returns explicit error and keeps row + file.
+        let tid3 = Uuid::new_v4();
+        let rel3 = ".lomus/trash/locked.flac";
+        fs::write(lib.join(rel3), b"locked").expect("write locked");
+        store
+            .record_local_trash(&sample_entry(tid3, rel3))
+            .expect("record3");
+        let locker = LockingFsOps {
+            attempts: AtomicUsize::new(0),
+        };
+        let err = store
+            .purge_local_trash_entry(tid3, &lib, &locker)
+            .expect_err("lock must error");
+        assert!(err.to_string().contains("32") || locker.attempts.load(Ordering::Relaxed) >= 1);
+        assert!(lib.join(rel3).exists());
+        assert!(
+            store
+                .get_local_trash_for_track(tid3)
+                .expect("get3")
+                .is_some()
+        );
+    }
 }

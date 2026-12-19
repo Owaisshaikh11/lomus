@@ -4,6 +4,7 @@ use super::devices::{
 };
 use super::hygiene::{
     consolidate_duplicates, ignore_duplicate_pair, remove_duplicate_ignore, restore_trashed_track,
+    restore_trashed_track_to_playlists,
 };
 use super::progress::{SyncCancelToken, SyncObserver, SyncReporter};
 use super::push::{
@@ -420,6 +421,26 @@ impl SyncSession {
     /// Reversibly restores a trashed **Track** using the session's `FsOps` and `CatalogRemote`.
     pub async fn restore_trashed_track(&self, track_id: Uuid) -> Result<Track, CoreError> {
         restore_trashed_track(&self.inner, track_id).await
+    }
+
+    /// Reversibly restores a trashed **Track** and optionally adds it to explicit target **Playlists**
+    /// (for example when the original **Playlist** was deleted).
+    pub async fn restore_trashed_track_to_playlists(
+        &self,
+        track_id: Uuid,
+        target_playlist_ids: &[Uuid],
+    ) -> Result<crate::domain::RestoreTrashedTrackResult, CoreError> {
+        restore_trashed_track_to_playlists(&self.inner, track_id, target_playlist_ids).await
+    }
+
+    /// Immediately purges a single quarantined **Track** file from `<Library Root>/.lomus/trash/`
+    /// and its `local_trash` index row.
+    pub fn purge_trashed_track_now(&self, track_id: Uuid) -> Result<bool, CoreError> {
+        self.inner.store.purge_local_trash_entry(
+            track_id,
+            &self.inner.library_root,
+            self.inner.fs_ops.as_ref(),
+        )
     }
 
     /// Scans `<Library Root>/<Playlist>/<Track>` audio entries using the session's `FsOps`.

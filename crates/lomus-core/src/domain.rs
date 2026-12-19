@@ -584,3 +584,11 @@ pub struct RenameTrackFilenameResult {
     pub disambiguated: bool,
     pub warnings: Vec<String>,
 }
+
+/// Result returned by [`crate::SyncSession::restore_trashed_track_to_playlists`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreTrashedTrackResult {
+    pub track: Track,
+    pub restored_from_local_trash: bool,
+    pub warnings: Vec<String>,
+}
