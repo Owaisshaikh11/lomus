@@ -418,6 +418,7 @@ impl CatalogRemote for MemoryCatalogRemote {
             self.with_authed(RemoteMethod::ListDevices, |state| {
                 Ok(DevicesListResponse {
                     devices: state.list_active_devices(),
+                    current_seq: Some(state.current_seq()),
                 })
             })
         })

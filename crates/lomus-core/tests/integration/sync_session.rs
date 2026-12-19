@@ -254,6 +254,7 @@ impl CatalogRemote for SpyCatalogRemote {
             state.lock().unwrap().calls.push("list_devices");
             Ok(DevicesListResponse {
                 devices: Vec::new(),
+                current_seq: None,
             })
         })
     }
@@ -275,6 +276,7 @@ impl CatalogRemote for SpyCatalogRemote {
                 last_pulled_seq: 0,
                 last_sync_at: None,
                 pending_blob_deliveries: 0,
+                pending_blob_bytes: 0,
                 last_seen_ip: None,
                 created_at: None,
             })
@@ -315,6 +317,7 @@ impl CatalogRemote for SpyCatalogRemote {
                 last_pulled_seq: 0,
                 last_sync_at: None,
                 pending_blob_deliveries: 0,
+                pending_blob_bytes: 0,
                 last_seen_ip: None,
                 created_at: None,
             })

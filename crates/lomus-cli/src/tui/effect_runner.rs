@@ -6,15 +6,20 @@ use super::onboarding::{
 };
 use super::ports::resolve_track_local_path;
 use super::state::LibraryData;
+use super::sync_view::FleetSnapshot;
+use chrono::Utc;
 use lomus_core::{
-    CoreError, InitOptions, PairOptions, SyncObserver, SyncProgressEvent, SyncSession,
-    build_pairing_uri, cover_art_from_file, parse_image_dimensions,
+    CoreError, DiscoverySource, InitOptions, PairOptions, ServeOptions, ServeSession, SyncObserver,
+    SyncProgressEvent, SyncSession, build_pairing_uri, cover_art_from_file, parse_image_dimensions,
 };
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use tokio::sync::{Notify, mpsc};
+use std::time::Duration;
+use tokio::sync::{Mutex, Notify, mpsc};
+use uuid::Uuid;
 
 /// Summary of messages processed while draining [`TuiEffectRunner`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,6 +58,7 @@ pub struct TuiEffectRunner {
     stream_progress: bool,
     in_flight: Arc<AtomicUsize>,
     idle_notify: Arc<Notify>,
+    active_serve: Arc<Mutex<Option<ServeSession>>>,
 }
 
 impl TuiEffectRunner {
@@ -66,6 +72,15 @@ impl TuiEffectRunner {
             stream_progress: true,
             in_flight: Arc::new(AtomicUsize::new(0)),
             idle_notify: Arc::new(Notify::new()),
+            active_serve: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Gracefully shuts down any active LAN P2P [`ServeSession`] before exiting.
+    pub async fn shutdown_active_serve(&self) {
+        let session = self.active_serve.lock().await.take();
+        if let Some(session) = session {
+            session.shutdown().await;
         }
     }
 
@@ -88,7 +103,14 @@ impl TuiEffectRunner {
             idle_notify: Arc::clone(&self.idle_notify),
         };
         let progress_tx = self.stream_progress.then_some(&self.tx);
-        spawn_effect_with_guard(&self.backend, &self.tx, progress_tx, effect, guard);
+        spawn_effect_with_guard(
+            &self.backend,
+            &self.tx,
+            progress_tx,
+            Arc::clone(&self.active_serve),
+            effect,
+            guard,
+        );
     }
 
     /// Spawns `effect` if `Some`.
@@ -180,6 +202,7 @@ fn spawn_effect_with_guard(
     backend: &TuiBackend,
     tx: &mpsc::UnboundedSender<AppMessage>,
     progress_tx: Option<&mpsc::UnboundedSender<AppMessage>>,
+    active_serve: Arc<Mutex<Option<ServeSession>>>,
     effect: AppEffect,
     guard: InFlightGuard,
 ) {
@@ -394,8 +417,87 @@ fn spawn_effect_with_guard(
                 .await;
                 let _ = tx.send(AppMessage::ExternalHandoffFinished { request_id, result });
             }
+            AppEffect::RefreshFleet { request_id } => {
+                let result = refresh_fleet_snapshot(&backend).await;
+                let _ = tx.send(AppMessage::FleetRefreshed { request_id, result });
+            }
+            AppEffect::StartLanServe { request_id } => {
+                let result = start_lan_serve_effect(&backend, &active_serve).await;
+                let _ = tx.send(AppMessage::LanServeStarted { request_id, result });
+            }
+            AppEffect::StopLanServe { request_id } => {
+                let session = active_serve.lock().await.take();
+                let addr = if let Some(session) = session {
+                    let local_addr = session.local_addr;
+                    session.shutdown().await;
+                    Some(local_addr)
+                } else {
+                    None
+                };
+                let _ = tx.send(AppMessage::LanServeStopped {
+                    request_id,
+                    result: Ok(addr),
+                });
+            }
         }
     });
+}
+
+async fn refresh_fleet_snapshot(backend: &TuiBackend) -> Result<FleetSnapshot, String> {
+    let session = backend.open_session().map_err(|e| e.to_string())?;
+    let fleet = session
+        .list_devices_with_seq()
+        .await
+        .map_err(|e| e.to_string())?;
+    let discover_session = session.clone();
+    let discovered = tokio::task::spawn_blocking(move || {
+        discover_session
+            .discover_lan_devices(Duration::from_millis(600))
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    let mut lan_devices: HashMap<Uuid, DiscoverySource> = HashMap::new();
+    for dev in discovered {
+        lan_devices.insert(dev.device_id, dev.source);
+    }
+    Ok(FleetSnapshot {
+        devices: fleet.devices,
+        current_seq: fleet.current_seq,
+        lan_devices,
+        fetched_at: Utc::now(),
+    })
+}
+
+async fn start_lan_serve_effect(
+    backend: &TuiBackend,
+    active_serve: &Arc<Mutex<Option<ServeSession>>>,
+) -> Result<(std::net::SocketAddr, String, Option<String>), String> {
+    let mut guard = active_serve.lock().await;
+    if let Some(existing) = guard.as_ref() {
+        return Ok((
+            existing.local_addr,
+            existing.fingerprint.clone(),
+            existing.advertised_p2p_addr.clone(),
+        ));
+    }
+    let session = backend.open_session().map_err(|e| e.to_string())?;
+    let serve = session
+        .start_serve_session(ServeOptions {
+            bind_addr: "0.0.0.0:0".parse().expect("valid socket addr"),
+            advertise_addr: None,
+            enable_mdns: true,
+            register_tailscale_fallback: true,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    let meta = (
+        serve.local_addr,
+        serve.fingerprint.clone(),
+        serve.advertised_p2p_addr.clone(),
+    );
+    *guard = Some(serve);
+    Ok(meta)
 }
 
 async fn run_external_handoff<F>(

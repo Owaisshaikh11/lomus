@@ -8,6 +8,7 @@ pub mod shell;
 pub mod state;
 pub mod sync_coordinator;
 pub mod sync_progress;
+pub mod sync_view;
 pub mod text;
 pub mod theme;
 pub mod wordmark;
@@ -21,5 +22,9 @@ pub use ports::{
     ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher,
     resolve_track_local_path,
 };
-pub use state::{CoverArtSummary, TrackEditField, TrackFieldEditState};
+pub use state::{CoverArtSummary, HygieneTab, TrackEditField, TrackFieldEditState};
 pub use sync_coordinator::{ActiveSync, SyncCoordinator, SyncOrigin};
+pub use sync_view::{
+    FleetRefreshState, FleetSnapshot, HygieneJumpTarget, LanServeStatus, SyncViewAction,
+    SyncViewFocus, SyncViewWorkflow,
+};

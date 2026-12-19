@@ -12,9 +12,10 @@ use super::ports::{
 };
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
-    ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, Notice,
+    ActiveView, Breakpoint, HygieneTab, InputMode, LibraryData, LibraryPane, ModalKind, Notice,
 };
 use super::sync_coordinator::{SeedReconcileDispatch, SyncCompletion, SyncCoordinator, SyncOrigin};
+use super::sync_view::{FleetSnapshot, LanServeStatus, SyncViewAction, SyncViewWorkflow};
 use super::theme::Theme;
 use crate::credentials::detect_credential_storage_label;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -171,7 +172,8 @@ impl TuiBackend {
         let sync_mode = self.store.get_sync_mode().unwrap_or(SyncMode::LocalOnly);
         let last_pulled_seq = self.store.get_last_pulled_seq()?;
         let pending_outbox_count = self.store.pending_outbox()?.len();
-        let pending_fs_ops_count = self.store.list_pending_fs_ops()?.len();
+        let pending_fs_ops = self.store.list_pending_fs_ops()?;
+        let pending_fs_ops_count = pending_fs_ops.len();
         let local_trash_count = self.store.list_local_trash()?.len();
         let hygiene_summary = self.store.query_hygiene_summary().unwrap_or_default();
         let snapshot = self.store.effective_library_snapshot()?;
@@ -188,6 +190,7 @@ impl TuiBackend {
             last_pulled_seq,
             pending_outbox_count,
             pending_fs_ops_count,
+            pending_fs_ops,
             local_trash_count,
             hygiene_summary,
             snapshot,
@@ -316,6 +319,18 @@ pub enum AppMessage {
         request_id: u64,
         result: Result<String, String>,
     },
+    FleetRefreshed {
+        request_id: u64,
+        result: Result<FleetSnapshot, String>,
+    },
+    LanServeStarted {
+        request_id: u64,
+        result: Result<(std::net::SocketAddr, String, Option<String>), String>,
+    },
+    LanServeStopped {
+        request_id: u64,
+        result: Result<Option<std::net::SocketAddr>, String>,
+    },
 }
 
 /// Outcome returned after picking and applying a replacement Cover Art image.
@@ -393,6 +408,15 @@ pub enum AppEffect {
         request_id: u64,
         local_paths: Vec<String>,
     },
+    RefreshFleet {
+        request_id: u64,
+    },
+    StartLanServe {
+        request_id: u64,
+    },
+    StopLanServe {
+        request_id: u64,
+    },
 }
 
 /// Pure Elm-Architecture model for the Desktop TUI.
@@ -404,9 +428,13 @@ pub struct TuiApp {
     pub(crate) mode: InputMode,
     pub(crate) data: LibraryData,
     library: LibraryWorkflow,
+    sync_view: SyncViewWorkflow,
+    hygiene_tab: HygieneTab,
     pub(crate) latest_snapshot_req_id: u64,
     latest_cover_art_req_id: u64,
     latest_handoff_req_id: u64,
+    latest_fleet_req_id: u64,
+    latest_serve_req_id: u64,
     next_request_id: u64,
     pub(crate) sync: SyncCoordinator,
     pub(crate) notice: Option<Notice>,
@@ -470,9 +498,13 @@ impl TuiApp {
             mode: InputMode::Browse,
             data,
             library: LibraryWorkflow::default(),
+            sync_view: SyncViewWorkflow::new(),
+            hygiene_tab: HygieneTab::default(),
             latest_snapshot_req_id: 0,
             latest_cover_art_req_id: 0,
             latest_handoff_req_id: 0,
+            latest_fleet_req_id: 0,
+            latest_serve_req_id: 0,
             next_request_id: 1,
             sync: SyncCoordinator::default(),
             notice: None,
@@ -555,10 +587,12 @@ impl TuiApp {
         }
         let shell_state = ShellRenderState {
             active_view: self.active_view,
+            hygiene_tab: self.hygiene_tab,
             data: &self.data,
             mode: &self.mode,
             theme: self.theme,
             library: &self.library,
+            sync_view: &self.sync_view,
             sync_in_flight: self.sync.is_in_flight(),
             sync_progress: self.sync.progress(),
             notice: self.notice.as_ref(),
@@ -620,6 +654,14 @@ impl TuiApp {
 
     pub fn library(&self) -> &LibraryWorkflow {
         &self.library
+    }
+
+    pub fn sync_view(&self) -> &SyncViewWorkflow {
+        &self.sync_view
+    }
+
+    pub fn hygiene_tab(&self) -> HygieneTab {
+        self.hygiene_tab
     }
 
     pub fn is_batch_mode(&self) -> bool {
@@ -689,6 +731,9 @@ impl TuiApp {
                 probe,
             } => {
                 self.apply_sync_outcome(request_id, result, refreshed, probe);
+                if self.active_view == ActiveView::SyncAndServe && self.data.initialized {
+                    return self.trigger_fleet_refresh();
+                }
                 None
             }
             AppMessage::LibraryRootProbed { request_id, probe } => {
@@ -786,6 +831,45 @@ impl TuiApp {
                         self.set_error_notice(err.clone());
                         self.library.set_inspector_footer(Some(Notice::error(err)));
                     }
+                }
+                None
+            }
+            AppMessage::FleetRefreshed { request_id, result } => {
+                if request_id < self.latest_fleet_req_id {
+                    return None;
+                }
+                self.sync_view.apply_refresh_result(result);
+                None
+            }
+            AppMessage::LanServeStarted { request_id, result } => {
+                if request_id < self.latest_serve_req_id {
+                    return None;
+                }
+                match result {
+                    Ok((local_addr, fingerprint, advertised_addr)) => {
+                        self.sync_view.serve_status = LanServeStatus::Active {
+                            local_addr,
+                            fingerprint,
+                            advertised_addr,
+                        };
+                        self.set_info_notice(format!("LAN P2P serving on {local_addr}"));
+                    }
+                    Err(err) => {
+                        self.sync_view.serve_status = LanServeStatus::Stopped;
+                        self.set_error_notice(format!("LAN serve failed: {err}"));
+                    }
+                }
+                None
+            }
+            AppMessage::LanServeStopped { request_id, result } => {
+                if request_id < self.latest_serve_req_id {
+                    return None;
+                }
+                self.sync_view.serve_status = LanServeStatus::Stopped;
+                match result {
+                    Ok(Some(addr)) => self.set_info_notice(format!("Stopped LAN serve on {addr}")),
+                    Ok(None) => {}
+                    Err(err) => self.set_error_notice(format!("LAN stop error: {err}")),
                 }
                 None
             }
@@ -1049,7 +1133,12 @@ impl TuiApp {
             }
             KeyCode::Char(d @ ('1' | '2' | '3' | '4')) if !is_repeat => {
                 if let Some(view) = ActiveView::from_digit(d) {
+                    let entering_sync = view == ActiveView::SyncAndServe
+                        && self.active_view != ActiveView::SyncAndServe;
                     self.active_view = view;
+                    if entering_sync && self.data.initialized {
+                        return self.trigger_fleet_refresh();
+                    }
                 }
                 return None;
             }
@@ -1057,6 +1146,11 @@ impl TuiApp {
                 return self.trigger_sync();
             }
             _ => {}
+        }
+
+        if self.active_view == ActiveView::SyncAndServe {
+            let action = self.sync_view.handle_browse_key(key, self.data.sync_mode);
+            return self.apply_sync_view_action(action);
         }
 
         if self.active_view != ActiveView::Library {
@@ -1211,6 +1305,64 @@ impl TuiApp {
             cancel,
         })
     }
+
+    fn trigger_fleet_refresh(&mut self) -> Option<AppEffect> {
+        if !self.data.initialized {
+            self.set_error_notice("Device not initialized — run lomus init or lomus pair");
+            return None;
+        }
+        let req = self.alloc_request_id();
+        self.latest_fleet_req_id = req;
+        self.sync_view.begin_refresh();
+        Some(AppEffect::RefreshFleet { request_id: req })
+    }
+
+    fn toggle_lan_serve(&mut self) -> Option<AppEffect> {
+        if !self.data.initialized {
+            self.set_error_notice("Device not initialized — run lomus init or lomus pair");
+            return None;
+        }
+        if self.sync_view.serve_status.is_transitioning() {
+            return None;
+        }
+        let req = self.alloc_request_id();
+        self.latest_serve_req_id = req;
+        if self.sync_view.serve_status.is_active() {
+            self.sync_view.serve_status = LanServeStatus::Stopping;
+            Some(AppEffect::StopLanServe { request_id: req })
+        } else {
+            self.sync_view.serve_status = LanServeStatus::Starting;
+            Some(AppEffect::StartLanServe { request_id: req })
+        }
+    }
+
+    fn apply_sync_view_action(&mut self, action: SyncViewAction) -> Option<AppEffect> {
+        match action {
+            SyncViewAction::None => None,
+            SyncViewAction::PersistSyncMode(new_mode) => {
+                match self.backend.store.set_sync_mode(new_mode) {
+                    Ok(()) => {
+                        self.data.sync_mode = new_mode;
+                        self.set_info_notice(format!(
+                            "Sync Mode set to {}",
+                            super::sync_view::sync_mode_label(new_mode)
+                        ));
+                    }
+                    Err(err) => {
+                        self.set_error_notice(format!("Failed saving Sync Mode: {err}"));
+                    }
+                }
+                None
+            }
+            SyncViewAction::RefreshFleet => self.trigger_fleet_refresh(),
+            SyncViewAction::ToggleLanServe => self.toggle_lan_serve(),
+            SyncViewAction::JumpToHygiene(tab) => {
+                self.hygiene_tab = tab;
+                self.active_view = ActiveView::Hygiene;
+                None
+            }
+        }
+    }
 }
 
 /// Runs the production interactive TUI inside `ratatui::run` + async crossterm event stream.
@@ -1285,6 +1437,7 @@ async fn run_tui_loop(
         }
     }
 
+    runner.shutdown_active_serve().await;
     Ok(())
 }
 

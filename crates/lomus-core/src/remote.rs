@@ -926,6 +926,7 @@ mod tests {
             last_pulled_seq: 0,
             last_sync_at: None,
             pending_blob_deliveries: 0,
+            pending_blob_bytes: 0,
             last_seen_ip: None,
             created_at: Some(now),
         };
@@ -1093,6 +1094,7 @@ mod tests {
 
         let list_body = serde_json::to_string(&DevicesListResponse {
             devices: vec![sample_device.clone()],
+            current_seq: Some(3),
         })
         .unwrap();
         let (url, h) = spawn_mock_http_server("200 OK", list_body).await;

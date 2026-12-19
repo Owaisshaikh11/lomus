@@ -212,13 +212,19 @@ async fn register_device_tx(
     })
 }
 
-/// `GET /devices` — lists active **Devices** and their registered TLS fingerprints / P2P endpoints.
+/// `GET /devices` — lists active **Devices**, their TLS fingerprints / P2P endpoints, and authoritative **Catalog** `seq`.
 pub async fn list_devices(
     State(state): State<AppState>,
     _device: AuthenticatedDevice,
 ) -> Result<Json<DevicesListResponse>, ServerError> {
+    let mut tx = state.pool.begin().await?;
+    let (_, current_seq) = crate::routes::catalog::current_catalog_seq(&mut tx).await?;
+    tx.commit().await?;
     let devices = query_active_devices(&state.pool, None).await?;
-    Ok(Json(DevicesListResponse { devices }))
+    Ok(Json(DevicesListResponse {
+        devices,
+        current_seq: Some(current_seq),
+    }))
 }
 
 /// `POST /devices/endpoint` — updates the calling **Device**'s `tls_fingerprint` and/or `p2p_addr`.
@@ -420,7 +426,23 @@ async fn query_active_devices(
                  FROM blob_deliveries bd
                  WHERE bd.device_id = d.device_id
                    AND bd.state = 'pending'
-             ), 0)::BIGINT AS \"pending_blob_deliveries!\"
+             ), 0)::BIGINT AS \"pending_blob_deliveries!\",
+             COALESCE((
+                 SELECT SUM(
+                     CASE
+                         WHEN bd.blob_kind = 'track' THEN COALESCE(t.byte_size, 0)
+                         WHEN bd.blob_kind = 'cover_art' THEN COALESCE(c.byte_size, 0)
+                         ELSE 0
+                     END
+                 )
+                 FROM blob_deliveries bd
+                 LEFT JOIN tracks t
+                   ON bd.blob_kind = 'track' AND t.track_id::text = bd.blob_id
+                 LEFT JOIN cover_art_blobs c
+                   ON bd.blob_kind = 'cover_art' AND c.art_hash = bd.blob_id
+                 WHERE bd.device_id = d.device_id
+                   AND bd.state = 'pending'
+             ), 0)::BIGINT AS \"pending_blob_bytes!\"
          FROM devices d
          LEFT JOIN device_sync_state s ON s.device_id = d.device_id
          WHERE d.revoked_at IS NULL
@@ -442,6 +464,7 @@ async fn query_active_devices(
             last_pulled_seq: row.last_pulled_seq,
             last_sync_at: row.last_sync_at,
             pending_blob_deliveries: row.pending_blob_deliveries,
+            pending_blob_bytes: row.pending_blob_bytes,
             last_seen_ip: row.last_seen_ip,
             created_at: Some(row.created_at),
         })

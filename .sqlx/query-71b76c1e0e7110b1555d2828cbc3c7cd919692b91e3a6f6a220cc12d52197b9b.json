@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n             d.device_id,\n             d.name,\n             d.platform,\n             d.tls_fingerprint,\n             d.created_at,\n             s.p2p_addr,\n             COALESCE(s.last_pulled_seq, 0)::BIGINT AS \"last_pulled_seq!\",\n             s.last_sync_at,\n             s.last_seen_ip,\n             COALESCE((\n                 SELECT COUNT(*)\n                 FROM blob_deliveries bd\n                 WHERE bd.device_id = d.device_id\n                   AND bd.state = 'pending'\n             ), 0)::BIGINT AS \"pending_blob_deliveries!\"\n         FROM devices d\n         LEFT JOIN device_sync_state s ON s.device_id = d.device_id\n         WHERE d.revoked_at IS NULL\n           AND ($1::uuid IS NULL OR d.device_id = $1)\n         ORDER BY d.created_at ASC",
+  "query": "SELECT\n             d.device_id,\n             d.name,\n             d.platform,\n             d.tls_fingerprint,\n             d.created_at,\n             s.p2p_addr,\n             COALESCE(s.last_pulled_seq, 0)::BIGINT AS \"last_pulled_seq!\",\n             s.last_sync_at,\n             s.last_seen_ip,\n             COALESCE((\n                 SELECT COUNT(*)\n                 FROM blob_deliveries bd\n                 WHERE bd.device_id = d.device_id\n                   AND bd.state = 'pending'\n             ), 0)::BIGINT AS \"pending_blob_deliveries!\",\n             COALESCE((\n                 SELECT SUM(\n                     CASE\n                         WHEN bd.blob_kind = 'track' THEN COALESCE(t.byte_size, 0)\n                         WHEN bd.blob_kind = 'cover_art' THEN COALESCE(c.byte_size, 0)\n                         ELSE 0\n                     END\n                 )\n                 FROM blob_deliveries bd\n                 LEFT JOIN tracks t\n                   ON bd.blob_kind = 'track' AND t.track_id::text = bd.blob_id\n                 LEFT JOIN cover_art_blobs c\n                   ON bd.blob_kind = 'cover_art' AND c.art_hash = bd.blob_id\n                 WHERE bd.device_id = d.device_id\n                   AND bd.state = 'pending'\n             ), 0)::BIGINT AS \"pending_blob_bytes!\"\n         FROM devices d\n         LEFT JOIN device_sync_state s ON s.device_id = d.device_id\n         WHERE d.revoked_at IS NULL\n           AND ($1::uuid IS NULL OR d.device_id = $1)\n         ORDER BY d.created_at ASC",
   "describe": {
     "columns": [
       {
@@ -102,6 +102,12 @@
         "name": "pending_blob_deliveries!",
         "type_info": "Int8",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "pending_blob_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -119,8 +125,9 @@
       null,
       true,
       true,
+      null,
       null
     ]
   },
-  "hash": "f5578fce5dfaec9d69c8a1d847119bfc9444736f5ca18741696134392c447355"
+  "hash": "71b76c1e0e7110b1555d2828cbc3c7cd919692b91e3a6f6a220cc12d52197b9b"
 }

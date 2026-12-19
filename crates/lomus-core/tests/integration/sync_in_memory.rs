@@ -475,12 +475,15 @@ async fn seed_reconciliation_confirm_hook_accept_and_decline() {
     );
     assert!(!seed_file.exists());
 
-    let devices = dev_b.session.list_devices().await.unwrap();
-    let info_b = devices
+    let fleet = dev_b.session.list_devices_with_seq().await.unwrap();
+    assert!(fleet.current_seq.is_some_and(|seq| seq > 0));
+    let info_b = fleet
+        .devices
         .into_iter()
         .find(|d| d.device_id == dev_b.device_id)
         .unwrap();
     assert_eq!(info_b.pending_blob_deliveries, 0);
+    assert_eq!(info_b.pending_blob_bytes, 0);
 }
 
 #[tokio::test]

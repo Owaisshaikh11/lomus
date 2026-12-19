@@ -1,6 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lomus_core::{
-    HygieneSummary, LibrarySnapshot, Playlist, SeedReconcileSummary, SyncMode, Track,
+    HygieneSummary, LibrarySnapshot, PendingFsOp, Playlist, SeedReconcileSummary, SyncMode, Track,
     sanitize_canonical_filename, sanitize_playlist_name,
 };
 use std::collections::{BTreeSet, HashMap};
@@ -42,6 +42,27 @@ impl ActiveView {
                 Self::Hygiene => format!("[3] Hygiene({hygiene_count})"),
                 Self::DevicesAndTrash => "[4] Devices".to_string(),
             }
+        }
+    }
+}
+
+/// Sub-tabs inside View `3` (`Hygiene`), targeted directly by View `2` jump links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HygieneTab {
+    #[default]
+    Conflicts,
+    Duplicates,
+    MissingTags,
+    Trash,
+}
+
+impl HygieneTab {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Conflicts => "Conflicts",
+            Self::Duplicates => "Duplicates",
+            Self::MissingTags => "Missing Tags",
+            Self::Trash => "Trash",
         }
     }
 }
@@ -513,6 +534,7 @@ pub struct LibraryData {
     pub last_pulled_seq: i64,
     pub pending_outbox_count: usize,
     pub pending_fs_ops_count: usize,
+    pub pending_fs_ops: Vec<PendingFsOp>,
     pub local_trash_count: usize,
     pub hygiene_summary: HygieneSummary,
     pub snapshot: LibrarySnapshot,
@@ -530,6 +552,7 @@ pub struct LibraryDataParts<'a> {
     pub last_pulled_seq: i64,
     pub pending_outbox_count: usize,
     pub pending_fs_ops_count: usize,
+    pub pending_fs_ops: Vec<PendingFsOp>,
     pub local_trash_count: usize,
     pub hygiene_summary: HygieneSummary,
     pub snapshot: LibrarySnapshot,
@@ -548,6 +571,7 @@ impl LibraryData {
             last_pulled_seq,
             pending_outbox_count,
             pending_fs_ops_count,
+            pending_fs_ops,
             local_trash_count,
             hygiene_summary,
             snapshot,
@@ -665,6 +689,7 @@ impl LibraryData {
             last_pulled_seq,
             pending_outbox_count,
             pending_fs_ops_count,
+            pending_fs_ops,
             local_trash_count,
             hygiene_summary,
             snapshot,
