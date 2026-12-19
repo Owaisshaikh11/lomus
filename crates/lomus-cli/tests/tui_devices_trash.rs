@@ -516,7 +516,7 @@ async fn view4_renders_platform_icons_selection_highlight_and_state_badges() {
     driver_nf.press_and_drain(press(KeyCode::Char('4'))).await;
 
     let (nf_text, nf_buf) = driver_nf.render_frame(120, 40);
-    assert!(nf_text.contains("\u{25a3} Omarchy Box (omarchy) [this device]"));
+    assert!(nf_text.contains("\u{f303} Omarchy Box (omarchy) [this device]"));
     assert!(nf_text.contains("\u{f17a} Work Laptop (windows)"));
     assert!(nf_text.contains("\u{f17b} Pixel Phone (android)"));
     assert!(nf_text.contains("\u{f303} Arch Rig (arch)"));
@@ -526,8 +526,8 @@ async fn view4_renders_platform_icons_selection_highlight_and_state_badges() {
     let icon_cell = nf_buf
         .content
         .iter()
-        .find(|c| c.symbol() == "\u{25a3}")
-        .expect("omarchy icon cell must be rendered");
+        .find(|c| c.symbol() == "\u{f303}")
+        .expect("omarchy arch icon cell must be rendered");
     assert!(icon_cell.modifier.contains(Modifier::REVERSED));
     assert!(icon_cell.modifier.contains(Modifier::BOLD));
 

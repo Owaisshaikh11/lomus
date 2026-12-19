@@ -225,13 +225,13 @@ impl DevicePlatform {
     /// Returns the Nerd Font v3 glyph (when `nerd_fonts` is `true`) or a fixed 5-cell plain
     /// text tag (default).
     ///
-    /// For Omarchy, Nerd Font mode uses `▣` (`U+25A3`) instead of `omarchy.ttf`'s `U+E900`
-    /// because `U+E900` collides with Nerd Fonts v3's `nf-dev-cobol` glyph in terminals.
+    /// For Omarchy, Nerd Font mode uses `nf-linux-archlinux` (`U+F303`) instead of
+    /// `omarchy.ttf`'s `U+E900`, which collides with Nerd Fonts v3's `nf-dev-cobol` glyph in
+    /// terminals.
     pub fn icon(self, nerd_fonts: bool) -> &'static str {
         if nerd_fonts {
             match self {
-                Self::Omarchy => "\u{25a3}",
-                Self::Arch => "\u{f303}",
+                Self::Omarchy | Self::Arch => "\u{f303}",
                 Self::NixOs => "\u{f313}",
                 Self::Debian => "\u{f306}",
                 Self::Ubuntu => "\u{f31b}",
