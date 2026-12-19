@@ -241,6 +241,8 @@ pub struct DeviceInfo {
     #[serde(default)]
     pub pending_blob_deliveries: i64,
     #[serde(default)]
+    pub pending_blob_bytes: i64,
+    #[serde(default)]
     pub last_seen_ip: Option<String>,
     #[serde(default)]
     pub created_at: Option<DateTime<Utc>>,
@@ -265,6 +267,8 @@ pub struct RevokeDeviceResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DevicesListResponse {
     pub devices: Vec<DeviceInfo>,
+    #[serde(default)]
+    pub current_seq: Option<i64>,
 }
 
 /// Request body for `POST /devices/endpoint` updating TLS fingerprint and/or P2P address.

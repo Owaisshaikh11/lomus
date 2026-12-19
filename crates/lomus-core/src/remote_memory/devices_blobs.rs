@@ -63,13 +63,27 @@ impl MemoryCatalogState {
     }
 
     fn device_info_for(&self, rec: &DeviceRecord) -> DeviceInfo {
-        let pending_blob_deliveries = self
-            .blob_deliveries
-            .iter()
-            .filter(|((_, dev_id), state)| {
-                *dev_id == rec.device_id && **state == BlobDeliveryState::Pending
-            })
-            .count() as i64;
+        let mut pending_blob_deliveries: i64 = 0;
+        let mut pending_blob_bytes: i64 = 0;
+        for ((blob_key, dev_id), state) in &self.blob_deliveries {
+            if *dev_id != rec.device_id || *state != BlobDeliveryState::Pending {
+                continue;
+            }
+            pending_blob_deliveries += 1;
+            let bytes = match blob_key.kind {
+                BlobKind::Track => Uuid::parse_str(&blob_key.id)
+                    .ok()
+                    .and_then(|id| self.tracks.get(&id))
+                    .map(|t| t.byte_size)
+                    .unwrap_or(0),
+                BlobKind::CoverArt => self
+                    .cover_art_blobs
+                    .get(&blob_key.id)
+                    .map(|c| c.byte_size)
+                    .unwrap_or(0),
+            };
+            pending_blob_bytes = pending_blob_bytes.saturating_add(bytes);
+        }
         DeviceInfo {
             device_id: rec.device_id,
             name: rec.name.clone(),
@@ -79,6 +93,7 @@ impl MemoryCatalogState {
             last_pulled_seq: rec.last_pulled_seq,
             last_sync_at: rec.last_sync_at,
             pending_blob_deliveries,
+            pending_blob_bytes,
             last_seen_ip: rec.last_seen_ip.clone(),
             created_at: Some(rec.created_at),
         }

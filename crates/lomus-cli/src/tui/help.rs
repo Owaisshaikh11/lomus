@@ -161,7 +161,21 @@ pub fn help_lines_with_onboarding(
         }
         ActiveView::SyncAndServe => {
             lines.push(section("SYNC & LAN SERVE VIEW (2)"));
+            lines.push(row(
+                "m / ← / →",
+                "Cycle Sync Mode (Auto / Local-Only / Cloud-Only)",
+            ));
             lines.push(row("s", "Start non-blocking Catalog + Blob sync"));
+            lines.push(row("L", "Toggle embedded HTTPS + mDNS LAN P2P server"));
+            lines.push(row("r", "Refresh fleet Devices & LAN reachability"));
+            lines.push(row(
+                "Tab / j / k",
+                "Move focus across Controls, Jump Links, pending_fs_ops",
+            ));
+            lines.push(row(
+                "Enter / Space",
+                "Jump to View 3 Hygiene tab or toggle pending_fs_ops",
+            ));
             lines.push(row("1..4", "Switch top-level view"));
             lines.push(Line::default());
         }

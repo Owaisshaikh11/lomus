@@ -2,10 +2,12 @@ use super::help::{HelpRenderCtx, render_help_overlay};
 use super::library::{LibraryWorkflow, render_library_view};
 use super::onboarding::{render_cancel_sync_modal, render_seed_reconcile_modal};
 use super::state::{
-    ActiveView, Breakpoint, InputMode, LibraryData, LibraryPane, ModalKind, Notice, NoticeSeverity,
+    ActiveView, Breakpoint, HygieneTab, InputMode, LibraryData, LibraryPane, ModalKind, Notice,
+    NoticeSeverity,
 };
 use super::sync_progress::SyncLiveState;
-use super::text::{display_width, sanitize_terminal_text, truncate_end_graphemes};
+use super::sync_view::{SyncViewRenderCtx, SyncViewWorkflow, render_sync_view};
+use super::text::{display_width, truncate_end_graphemes};
 use super::theme::{Theme, glyphs};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
@@ -16,10 +18,12 @@ use std::time::Instant;
 /// Sync + notification banner snapshot displayed in the App Shell header/footer.
 pub struct ShellRenderState<'a> {
     pub active_view: ActiveView,
+    pub hygiene_tab: HygieneTab,
     pub data: &'a LibraryData,
     pub mode: &'a InputMode,
     pub theme: Theme,
     pub library: &'a LibraryWorkflow,
+    pub sync_view: &'a SyncViewWorkflow,
     pub sync_in_flight: bool,
     pub sync_progress: Option<&'a SyncLiveState>,
     pub notice: Option<&'a Notice>,
@@ -66,6 +70,7 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
             data: state.data,
             sync_in_flight: state.sync_in_flight,
             sync_progress: state.sync_progress,
+            lan_serve_port: state.sync_view.serve_status.port(),
             bp,
             now,
             theme: state.theme,
@@ -97,7 +102,8 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
         ActiveView::SyncAndServe => render_sync_view(
             frame,
             body_area,
-            &SyncViewCtx {
+            &SyncViewRenderCtx {
+                workflow: state.sync_view,
                 data: state.data,
                 sync_in_flight: state.sync_in_flight,
                 sync_progress: state.sync_progress,
@@ -106,9 +112,13 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                 theme: state.theme,
             },
         ),
-        ActiveView::Hygiene => {
-            render_hygiene_placeholder_view(frame, body_area, state.data, state.theme)
-        }
+        ActiveView::Hygiene => render_hygiene_placeholder_view(
+            frame,
+            body_area,
+            state.data,
+            state.hygiene_tab,
+            state.theme,
+        ),
         ActiveView::DevicesAndTrash => {
             render_devices_placeholder_view(frame, body_area, state.data, state.theme)
         }
@@ -213,6 +223,7 @@ struct TopBarCtx<'a> {
     data: &'a LibraryData,
     sync_in_flight: bool,
     sync_progress: Option<&'a SyncLiveState>,
+    lan_serve_port: Option<u16>,
     bp: Breakpoint,
     now: Instant,
     theme: Theme,
@@ -224,6 +235,7 @@ fn render_top_bar(frame: &mut Frame<'_>, area: Rect, ctx: &TopBarCtx<'_>) {
         data,
         sync_in_flight,
         sync_progress,
+        lan_serve_port,
         bp,
         now,
         theme,
@@ -298,7 +310,11 @@ fn render_top_bar(frame: &mut Frame<'_>, area: Rect, ctx: &TopBarCtx<'_>) {
         )
     };
 
-    let right_text = format!("{status_glyph} {status_text} ");
+    let lan_pill = lan_serve_port.map(|port| format!("LAN {} :{port}  ", glyphs::SYNCED));
+    let right_text = format!(
+        "{}{status_glyph} {status_text} ",
+        lan_pill.as_deref().unwrap_or("")
+    );
     let right_width = (display_width(&right_text) as u16).min(area.width.saturating_sub(10));
 
     let bar = Layout::default()
@@ -306,13 +322,16 @@ fn render_top_bar(frame: &mut Frame<'_>, area: Rect, ctx: &TopBarCtx<'_>) {
         .constraints([Constraint::Min(10), Constraint::Length(right_width)])
         .split(area);
 
+    let mut right_spans = Vec::new();
+    if let Some(pill) = lan_pill {
+        right_spans.push(Span::styled(pill, theme.status_synced));
+    }
+    right_spans.push(Span::styled(format!("{status_glyph} "), status_style));
+    right_spans.push(Span::styled(format!("{status_text} "), status_style));
+
     frame.render_widget(Paragraph::new(Line::from(left_spans)), bar[0]);
     frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(format!("{status_glyph} "), status_style),
-            Span::styled(format!("{status_text} "), status_style),
-        ]))
-        .alignment(Alignment::Right),
+        Paragraph::new(Line::from(right_spans)).alignment(Alignment::Right),
         bar[1],
     );
 }
@@ -400,7 +419,11 @@ fn render_footer(
                 };
                 (hints, "? Help")
             }
-            ActiveView::SyncAndServe | ActiveView::Hygiene | ActiveView::DevicesAndTrash => {
+            ActiveView::SyncAndServe => (
+                "m/←→ Sync Mode · s Sync · L Serve LAN · r Refresh · Tab/j/k Nav · Enter Open · q Quit",
+                "? Help",
+            ),
+            ActiveView::Hygiene | ActiveView::DevicesAndTrash => {
                 ("1-4 Views · s Sync · q Quit", "? Help")
             }
         },
@@ -426,116 +449,11 @@ fn render_footer(
     );
 }
 
-struct SyncViewCtx<'a> {
-    data: &'a LibraryData,
-    sync_in_flight: bool,
-    sync_progress: Option<&'a SyncLiveState>,
-    bp: Breakpoint,
-    now: Instant,
-    theme: Theme,
-}
-
-fn render_sync_view(frame: &mut Frame<'_>, area: Rect, ctx: &SyncViewCtx<'_>) {
-    let SyncViewCtx {
-        data,
-        sync_in_flight,
-        sync_progress,
-        bp,
-        now,
-        theme,
-    } = *ctx;
-    let (border_type, border_style) = theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::uniform(1))
-        .title(Line::from(Span::styled(
-            " SYNC & LAN SERVE (View 2) ",
-            theme.accent,
-        )));
-
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    if inner.width == 0 || inner.height == 0 {
-        return;
-    }
-
-    let max_w = inner.width as usize;
-    let compact = bp == Breakpoint::Narrow || inner.height < 16;
-    let mut lines = Vec::new();
-
-    if sync_in_flight || sync_progress.is_some() {
-        if let Some(prog) = sync_progress {
-            lines.extend(prog.render_status_card_lines(max_w, compact, now, theme));
-        } else {
-            lines.push(Line::from(vec![
-                Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
-                Span::styled("Sync in progress…", theme.info),
-            ]));
-        }
-        lines.push(Line::default());
-    } else if !data.initialized {
-        lines.push(Line::from(vec![
-            Span::styled(format!("{} ", glyphs::WARN), theme.status_warning),
-            Span::styled(
-                "Uninitialized Device (run lomus init or lomus pair)",
-                theme.status_warning,
-            ),
-        ]));
-        lines.push(Line::default());
-    } else {
-        lines.push(Line::from(vec![
-            Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
-            Span::styled("Ready — press s to run background sync", theme.accent_soft),
-        ]));
-        lines.push(Line::default());
-    }
-
-    lines.push(Line::from(vec![
-        Span::styled("Server URL:       ", theme.ink_muted),
-        Span::styled(
-            truncate_end_graphemes(
-                &sanitize_terminal_text(data.server_url.as_deref().unwrap_or("—")),
-                max_w.saturating_sub(18),
-            ),
-            theme.ink_primary,
-        ),
-    ]));
-    lines.push(Line::from(vec![
-        Span::styled("Sync Mode:        ", theme.ink_muted),
-        Span::styled(data.sync_mode.as_str(), theme.ink_primary),
-    ]));
-    lines.push(Line::from(vec![
-        Span::styled("Last Pulled Seq:  ", theme.ink_muted),
-        Span::styled(data.last_pulled_seq.to_string(), theme.ink_primary),
-    ]));
-    lines.push(Line::from(vec![
-        Span::styled("Pending Outbox:   ", theme.ink_muted),
-        Span::styled(
-            format!("{} item(s)", data.pending_outbox_count),
-            theme.ink_primary,
-        ),
-    ]));
-    lines.push(Line::from(vec![
-        Span::styled("Pending FS Ops:   ", theme.ink_muted),
-        Span::styled(
-            format!("{} item(s)", data.pending_fs_ops_count),
-            theme.ink_primary,
-        ),
-    ]));
-    lines.push(Line::default());
-    lines.push(Line::from(Span::styled(
-        "Full interactive LAN P2P discovery & Sync Conflict workspace arrives in #41.",
-        theme.ink_muted,
-    )));
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
-}
-
 fn render_hygiene_placeholder_view(
     frame: &mut Frame<'_>,
     area: Rect,
     data: &LibraryData,
+    active_tab: HygieneTab,
     theme: Theme,
 ) {
     let (border_type, border_style) = theme.pane_border(true);
@@ -550,9 +468,36 @@ fn render_hygiene_placeholder_view(
     frame.render_widget(block, area);
 
     let h = &data.hygiene_summary;
+    let tab_spans: Vec<Span<'_>> = [
+        (HygieneTab::Conflicts, h.unresolved_conflicts.len()),
+        (HygieneTab::Duplicates, h.duplicate_groups.len()),
+        (
+            HygieneTab::MissingTags,
+            h.missing_tags.missing_core_tags.len() + h.missing_tags.incomplete_metadata.len(),
+        ),
+        (HygieneTab::Trash, h.trash_entries.len()),
+    ]
+    .into_iter()
+    .flat_map(|(tab, count)| {
+        let style = if tab == active_tab {
+            theme.tab_active
+        } else {
+            theme.ink_secondary
+        };
+        vec![
+            Span::styled(format!("[{} ({count})]", tab.label()), style),
+            Span::raw("  "),
+        ]
+    })
+    .collect();
     let lines = vec![
+        Line::from(tab_spans),
+        Line::default(),
         Line::from(Span::styled(
-            "Local Catalog Hygiene Audit",
+            format!(
+                "Active tab: {} — Local Catalog Hygiene Audit",
+                active_tab.label()
+            ),
             theme.accent_soft,
         )),
         Line::default(),
@@ -560,6 +505,10 @@ fn render_hygiene_placeholder_view(
         Line::from(format!(
             "Missing Core Tags:   {}",
             h.missing_tags.missing_core_tags.len()
+        )),
+        Line::from(format!(
+            "Incomplete Metadata: {}",
+            h.missing_tags.incomplete_metadata.len()
         )),
         Line::from(format!(
             "Open Sync Conflicts: {}",

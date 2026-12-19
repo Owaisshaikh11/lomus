@@ -344,7 +344,9 @@ async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
     session_a.sync().await.unwrap();
     session_a.sync().await.unwrap();
 
-    let fleet = session_a.list_devices().await.unwrap();
+    let fleet_resp = session_a.list_devices_with_seq().await.unwrap();
+    assert_eq!(fleet_resp.current_seq, Some(3));
+    let fleet = fleet_resp.devices;
     assert_eq!(fleet.len(), 2);
     let info_a = fleet
         .iter()
@@ -358,11 +360,13 @@ async fn fleet_health_and_tls_cert_rotation(pool: PgPool) {
     assert_eq!(info_a.last_pulled_seq, 3);
     assert!(info_a.last_sync_at.is_some());
     assert_eq!(info_a.pending_blob_deliveries, 0);
+    assert_eq!(info_a.pending_blob_bytes, 0);
     assert_eq!(info_a.last_seen_ip.as_deref(), Some("127.0.0.1"));
     assert!(info_a.tls_fingerprint.is_some());
 
     assert_eq!(info_b.last_pulled_seq, 0);
     assert_eq!(info_b.pending_blob_deliveries, 1);
+    assert!(info_b.pending_blob_bytes > 0);
 
     // Cross-device TLS fingerprint rotation is forbidden (403).
     let http = reqwest::Client::new();

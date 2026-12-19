@@ -24,13 +24,13 @@ use crate::domain::{ConflictResolution, ScanSummary, SyncMode, Track};
 use crate::error::CoreError;
 use crate::fs_ops::{FsOps, RealFsOps};
 use crate::p2p::{
-    DeviceDiscovery, MdnsDeviceDiscovery, ServeOptions, ServeSession, ServeSessionTarget,
-    start_serve_session_with,
+    DeviceDiscovery, DiscoveredDevice, MdnsDeviceDiscovery, ServeOptions, ServeSession,
+    ServeSessionTarget, start_serve_session_with,
 };
 use crate::protocol::{
     ConsolidateDuplicatesResponse, CreatePairingCodeRequest, CreatePairingCodeResponse,
-    DeleteDuplicateIgnoreResponse, DeviceInfo, DuplicateIgnoreResponse, InitDeviceResponse,
-    ResolveConflictResponse, RevokeDeviceResponse,
+    DeleteDuplicateIgnoreResponse, DeviceInfo, DevicesListResponse, DuplicateIgnoreResponse,
+    InitDeviceResponse, ResolveConflictResponse, RevokeDeviceResponse,
 };
 use crate::remote::{CatalogRemote, DeviceRegistration, HttpCatalogRemote, HttpDeviceRegistration};
 use crate::scanner::scan_library_with_fs;
@@ -525,6 +525,19 @@ impl SyncSession {
     pub async fn list_devices(&self) -> Result<Vec<DeviceInfo>, CoreError> {
         let body = self.inner.remote.list_devices().await?;
         Ok(body.devices)
+    }
+
+    /// Lists active **Devices**, pending delivery counts/bytes, and the server's authoritative **Catalog** `seq`.
+    pub async fn list_devices_with_seq(&self) -> Result<DevicesListResponse, CoreError> {
+        self.inner.remote.list_devices().await
+    }
+
+    /// Discovers reachable LAN/Tailscale **Devices** via the session's [`DeviceDiscovery`] adapter.
+    pub fn discover_lan_devices(
+        &self,
+        timeout: Duration,
+    ) -> Result<Vec<DiscoveredDevice>, CoreError> {
+        self.inner.discovery.discover(self.inner.device_id, timeout)
     }
 
     /// Rotates this **Device**'s LAN TLS identity and publishes the fingerprint via [`CatalogRemote`].
