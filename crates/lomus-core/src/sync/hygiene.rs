@@ -1,7 +1,7 @@
 use super::SyncSessionInner;
 use super::pull::{materialize_pulled_deltas_filtering, pending_outbox_entity_sets, pull_deltas};
 use crate::blob_transfer::place_existing_track_into_missing_playlists;
-use crate::domain::{DuplicateIgnore, Track};
+use crate::domain::{BatchTrackUpdate, DuplicateIgnore, RestoreTrashedTrackResult, Track};
 use crate::error::CoreError;
 use crate::protocol::{
     ConsolidateDuplicatesRequest, ConsolidateDuplicatesResponse, DeleteDuplicateIgnoreResponse,
@@ -10,7 +10,7 @@ use crate::protocol::{
 use std::collections::HashSet;
 use uuid::Uuid;
 
-async fn pull_and_materialize(session: &SyncSessionInner) -> Result<(), CoreError> {
+async fn pull_and_materialize(session: &SyncSessionInner) -> Result<Vec<String>, CoreError> {
     let deltas = pull_deltas(&session.store, session.remote.as_ref()).await?;
     let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(&session.store)?;
     let mut disk_ctx = session.disk_context();
@@ -20,16 +20,16 @@ async fn pull_and_materialize(session: &SyncSessionInner) -> Result<(), CoreErro
         &pending_tracks,
         &pending_playlists,
     )?;
-    Ok(())
+    Ok(std::mem::take(&mut disk_ctx.warnings))
 }
 
 fn place_track_into_playlists_if_local(
     session: &SyncSessionInner,
     track: &Track,
     playlist_ids: &[Uuid],
-) -> Result<(), CoreError> {
+) -> Result<Vec<String>, CoreError> {
     if playlist_ids.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let id_set: HashSet<Uuid> = playlist_ids.iter().copied().collect();
     let target_names: Vec<String> = session
@@ -40,7 +40,7 @@ fn place_track_into_playlists_if_local(
         .map(|p| p.name)
         .collect();
     if target_names.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let existing_local = session.store.list_local_files()?.into_iter().find(|lf| {
         lf.track_id == Some(track.track_id)
@@ -56,9 +56,10 @@ fn place_track_into_playlists_if_local(
                 &existing_abs,
                 &target_names,
             )?;
+            return Ok(std::mem::take(&mut disk_ctx.warnings));
         }
     }
-    Ok(())
+    Ok(Vec::new())
 }
 
 pub(super) async fn ignore_duplicate_pair(
@@ -143,15 +144,70 @@ pub(super) async fn restore_trashed_track(
     session: &SyncSessionInner,
     track_id: Uuid,
 ) -> Result<Track, CoreError> {
+    restore_trashed_track_to_playlists(session, track_id, &[])
+        .await
+        .map(|res| res.track)
+}
+
+pub(super) async fn restore_trashed_track_to_playlists(
+    session: &SyncSessionInner,
+    track_id: Uuid,
+    target_playlist_ids: &[Uuid],
+) -> Result<RestoreTrashedTrackResult, CoreError> {
     let body = session.remote.restore_trashed_track(track_id).await?;
+    let mut warnings = pull_and_materialize(session).await?;
+    let mut restored_from_local_trash = false;
 
-    pull_and_materialize(session).await?;
-    place_track_into_playlists_if_local(session, &body.track, &body.restored_playlist_ids)?;
+    let mut all_target_ids: Vec<Uuid> = body.restored_playlist_ids.clone();
+    if !target_playlist_ids.is_empty() {
+        {
+            let mut ctx = session.disk_context();
+            let batch_res = super::library::batch_update_tracks_with(
+                &mut ctx,
+                session.device_id,
+                &[track_id],
+                &BatchTrackUpdate {
+                    add_playlist_ids: target_playlist_ids,
+                    ..Default::default()
+                },
+            )?;
+            warnings.extend(batch_res.warnings);
+            let reporter = super::progress::SyncReporter::new(None, None);
+            let _ = super::push::push_outbox_batches_with_progress(
+                &mut ctx,
+                session.remote.as_ref(),
+                &reporter,
+            )
+            .await?;
+            warnings.extend(std::mem::take(&mut ctx.warnings));
+        }
+        warnings.extend(pull_and_materialize(session).await?);
+        let mut ctx = session.disk_context();
+        restored_from_local_trash =
+            super::fs_align::restore_track_from_trash_if_needed(&mut ctx, track_id)?;
+        warnings.extend(std::mem::take(&mut ctx.warnings));
+        for pid in target_playlist_ids {
+            if !all_target_ids.contains(pid) {
+                all_target_ids.push(*pid);
+            }
+        }
+    }
 
-    session
+    warnings.extend(place_track_into_playlists_if_local(
+        session,
+        &body.track,
+        &all_target_ids,
+    )?);
+
+    let track = session
         .store
         .list_tracks()?
         .into_iter()
         .find(|t| t.track_id == track_id)
-        .ok_or(CoreError::TrackNotFound(track_id))
+        .ok_or(CoreError::TrackNotFound(track_id))?;
+    Ok(RestoreTrashedTrackResult {
+        track,
+        restored_from_local_trash,
+        warnings,
+    })
 }

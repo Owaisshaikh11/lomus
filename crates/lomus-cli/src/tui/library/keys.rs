@@ -464,7 +464,11 @@ impl LibraryWorkflow {
             },
             ModalKind::Help { .. }
             | ModalKind::ConfirmSeedReconcile { .. }
-            | ModalKind::ConfirmCancelSync { .. } => {}
+            | ModalKind::ConfirmCancelSync { .. }
+            | ModalKind::PairDeviceQr
+            | ModalKind::ConfirmRevokeDevice { .. }
+            | ModalKind::ConfirmPurgeTrash { .. }
+            | ModalKind::RestoreTrashPlaylistPicker { .. } => {}
         }
         LibraryAction::None
     }

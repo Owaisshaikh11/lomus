@@ -427,6 +427,28 @@ pub enum ModalKind {
     ConfirmCancelSync {
         confirm_focused: bool,
     },
+    PairDeviceQr,
+    ConfirmRevokeDevice {
+        device_id: Uuid,
+        device_name: String,
+        platform: String,
+        confirm_focused: bool,
+    },
+    ConfirmPurgeTrash {
+        track_id: Uuid,
+        filename: String,
+        original_playlist: String,
+        byte_size: i64,
+        confirm_focused: bool,
+    },
+    RestoreTrashPlaylistPicker {
+        track_id: Uuid,
+        filename: String,
+        original_playlist: String,
+        cursor: usize,
+        selected_playlist_ids: Vec<Uuid>,
+        confirm_focused: bool,
+    },
     NarrowPlaylistDrawer,
     DetailDrawer,
 }

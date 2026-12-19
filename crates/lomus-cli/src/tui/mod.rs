@@ -1,4 +1,5 @@
 pub mod app;
+pub mod devices_view;
 pub mod effect_runner;
 pub mod help;
 pub mod library;
@@ -16,6 +17,10 @@ pub mod wordmark;
 pub use app::{
     AppEffect, AppMessage, ClipboardPort, DirectoryPicker, TuiApp, TuiBackend, run_interactive_tui,
     run_interactive_tui_with_options,
+};
+pub use devices_view::{
+    DevicesFocus, DevicesViewAction, DevicesViewWorkflow, PairQrModalState, TrashEntryView,
+    TrashPaneCtx, build_trash_views, render_trash_pane,
 };
 pub use effect_runner::{EffectDrainReport, TuiEffectRunner};
 pub use ports::{
