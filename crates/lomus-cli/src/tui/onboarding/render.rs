@@ -582,7 +582,7 @@ fn render_stage_form(
     if state.connect_in_flight {
         lines.push(Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
-            Span::styled("Connecting · verifying server TLS fingerprint…", theme.info),
+            Span::styled("Connecting · verifying server fingerprint…", theme.info),
         ]));
     } else if let Some(err) = &state.inline_error {
         let clean = truncate_end_graphemes(
@@ -690,7 +690,7 @@ fn render_onboarding_footer(
             ReadySyncStatus::Syncing => ("b Run in Background & Open Library · ? Help", "q Cancel"),
             ReadySyncStatus::Done(_) => ("Enter Open Library · l Library · ? Help", "q Quit"),
             ReadySyncStatus::Error(_) => ("Enter Retry Sync · l Open Library · ? Help", "q Quit"),
-            ReadySyncStatus::Idle => ("Enter Seed Reconciliation · l Open Library", "q Quit"),
+            ReadySyncStatus::Idle => ("Enter Match Local Files · l Open Library", "q Quit"),
         },
     };
 

@@ -29,7 +29,6 @@ use lomus_core::{
     DeviceDiscovery, DuplicateIgnoreResponse, FsOps, LocalStore, RealFsOps,
     ResolveConflictResponse, SeedReconcilePlan, SessionAdapters, SyncCancelToken, SyncMode,
     SyncObserver, SyncOutcome, SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession,
-    SyncSummary,
 };
 use ratatui::Frame;
 use std::future::Future;
@@ -946,7 +945,7 @@ impl TuiApp {
                     Ok(meta) => {
                         let addr = meta.local_addr;
                         self.sync_view.serve_status = LanServeStatus::Active(meta);
-                        self.set_info_notice(format!("LAN P2P serving on {addr}"));
+                        self.set_info_notice(format!("LAN transfer serving on {addr}"));
                     }
                     Err(err) => {
                         self.sync_view.serve_status = LanServeStatus::Stopped;
@@ -1331,7 +1330,7 @@ impl TuiApp {
             KeyCode::Char('s') if !is_repeat => {
                 if self.devices_view.seed_scanning {
                     self.set_info_notice(
-                        "Seed Reconciliation scan in progress — wait or press Esc to cancel",
+                        "Match Local Files scan in progress — wait or press Esc to cancel",
                     );
                     return None;
                 }
@@ -1439,7 +1438,7 @@ impl TuiApp {
                     SeedReconcileModalOutcome::None => return None,
                     SeedReconcileModalOutcome::Effect(eff) => return Some(eff),
                     SeedReconcileModalOutcome::CancelledInBackground => {
-                        self.set_info_notice("Seed Reconciliation cancelled");
+                        self.set_info_notice("Match Local Files cancelled");
                         return None;
                     }
                 }
@@ -1754,7 +1753,7 @@ impl TuiApp {
                 }
                 if self.sync.is_in_flight() {
                     self.set_info_notice(
-                        "Sync already in progress — wait before starting Seed Reconciliation",
+                        "Sync already in progress — wait before starting Match Local Files",
                     );
                     return None;
                 }
@@ -1897,43 +1896,4 @@ async fn sleep_if_tick(duration: Option<Duration>) {
     }
 }
 
-fn format_sync_summary_message(summary: &SyncSummary) -> String {
-    let blobs = summary.staged_blobs + summary.downloaded_tracks + summary.downloaded_cover_arts;
-    let mut msg = if let Some(reconcile) = &summary.seed_reconcile {
-        if blobs > 0 {
-            format!(
-                "Reconciled {} matched / {} quarantined · pulled {} delta(s) · transferred {} blob(s)",
-                reconcile.summary.matched_tracks,
-                reconcile.trashed_files,
-                summary.pulled_deltas,
-                blobs
-            )
-        } else {
-            format!(
-                "Reconciled {} matched / {} quarantined · pulled {} delta(s)",
-                reconcile.summary.matched_tracks, reconcile.trashed_files, summary.pulled_deltas
-            )
-        }
-    } else if blobs > 0 {
-        format!(
-            "Synced: pushed {}, pulled {}, transferred {} blob(s)",
-            summary.pushed_mutations, summary.pulled_deltas, blobs
-        )
-    } else {
-        format!(
-            "Synced: pushed {}, pulled {}",
-            summary.pushed_mutations, summary.pulled_deltas
-        )
-    };
-    append_sync_warnings(&mut msg, summary.deferred_fs_ops, &summary.warnings);
-    msg
-}
-
-fn append_sync_warnings(out: &mut String, deferred_fs_ops: usize, warnings: &[String]) {
-    if deferred_fs_ops > 0 {
-        out.push_str(&format!(" · deferred_fs_ops={deferred_fs_ops}"));
-    }
-    for w in warnings {
-        out.push_str(&format!(" · Warning: {w}"));
-    }
-}
+pub(crate) use super::sync_summary::format_sync_summary_message;

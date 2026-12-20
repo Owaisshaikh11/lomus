@@ -100,15 +100,15 @@ async fn view2_renders_fleet_banner_device_cards_and_no_color_across_breakpoints
 
     // Wide (120×40) + NO_COLOR invariant.
     let (wide, buf) = driver.render_frame(120, 40);
-    assert!(wide.contains("SYNC & LAN SERVE (View 2)"));
+    assert!(wide.contains("SYNC & LAN SERVE"));
     assert!(wide.contains("ALL DEVICES IN SYNC"));
-    assert!(wide.contains("Catalog seq 12"));
+    assert!(wide.contains("rev 12"));
     assert!(wide.contains("Linux PC (linux) (this device)"));
     assert!(wide.contains("Windows laptop (windows)"));
     assert!(wide.contains("Android phone (android)"));
-    assert!(wide.contains("LAN mDNS"));
-    assert!(wide.contains("LAN Tailscale"));
-    assert!(wide.contains("Zero pending blobs"));
+    assert!(wide.contains("LAN (auto-found)"));
+    assert!(wide.contains("LAN (Tailscale)"));
+    assert!(wide.contains("No pending files"));
     assert!(wide.contains("Sync Conflicts (0)"));
     for cell in &buf.content {
         assert_eq!(cell.fg, Color::Reset, "NO_COLOR must not emit fg color");
@@ -178,9 +178,9 @@ async fn view2_shows_degraded_banner_cached_offline_error_and_expandable_pending
     assert!(collapsed.contains("Windows laptop lag +4"));
     assert!(collapsed.contains("1 deferred file op"));
     assert!(collapsed.contains("Control plane unreachable (using cached state)"));
-    assert!(collapsed.contains("Zero pending blobs"));
-    assert!(collapsed.contains("2 pending blobs · 4.0 MB"));
-    assert!(collapsed.contains("Offline / R2 ready"));
+    assert!(collapsed.contains("No pending files"));
+    assert!(collapsed.contains("2 pending files · 4.0 MB"));
+    assert!(collapsed.contains("Offline · cloud ready"));
     assert!(collapsed.contains("Enter to expand"));
 
     // Tab twice to PendingFsOps drawer and expand with Enter.
@@ -214,12 +214,12 @@ async fn view2_sync_mode_cycles_with_m_and_arrows_and_persists_to_sqlite() {
     assert!(
         driver
             .render_text(120, 40)
-            .contains("skip cloud R2 staging")
+            .contains("skip cloud storage uploads")
     );
 
     driver.press_key(press(KeyCode::Right));
     assert_eq!(store.get_sync_mode().unwrap(), SyncMode::CloudOnly);
-    assert!(driver.render_text(120, 40).contains("Bypass LAN discovery"));
+    assert!(driver.render_text(120, 40).contains("Skip LAN discovery"));
 
     driver.press_key(press(KeyCode::Left));
     assert_eq!(store.get_sync_mode().unwrap(), SyncMode::LocalOnly);
@@ -252,7 +252,7 @@ async fn view2_serve_on_lan_toggles_non_blocking_and_updates_top_bar() {
     let serving_text = driver.render_text(120, 40);
     assert!(serving_text.contains(&format!("LAN ● :{port}")));
     assert!(serving_text.contains("Stop LAN"));
-    assert!(serving_text.contains("tls:"));
+    assert!(serving_text.contains("fp:"));
 
     // Stop LAN serve via `L`.
     driver.press_and_drain(press(KeyCode::Char('L'))).await;
@@ -275,9 +275,9 @@ async fn view2_jump_links_navigate_to_matching_hygiene_tab_and_help_overlay() {
     // Help overlay shows View 2 shortcuts.
     driver.press_key(press(KeyCode::Char('?')));
     let help = driver.render_text(120, 40);
-    assert!(help.contains("SYNC & LAN SERVE VIEW (2)"));
+    assert!(help.contains("SYNC & LAN SERVE"));
     assert!(help.contains("m / ← / →"));
-    assert!(help.contains("Toggle embedded HTTPS + mDNS LAN P2P server"));
+    assert!(help.contains("Toggle direct LAN transfer server"));
     driver.press_key(press(KeyCode::Esc));
 
     // Jump 0: Sync Conflicts → HygieneTab::Conflicts.
@@ -336,7 +336,7 @@ async fn view2_unreachable_without_cache_does_not_claim_all_in_sync() {
 
     let text = driver.render_text(120, 40);
     assert!(!text.contains("ALL DEVICES IN SYNC"));
-    assert!(text.contains("FLEET STATUS UNAVAILABLE"));
+    assert!(text.contains("DEVICE STATUS UNAVAILABLE"));
     assert!(text.contains("Control plane unreachable"));
 }
 

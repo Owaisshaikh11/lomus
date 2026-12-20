@@ -418,7 +418,7 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
 
     // Lands in Stage 3 Post-Init Gate confirming credential backend.
     let (t_gate, _) = driver.render_frame(120, 40);
-    assert!(t_gate.contains("First Device initialized · TLS identity saved to local 0600 file"));
+    assert!(t_gate.contains("First Device initialized · Device identity saved to local 0600 file"));
     assert!(t_gate.contains("Pair another Device now"));
     assert!(t_gate.contains("Continue to Library & Sync"));
 
@@ -455,7 +455,7 @@ async fn stage2_init_stage3_qr_gate_clipboard_and_stage4_clean_sync(pool: PgPool
     driver.press_key(press(KeyCode::Enter));
     let (t_ready, _) = driver.render_frame(120, 40);
     assert!(t_ready.contains("Device ready"));
-    assert!(t_ready.contains("Run First Sync / Seed Reconciliation"));
+    assert!(t_ready.contains("Run First Sync / Match Local Files"));
     assert!(!t_ready.contains("replay"));
     assert!(!t_ready.contains("[NORMAL]"));
 
@@ -562,7 +562,7 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     let (t_ready, _) = driver.render_frame(120, 40);
     assert!(t_ready.contains("Device ready"));
     assert!(t_ready.contains("2 audio files detected"));
-    assert!(t_ready.contains("Seed Reconciliation pending"));
+    assert!(t_ready.contains("Match Local Files pending"));
     assert!(!t_ready.contains("synced"));
     assert!(!t_ready.contains("Pair another Device now"));
 
@@ -575,11 +575,11 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     driver.dispatch_until_idle(plan_eff).await;
 
     let (t_modal, _) = driver.render_frame(120, 40);
-    assert!(t_modal.contains("Confirm Seed Reconciliation"));
+    assert!(t_modal.contains("Confirm Match Local Files"));
     assert!(t_modal.contains("Matched Tracks (zero download):  1"));
-    assert!(t_modal.contains("Tombstoned -> .lomus/trash/:     1"));
+    assert!(t_modal.contains("Moved to .lomus/trash/:          1"));
     assert!(t_modal.contains("[Cancel]"));
-    assert!(t_modal.contains("[Apply Reconciliation]"));
+    assert!(t_modal.contains("[Apply Matches]"));
 
     // Pressing Enter immediately aborts ([Cancel] is default focus) with zero disk/DB mutation.
     let cancel_eff = driver.press_key(press(KeyCode::Enter));
@@ -913,7 +913,7 @@ async fn stage4_live_progress_streaming_with_spawn_effect_with_progress(pool: Pg
     );
     let (t_done, _) = driver.render_frame(120, 40);
     assert!(t_done.contains("SYNC COMPLETE"));
-    assert!(t_done.contains("[Enter] Open Library (View 1)"));
+    assert!(t_done.contains("[Enter] Open Library"));
 
     driver.press_key(press(KeyCode::Enter));
     assert!(!driver.app.is_onboarding());

@@ -64,10 +64,7 @@ pub fn render_consolidate_modal(
                 theme.status_synced,
             ),
         ]),
-        Line::from(Span::styled(
-            "Drop to .lomus/trash/ (Tombstone):",
-            theme.ink_muted,
-        )),
+        Line::from(Span::styled("Move to .lomus/trash/:", theme.ink_muted)),
     ];
 
     for name in dropped_filenames.iter().take(4) {

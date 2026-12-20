@@ -56,7 +56,7 @@ pub fn render_devices_view(frame: &mut Frame<'_>, area: Rect, ctx: &DevicesViewR
     } else if workflow.trash_busy_track.is_some() {
         let label = match workflow.trash_busy_action {
             Some(TrashBusyAction::Restore) => "Restoring Track…",
-            Some(TrashBusyAction::Purge) => "Purging Track…",
+            Some(TrashBusyAction::Purge) => "Deleting Track…",
             None => "Updating .lomus/trash/…",
         };
         Some((format!("{} {label}", glyphs::SYNCING), theme.info))

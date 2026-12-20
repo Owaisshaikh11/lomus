@@ -228,7 +228,7 @@ pub(super) fn render_confirm_batch_tombstone_modal(
         .max(area.width.saturating_sub(2).min(34));
     let body = vec![Line::from(Span::styled(
         format!(
-            "Quarantine {track_count} selected Track(s) into .lomus/trash/ and remove their Catalog memberships?"
+            "Move {track_count} selected Track(s) to .lomus/trash/ and remove them from Playlists?"
         ),
         theme.ink_primary,
     ))];

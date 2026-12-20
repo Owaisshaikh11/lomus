@@ -49,7 +49,7 @@ pub(super) fn render_stage_post_init(
     let avail_h = (area.y + area.height).saturating_sub(body_y);
 
     let init_line = format!(
-        "First Device initialized · TLS identity saved to {}",
+        "First Device initialized · Device identity saved to {}",
         state.credential_storage_label
     );
     let mut top_lines = vec![
@@ -330,12 +330,9 @@ pub(super) fn render_stage_ready(
         .unwrap_or_else(|| "Directory checked".to_string());
 
     let catalog_label = if state.catalog_seq > 0 {
-        format!(
-            "remote seq {} · Seed Reconciliation pending",
-            state.catalog_seq
-        )
+        "Connected · Match Local Files pending".to_string()
     } else {
-        "seq 0 · Seed Reconciliation pending".to_string()
+        "Ready · Match Local Files pending".to_string()
     };
 
     let mut lines = vec![
@@ -385,8 +382,8 @@ pub(super) fn render_stage_ready(
     ];
 
     let actions = [
-        "[Enter] Run First Sync / Seed Reconciliation",
-        "[l] Open Library (View 1)",
+        "[Enter] Run First Sync / Match Local Files",
+        "[l] Open Library",
     ];
     for (idx, label) in actions.iter().enumerate() {
         let selected = state.ready_choice == idx;
@@ -488,18 +485,15 @@ fn render_stage_ready_sync_card(
                 .library_probe
                 .as_ref()
                 .map(LibraryRootProbe::summary_note)
-                .unwrap_or_else(|| format!("Catalog seq {}", state.catalog_seq));
+                .unwrap_or_else(|| "Library ready".to_string());
             lines.push(Line::from(Span::styled(
-                truncate_end_graphemes(
-                    &format!("Catalog seq {} · {}", state.catalog_seq, probe_summary),
-                    max_w,
-                ),
+                truncate_end_graphemes(&probe_summary, max_w),
                 theme.ink_secondary,
             )));
             lines.push(Line::default());
             lines.push(Line::from(vec![
                 Span::styled(format!("{} ", glyphs::FOCUS), theme.accent),
-                Span::styled("[Enter] Open Library (View 1)", theme.accent_soft),
+                Span::styled("[Enter] Open Library", theme.accent_soft),
             ]));
         }
         ReadySyncStatus::Error(err) => {
@@ -563,7 +557,7 @@ pub(crate) fn render_seed_reconcile_modal(
         .border_style(border_style)
         .padding(Padding::horizontal(1))
         .title(Span::styled(
-            " Confirm Seed Reconciliation ",
+            " Confirm Match Local Files ",
             theme.status_warning,
         ));
     let inner = block.inner(popup);
@@ -574,10 +568,7 @@ pub(crate) fn render_seed_reconcile_modal(
 
     let mut lines = vec![
         Line::from(Span::styled(
-            format!(
-                "Catalog seq {} matches existing Library Root files:",
-                summary.catalog_seq
-            ),
+            "Existing Library Root files matched against your Catalog:",
             theme.ink_primary,
         )),
         Line::default(),
@@ -586,19 +577,19 @@ pub(crate) fn render_seed_reconcile_modal(
             summary.matched_tracks
         )),
         Line::from(format!(
-            "  Playlist Membership alignments:  +{} / -{}",
+            "  Playlist changes:                +{} / -{}",
             summary.membership_additions, summary.membership_removals
         )),
         Line::from(format!(
-            "  Canonical Filename alignments:   {}",
+            "  Filenames to update:             {}",
             summary.filename_alignments
         )),
         Line::from(format!(
-            "  Embedded tag alignments:         {}",
+            "  Tags to update:                  {}",
             summary.tag_alignments
         )),
         Line::from(vec![
-            Span::styled("  Tombstoned -> .lomus/trash/:     ", theme.status_warning),
+            Span::styled("  Moved to .lomus/trash/:          ", theme.status_warning),
             Span::styled(summary.tombstoned_files.to_string(), theme.status_warning),
         ]),
         Line::from(format!(
@@ -634,7 +625,7 @@ pub(crate) fn render_seed_reconcile_modal(
     let (apply_label, gap) = if inner.width < 38 {
         (" [Apply] ", " ")
     } else {
-        (" [Apply Reconciliation] ", "   ")
+        (" [Apply Matches] ", "   ")
     };
     let hint = if inner.width < 46 {
         "Tab/←/→ choose · Enter ok · Esc cancel"

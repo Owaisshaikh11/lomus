@@ -79,6 +79,14 @@ pub struct SyncSummary {
     pub scan: ScanSummary,
     pub pushed_mutations: usize,
     pub pulled_deltas: usize,
+    /// Distinct Tracks added, updated, or removed during push/pull.
+    pub tracks_synced: usize,
+    /// Distinct Playlists added, updated, or removed during push/pull.
+    pub playlists_synced: usize,
+    /// Distinct Track Tag edits synced during push/pull.
+    pub tag_edits_synced: usize,
+    /// Distinct Playlist Membership changes synced during push/pull.
+    pub memberships_synced: usize,
     pub last_pulled_seq: i64,
     pub drained_fs_ops: usize,
     pub deferred_fs_ops: usize,
@@ -89,6 +97,54 @@ pub struct SyncSummary {
     pub acked_blobs: usize,
     pub seed_reconcile: Option<SeedReconcileOutcome>,
     pub warnings: Vec<String>,
+}
+
+impl SyncSummary {
+    /// Total audio and Cover Art files staged or downloaded during this sync.
+    pub fn transferred_blobs(&self) -> usize {
+        self.staged_blobs + self.downloaded_tracks + self.downloaded_cover_arts
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SyncEntityCounts {
+    tracks: HashSet<String>,
+    playlists: HashSet<String>,
+    tag_edits: HashSet<String>,
+    memberships: HashSet<String>,
+}
+
+impl SyncEntityCounts {
+    pub(crate) fn record(
+        &mut self,
+        entity_type: crate::domain::CatalogEntityType,
+        entity_id: &str,
+    ) {
+        use crate::domain::CatalogEntityType;
+        match entity_type {
+            CatalogEntityType::Track => {
+                self.tracks.insert(entity_id.to_owned());
+            }
+            CatalogEntityType::Playlist => {
+                self.playlists.insert(entity_id.to_owned());
+            }
+            CatalogEntityType::TrackTag => {
+                self.tag_edits.insert(entity_id.to_owned());
+            }
+            CatalogEntityType::PlaylistMembership => {
+                self.memberships.insert(entity_id.to_owned());
+            }
+            CatalogEntityType::CoverArt
+            | CatalogEntityType::SyncConflict
+            | CatalogEntityType::DuplicateIgnore => {}
+        }
+    }
+
+    pub(crate) fn record_deltas(&mut self, deltas: &[crate::CatalogDeltaEntry]) {
+        for delta in deltas {
+            self.record(delta.entity_type, &delta.entity_id);
+        }
+    }
 }
 
 pub(crate) struct SyncDiskContext<'a> {
@@ -209,7 +265,7 @@ async fn run_sync_interactive_with_reporter(
         return Ok(SyncOutcome::NeedsSeedReconcileConfirm(plan));
     }
 
-    let (scan, pushed_mutations, pulled_deltas) = run_standard_sync_phases(
+    let (scan, pushed_mutations, pulled_deltas, entity_counts) = run_standard_sync_phases(
         session,
         &mut disk_ctx,
         pre_scan_summary,
@@ -226,6 +282,7 @@ async fn run_sync_interactive_with_reporter(
             scan,
             pushed_mutations,
             pulled_deltas,
+            entity_counts,
             drained_fs_ops,
             seed_reconcile: None,
         },
@@ -265,6 +322,7 @@ async fn apply_seed_reconciliation_and_sync_with_reporter(
             scan: ScanSummary::default(),
             pushed_mutations: 0,
             pulled_deltas,
+            entity_counts: SyncEntityCounts::default(),
             drained_fs_ops,
             seed_reconcile: Some(outcome),
         },
@@ -277,6 +335,7 @@ struct SyncPhaseStats {
     scan: ScanSummary,
     pushed_mutations: usize,
     pulled_deltas: usize,
+    entity_counts: SyncEntityCounts,
     drained_fs_ops: usize,
     seed_reconcile: Option<SeedReconcileOutcome>,
 }
@@ -309,6 +368,10 @@ async fn finish_sync_phases(
         scan: stats.scan,
         pushed_mutations: stats.pushed_mutations,
         pulled_deltas: stats.pulled_deltas,
+        tracks_synced: stats.entity_counts.tracks.len(),
+        playlists_synced: stats.entity_counts.playlists.len(),
+        tag_edits_synced: stats.entity_counts.tag_edits.len(),
+        memberships_synced: stats.entity_counts.memberships.len(),
         last_pulled_seq,
         drained_fs_ops: stats.drained_fs_ops,
         deferred_fs_ops: disk_ctx.deferred_count,
@@ -367,8 +430,9 @@ async fn run_standard_sync_phases(
     pre_scan_summary: Option<ScanSummary>,
     pre_pull_tracks_needing_tags: Vec<Uuid>,
     reporter: &SyncReporter,
-) -> Result<(ScanSummary, usize, usize), CoreError> {
+) -> Result<(ScanSummary, usize, usize, SyncEntityCounts), CoreError> {
     let remote = session.remote.as_ref();
+    let mut entity_counts = SyncEntityCounts::default();
     // 1. Pull Catalog deltas before scanning newly added files so they match Catalog identities,
     //    deferring disk writes for entities with pending local outbox edits until after push.
     reporter.check_cancelled()?;
@@ -380,6 +444,7 @@ async fn run_standard_sync_phases(
     );
     let initial_deltas = pull_deltas(ctx.store, remote).await?;
     let mut pulled_deltas = initial_deltas.len();
+    entity_counts.record_deltas(&initial_deltas);
     let (pending_tracks, pending_playlists) = pending_outbox_entity_sets(ctx.store)?;
     let (deferred_tracks, deferred_playlists) = materialize_pulled_deltas_filtering(
         ctx,
@@ -437,12 +502,13 @@ async fn run_standard_sync_phases(
     //    and auto-disambiguating `409 case_collision` responses with ` (2)`.
     reporter.check_cancelled()?;
     let (pushed_mutations, collision_pulled_deltas) =
-        push_outbox_batches_with_progress(ctx, remote, reporter).await?;
+        push_outbox_batches_with_progress(ctx, remote, reporter, &mut entity_counts).await?;
     pulled_deltas += collision_pulled_deltas;
 
     if pushed_mutations > 0 {
         let post_push = pull_deltas(ctx.store, remote).await?;
         pulled_deltas += post_push.len();
+        entity_counts.record_deltas(&post_push);
         materialize_pulled_deltas(ctx, &post_push)?;
     }
 
@@ -463,7 +529,7 @@ async fn run_standard_sync_phases(
         materialize_track_tags_on_disk(ctx, track_id)?;
     }
 
-    Ok((scan, pushed_mutations, pulled_deltas))
+    Ok((scan, pushed_mutations, pulled_deltas, entity_counts))
 }
 
 pub(crate) struct LoadedSyncIdentity {

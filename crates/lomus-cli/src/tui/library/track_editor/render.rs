@@ -488,7 +488,7 @@ fn push_editable_field_lines(lines: &mut Vec<Line<'static>>, view: EditableField
                 if has_case_collision(data, edit.track_id, &clean) {
                     lines.push(Line::from(Span::styled(
                         truncate_end_graphemes(
-                            &format!("  {} case collision · will disambiguate", glyphs::WARN),
+                            &format!("  {} duplicate name · will auto-rename", glyphs::WARN),
                             budget,
                         ),
                         theme.status_warning,

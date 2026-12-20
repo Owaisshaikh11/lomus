@@ -140,7 +140,7 @@ impl DevicesViewWorkflow {
         }
         self.seed_scanning = false;
         self.seed_request_id = None;
-        let msg = "Seed Reconciliation scan cancelled.".to_string();
+        let msg = "Match Local Files scan cancelled.".to_string();
         self.last_notice = Some(msg.clone());
         Some(msg)
     }
@@ -156,7 +156,7 @@ impl DevicesViewWorkflow {
     }
 
     pub fn on_seed_scan_failed(&mut self, err: &str) -> String {
-        let msg = format!("Seed Reconciliation scan failed: {err}");
+        let msg = format!("Match Local Files scan failed: {err}");
         self.last_error = Some(msg.clone());
         msg
     }
@@ -210,7 +210,7 @@ impl DevicesViewWorkflow {
         match result {
             Ok(resp) => {
                 let msg = format!(
-                    "Revoked {device_name} (cleaned {} deliveries, {} R2 object(s)).",
+                    "Revoked {device_name} (cleaned {} pending file(s), {} cloud file(s)).",
                     resp.cleaned_blob_deliveries, resp.cleaned_r2_objects
                 );
                 self.last_error = None;
@@ -274,7 +274,7 @@ impl DevicesViewWorkflow {
         self.trash_busy_action = None;
         match result {
             Ok(true) => {
-                let msg = format!("Purged {label} from .lomus/trash/.");
+                let msg = format!("Deleted {label} permanently from .lomus/trash/.");
                 self.last_error = None;
                 self.last_notice = Some(msg.clone());
                 (true, msg)
@@ -286,7 +286,7 @@ impl DevicesViewWorkflow {
                 (true, msg)
             }
             Err(err) => {
-                let msg = format!("Failed to purge {label}: {err}");
+                let msg = format!("Failed to delete {label}: {err}");
                 self.last_error = Some(msg.clone());
                 (false, msg)
             }
@@ -346,7 +346,7 @@ impl DevicesViewWorkflow {
             KeyCode::Char('R') if !is_repeat => {
                 if self.seed_scanning {
                     DevicesViewAction::Status(
-                        "Seed Reconciliation scan already in progress.".to_string(),
+                        "Match Local Files scan already in progress.".to_string(),
                     )
                 } else {
                     self.last_error = None;
@@ -451,7 +451,7 @@ impl DevicesViewWorkflow {
                 } else {
                     let live_playlists = active_playlists(data);
                     if live_playlists.is_empty() {
-                        let msg = "No active Playlists exist to restore this Track into — create one in View 1 first.".to_string();
+                        let msg = "No active Playlists exist to restore this Track into — create one in Library first.".to_string();
                         self.last_error = Some(msg.clone());
                         return DevicesViewAction::Status(msg);
                     }

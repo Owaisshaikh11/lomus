@@ -241,7 +241,7 @@ fn active_notice_banner<'a>(
     }
     if data.pending_fs_ops_count > 0 {
         return Some((
-            "Deferred file operation pending (locked externally) — close player and press s to sync",
+            "Locked file move pending — close music player and press s to sync",
             NoticeSeverity::Warning,
         ));
     }
@@ -315,29 +315,18 @@ fn render_top_bar(frame: &mut Frame<'_>, area: Rect, ctx: &TopBarCtx<'_>) {
         (
             glyphs::WARN,
             theme.status_warning,
-            format!("{} Pending FS", data.pending_fs_ops_count),
+            format!("{} Locked", data.pending_fs_ops_count),
         )
     } else if data.pending_outbox_count > 0 {
         (
             glyphs::SYNCING,
             theme.accent_soft,
-            format!(
-                "{} Outbox · Seq {}",
-                data.pending_outbox_count, data.last_pulled_seq
-            ),
+            format!("{} Pending", data.pending_outbox_count),
         )
     } else if bp == Breakpoint::Narrow {
-        (
-            glyphs::SYNCED,
-            theme.status_synced,
-            format!("Seq {}", data.last_pulled_seq),
-        )
+        (glyphs::SYNCED, theme.status_synced, "Synced".to_string())
     } else {
-        (
-            glyphs::SYNCED,
-            theme.status_synced,
-            format!("Synced · Seq {}", data.last_pulled_seq),
-        )
+        (glyphs::SYNCED, theme.status_synced, "In sync".to_string())
     };
 
     let lan_pill = lan_serve_port.map(|port| format!("LAN {} :{port}  ", glyphs::SYNCED));
@@ -470,7 +459,7 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>
                 "? Help",
             ),
             ActiveView::DevicesAndTrash => (
-                "Tab/[] Pane · j/k Nav · p Pair QR · x Revoke · f Refresh · R Seed · r Restore · D Purge · q Quit",
+                "Tab/[] Pane · j/k Nav · p Pair QR · x Revoke · f Refresh · R Match · r Restore · D Delete · q Quit",
                 "? Help",
             ),
             ActiveView::Hygiene => {
@@ -481,8 +470,8 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>
                     HygieneTab::Duplicates => {
                         "[ ] Tab · J/K Keep · c Consolidate · n Not Duplicate · q Quit"
                     }
-                    HygieneTab::MissingTags => "[ ] Tab · j/k Nav · Enter Edit in View 1 · q Quit",
-                    HygieneTab::Trash => "[ ] Tab · j/k Nav · r Restore · D Purge · q Quit",
+                    HygieneTab::MissingTags => "[ ] Tab · j/k Nav · Enter Edit in Library · q Quit",
+                    HygieneTab::Trash => "[ ] Tab · j/k Nav · r Restore · D Delete · q Quit",
                 };
                 (hints, "? Help")
             }

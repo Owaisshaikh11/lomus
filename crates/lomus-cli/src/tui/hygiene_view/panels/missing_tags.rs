@@ -263,7 +263,7 @@ pub(in crate::tui::hygiene_view) fn render_missing_tags_detail(
     )));
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
-        "[Enter] Open in View 1 Track editor (first missing field)",
+        "[Enter] Open in Library Track editor (first missing field)",
         theme.accent_soft,
     )));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);

@@ -591,7 +591,7 @@ async fn tui_syncs_with_real_lomus_server_over_http(pool: PgPool) {
     let before = driver.render_text(120, 40);
     assert!(before.contains("rain.flac"));
     assert!(driver.app.data().pending_outbox_count > 0);
-    assert!(before.contains("Outbox"));
+    assert!(before.contains("Pending"));
 
     driver.press_and_drain(press(KeyCode::Char('s'))).await;
 
@@ -658,7 +658,7 @@ async fn browse_sync_live_strip_view2_phase_refresh_and_cancel_modal() {
     // Switching to View 2 renders full Sync Status Card alongside metadata.
     app.handle_key_event(press(KeyCode::Char('2')));
     let view2 = render_text(&app, 120, 40);
-    assert!(view2.contains("SYNC & LAN SERVE (View 2)"));
+    assert!(view2.contains("SYNC & LAN SERVE"));
     assert!(view2.contains("Downloading Tracks"));
     assert!(view2.contains("50%"));
     app.handle_key_event(press(KeyCode::Char('1')));
