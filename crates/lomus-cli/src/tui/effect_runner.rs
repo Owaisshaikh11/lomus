@@ -526,6 +526,81 @@ fn spawn_effect_with_guard(
                     refreshed,
                 });
             }
+            AppEffect::ResolveConflict {
+                request_id,
+                conflict_id,
+                action,
+                label,
+            } => {
+                let result = async {
+                    let session = backend.open_session()?;
+                    session.resolve_conflict(conflict_id, action).await
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let refreshed = if result.is_ok() {
+                    Some(reload_library_data(&backend).await)
+                } else {
+                    None
+                };
+                let _ = tx.send(AppMessage::ConflictResolved {
+                    request_id,
+                    label,
+                    action,
+                    result,
+                    refreshed,
+                });
+            }
+            AppEffect::ConsolidateDuplicates {
+                request_id,
+                kept_track_id,
+                dropped_track_ids,
+                label,
+            } => {
+                let result = async {
+                    let session = backend.open_session()?;
+                    session
+                        .consolidate_duplicates(kept_track_id, &dropped_track_ids)
+                        .await
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let refreshed = if result.is_ok() {
+                    Some(reload_library_data(&backend).await)
+                } else {
+                    None
+                };
+                let _ = tx.send(AppMessage::DuplicatesConsolidated {
+                    request_id,
+                    label,
+                    result,
+                    refreshed,
+                });
+            }
+            AppEffect::IgnoreDuplicatePair {
+                request_id,
+                track_a_id,
+                track_b_id,
+                label,
+            } => {
+                let result = async {
+                    let session = backend.open_session()?;
+                    session.ignore_duplicate_pair(track_a_id, track_b_id).await
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let refreshed = if result.is_ok() {
+                    Some(reload_library_data(&backend).await)
+                } else {
+                    None
+                };
+                let _ = tx.send(AppMessage::DuplicatePairIgnored {
+                    request_id,
+                    label,
+                    result,
+                    refreshed,
+                });
+            }
         }
     });
 }

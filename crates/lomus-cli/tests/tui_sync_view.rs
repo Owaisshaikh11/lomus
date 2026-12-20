@@ -285,11 +285,7 @@ async fn view2_jump_links_navigate_to_matching_hygiene_tab_and_help_overlay() {
     driver.press_key(press(KeyCode::Enter));
     assert_eq!(driver.app.active_view(), ActiveView::Hygiene);
     assert_eq!(driver.app.hygiene_tab(), HygieneTab::Conflicts);
-    assert!(
-        driver
-            .render_text(120, 40)
-            .contains("Active tab: Conflicts")
-    );
+    assert!(driver.render_text(120, 40).contains("CONFLICTS (0)"));
 
     // Jump 1: Duplicates → HygieneTab::Duplicates.
     driver.press_and_drain(press(KeyCode::Char('2'))).await;
@@ -297,11 +293,7 @@ async fn view2_jump_links_navigate_to_matching_hygiene_tab_and_help_overlay() {
     driver.press_key(press(KeyCode::Enter));
     assert_eq!(driver.app.active_view(), ActiveView::Hygiene);
     assert_eq!(driver.app.hygiene_tab(), HygieneTab::Duplicates);
-    assert!(
-        driver
-            .render_text(120, 40)
-            .contains("Active tab: Duplicates")
-    );
+    assert!(driver.render_text(120, 40).contains("DUPLICATES (0)"));
 
     // Jump 2: Missing Core Tags → HygieneTab::MissingTags.
     driver.press_and_drain(press(KeyCode::Char('2'))).await;
@@ -309,11 +301,7 @@ async fn view2_jump_links_navigate_to_matching_hygiene_tab_and_help_overlay() {
     driver.press_key(press(KeyCode::Enter));
     assert_eq!(driver.app.active_view(), ActiveView::Hygiene);
     assert_eq!(driver.app.hygiene_tab(), HygieneTab::MissingTags);
-    assert!(
-        driver
-            .render_text(120, 40)
-            .contains("Active tab: Missing Tags")
-    );
+    assert!(driver.render_text(120, 40).contains("MISSING TAGS (0)"));
 
     // Jump 3: Incomplete Metadata → HygieneTab::MissingTags.
     driver.press_and_drain(press(KeyCode::Char('2'))).await;
@@ -324,7 +312,7 @@ async fn view2_jump_links_navigate_to_matching_hygiene_tab_and_help_overlay() {
     assert!(
         driver
             .render_text(120, 40)
-            .contains("Incomplete Metadata: 0")
+            .contains("All Tracks have core and extended metadata")
     );
 }
 

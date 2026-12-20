@@ -181,7 +181,34 @@ pub fn help_lines_with_onboarding(
         }
         ActiveView::Hygiene => {
             lines.push(section("HYGIENE VIEW (3)"));
-            lines.push(row("s", "Refresh local sync status"));
+            lines.push(row(
+                "[ / ]",
+                "Switch sub-tabs: Conflicts / Duplicates / Missing Tags / Trash",
+            ));
+            lines.push(row(
+                "Tab / h / l",
+                "Switch focus between queue and detail pane",
+            ));
+            lines.push(row("j / k / ↑ / ↓", "Move selection in active pane"));
+            lines.push(row(
+                "a / r",
+                "Conflicts: Accept Winner / Revert Overwritten Value",
+            ));
+            lines.push(row("J / K", "Duplicates: Choose Track to keep in cluster"));
+            lines.push(row(
+                "c",
+                "Duplicates: Consolidate & Keep Selected (with confirm)",
+            ));
+            lines.push(row("n", "Duplicates: Mark pair Not a Duplicate (synced)"));
+            lines.push(row(
+                "Enter",
+                "Missing Tags: Jump to View 1 Track editor on missing field",
+            ));
+            lines.push(row(
+                "r / D",
+                "Trash: Restore to Playlist(s) / Purge Now (with confirm)",
+            ));
+            lines.push(row("s", "Trigger Sync"));
             lines.push(row("1..4", "Switch top-level view"));
             lines.push(Line::default());
         }

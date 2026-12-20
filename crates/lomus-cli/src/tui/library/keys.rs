@@ -468,7 +468,8 @@ impl LibraryWorkflow {
             | ModalKind::PairDeviceQr
             | ModalKind::ConfirmRevokeDevice { .. }
             | ModalKind::ConfirmPurgeTrash { .. }
-            | ModalKind::RestoreTrashPlaylistPicker { .. } => {}
+            | ModalKind::RestoreTrashPlaylistPicker { .. }
+            | ModalKind::ConfirmConsolidateDuplicates { .. } => {}
         }
         LibraryAction::None
     }
@@ -565,7 +566,7 @@ impl LibraryWorkflow {
         });
     }
 
-    fn open_inspector_or_focus(&mut self, breakpoint: Breakpoint, mode: &mut InputMode) {
+    pub(super) fn open_inspector_or_focus(&mut self, breakpoint: Breakpoint, mode: &mut InputMode) {
         if breakpoint == Breakpoint::Medium {
             *mode = InputMode::ModalOverlay(ModalKind::DetailDrawer);
         } else {

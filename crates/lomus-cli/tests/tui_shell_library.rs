@@ -142,7 +142,12 @@ fn shell_tabs_help_overlay_scroll_and_exact_cursor_restoration() {
 
     app.handle_key_event(press(KeyCode::Char('3')));
     assert_eq!(app.active_view(), ActiveView::Hygiene);
-    assert!(render_text(&app, 140, 40).contains("HYGIENE"));
+    let view3 = render_text(&app, 140, 40);
+    assert!(
+        view3.contains("[Conflicts (")
+            && view3.contains("[Duplicates (")
+            && view3.contains("CONFLICTS (")
+    );
 
     app.handle_key_event(press(KeyCode::Char('4')));
     assert_eq!(app.active_view(), ActiveView::DevicesAndTrash);
