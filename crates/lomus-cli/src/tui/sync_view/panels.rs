@@ -516,8 +516,9 @@ fn render_pending_fs_ops(
     } else {
         "▸"
     };
+    let op_word = if count == 1 { "op" } else { "ops" };
     let header_text = format!(
-        "{count} deferred file op(s) — Enter to {}",
+        "{count} deferred file {op_word} — Enter to {}",
         if workflow.fs_ops_expanded {
             "collapse"
         } else {

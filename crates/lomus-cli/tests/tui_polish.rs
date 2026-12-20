@@ -156,6 +156,12 @@ fn narrow_hygiene_breadcrumb_and_view4_footer_and_help_wrapped_scroll() {
     assert!(hygiene_60.contains("[Conf (0)]"));
     assert!(hygiene_60.contains("[Trash (0)]"));
 
+    // View 2 Sync & LAN Serve on 40x20 uses ultra-compact mode labels without clipping.
+    driver.press_key(press(KeyCode::Char('2')));
+    let view2_40 = driver.render_text(40, 20);
+    assert!(view2_40.contains("Local"), "missing Local:\n{view2_40}");
+    assert!(view2_40.contains("Cloud"), "missing Cloud:\n{view2_40}");
+
     // View 4 footer advertises `f Refresh` on Wide.
     driver.press_key(press(KeyCode::Char('4')));
     let view4_wide = driver.render_text(120, 30);

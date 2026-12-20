@@ -182,12 +182,17 @@ jobs:
         run: |
           bin="target/${{ matrix.target }}/release/${{ matrix.bin }}"
           test -f "$bin"
-          if readelf -d "$bin" 2>/dev/null | grep -q 'NEEDED'; then
+          readelf_out="$(readelf -d "$bin")"
+          if printf '%s\n' "$readelf_out" | grep -q 'NEEDED'; then
             echo "ERROR: expected static musl binary with no dynamic NEEDED entries" >&2
-            readelf -d "$bin" >&2
+            printf '%s\n' "$readelf_out" >&2
             exit 1
           fi
-          ! cargo tree -p lomus-cli --target ${{ matrix.target }} | grep -E '(^| )(gtk-sys|gtk3|gtk4|glib-sys|gobject-sys) '
+          tree_out="$(cargo tree -p lomus-cli --target ${{ matrix.target }})"
+          if printf '%s\n' "$tree_out" | grep -E '(^| )(gtk(-?[0-9]+)?-sys|gtk3|gtk4|glib-sys|gobject-sys) '; then
+            echo "ERROR: forbidden GTK/GLib dependency found in ${{ matrix.target }}" >&2
+            exit 1
+          fi
           ls -lh "$bin"
       - name: Verify Windows binary artifact
         if: runner.os == 'Windows'

@@ -318,6 +318,7 @@ fn render_controls_strip(
     }
 
     let max_w = inner.width as usize;
+    let ultra_compact = max_w < 36;
     let mode_prefix = if max_w < 52 {
         "Mode: "
     } else {
@@ -335,14 +336,23 @@ fn render_controls_strip(
             ));
         }
         let active = mode == data.sync_mode;
-        let label = if active {
-            if max_w < 44 {
-                format!("[{}]", sync_mode_label(mode))
-            } else {
-                format!("{} [{}]", glyphs::FOCUS, sync_mode_label(mode))
+        let text = if ultra_compact {
+            match mode {
+                SyncMode::Auto => "Auto",
+                SyncMode::LocalOnly => "Local",
+                SyncMode::CloudOnly => "Cloud",
             }
         } else {
-            sync_mode_label(mode).to_string()
+            sync_mode_label(mode)
+        };
+        let label = if active {
+            if max_w < 44 {
+                format!("[{text}]")
+            } else {
+                format!("{} [{text}]", glyphs::FOCUS)
+            }
+        } else {
+            text.to_string()
         };
         let style = if active {
             theme.focused_row

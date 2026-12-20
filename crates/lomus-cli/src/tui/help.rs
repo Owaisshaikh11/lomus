@@ -357,12 +357,39 @@ fn estimate_wrapped_rows(lines: &[Line<'_>], width: usize) -> usize {
     lines
         .iter()
         .map(|line| {
-            let line_w = line.width();
-            if line_w == 0 {
-                1
-            } else {
-                line_w.div_ceil(width)
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            if text.is_empty() {
+                return 1;
             }
+            let mut rows = 1usize;
+            let mut col = 0usize;
+            for segment in text.split_inclusive(' ') {
+                let seg_w = crate::tui::text::display_width(segment);
+                if col == 0 {
+                    if seg_w > width {
+                        rows += seg_w.div_ceil(width) - 1;
+                        col = seg_w % width;
+                    } else {
+                        col = seg_w;
+                    }
+                } else if col + seg_w <= width {
+                    col += seg_w;
+                } else {
+                    let trimmed_w = crate::tui::text::display_width(segment.trim_end());
+                    if trimmed_w <= width && col + trimmed_w <= width {
+                        col += trimmed_w;
+                    } else {
+                        rows += 1;
+                        if seg_w > width {
+                            rows += seg_w.div_ceil(width) - 1;
+                            col = seg_w % width;
+                        } else {
+                            col = seg_w;
+                        }
+                    }
+                }
+            }
+            rows
         })
         .sum()
 }

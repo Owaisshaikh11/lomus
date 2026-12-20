@@ -543,9 +543,17 @@ pub(crate) fn render_seed_reconcile_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup_w = area.width.saturating_sub(4).clamp(36, 72);
-    let popup_h = area.height.saturating_sub(4).clamp(12, 22);
-    let popup = centered_rect(area, popup_w, popup_h.min(area.height.saturating_sub(2)));
+    let popup_w = area
+        .width
+        .saturating_sub(4)
+        .min(72)
+        .max(area.width.saturating_sub(2).min(36));
+    let popup_h = area
+        .height
+        .saturating_sub(4)
+        .min(22)
+        .max(area.height.saturating_sub(2).min(12));
+    let popup = centered_rect(area, popup_w, popup_h);
     frame.render_widget(Clear, popup);
 
     let (border_type, border_style) = theme.pane_border(true);
@@ -560,6 +568,9 @@ pub(crate) fn render_seed_reconcile_modal(
         ));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
     let mut lines = vec![
         Line::from(Span::styled(
@@ -603,7 +614,13 @@ pub(crate) fn render_seed_reconcile_modal(
         )));
     }
 
-    lines.push(Line::default());
+    let footer_h = 2.min(inner.height);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(footer_h)])
+        .split(inner);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), chunks[0]);
+
     let cancel_style = if !confirm_focused {
         theme.focused_row
     } else {
@@ -614,22 +631,28 @@ pub(crate) fn render_seed_reconcile_modal(
     } else {
         theme.status_warning
     };
+    let (apply_label, gap) = if inner.width < 38 {
+        (" [Apply] ", " ")
+    } else {
+        (" [Apply Reconciliation] ", "   ")
+    };
     let hint = if inner.width < 46 {
         "Tab/←/→ choose · Enter ok · Esc cancel"
     } else {
         "Tab/Left/Right choose · Enter confirm · Esc cancel"
     };
-    lines.push(Line::from(vec![
-        Span::styled(" [Cancel] ", cancel_style),
-        Span::raw("   "),
-        Span::styled(" [Apply Reconciliation] ", apply_style),
-    ]));
-    lines.push(Line::from(Span::styled(
-        truncate_end_graphemes(hint, inner.width as usize),
-        theme.ink_muted,
-    )));
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let footer = vec![
+        Line::from(vec![
+            Span::styled(" [Cancel] ", cancel_style),
+            Span::raw(gap),
+            Span::styled(apply_label, apply_style),
+        ]),
+        Line::from(Span::styled(
+            truncate_end_graphemes(hint, inner.width as usize),
+            theme.ink_muted,
+        )),
+    ];
+    frame.render_widget(Paragraph::new(footer), chunks[1]);
 }
 
 pub(crate) fn render_cancel_sync_modal(
@@ -661,8 +684,16 @@ pub(crate) fn render_cancel_sync_modal(
         .title(Span::styled(" Sync in Progress ", theme.status_warning));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
     let phase_text = active_phase.unwrap_or("Synchronizing Catalog & Library Root");
+    let (keep_label, gap) = if inner.width < 38 {
+        (" [Keep] ", " ")
+    } else {
+        (" [Keep Syncing] ", "   ")
+    };
     let hint = if inner.width < 46 {
         "Tab/←/→ choose · Enter ok · Esc cancel"
     } else {
@@ -680,14 +711,14 @@ pub(crate) fn render_cancel_sync_modal(
         Line::default(),
         Line::from(vec![
             Span::styled(
-                " [Keep Syncing] ",
+                keep_label,
                 if !confirm_focused {
                     theme.focused_row
                 } else {
                     theme.ink_secondary
                 },
             ),
-            Span::raw("   "),
+            Span::raw(gap),
             Span::styled(
                 " [Cancel & Quit] ",
                 if confirm_focused {
