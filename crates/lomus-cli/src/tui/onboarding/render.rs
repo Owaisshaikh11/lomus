@@ -690,7 +690,7 @@ fn render_onboarding_footer(
             ReadySyncStatus::Syncing => ("b Run in Background & Open Library · ? Help", "q Cancel"),
             ReadySyncStatus::Done(_) => ("Enter Open Library · l Library · ? Help", "q Quit"),
             ReadySyncStatus::Error(_) => ("Enter Retry Sync · l Open Library · ? Help", "q Quit"),
-            ReadySyncStatus::Idle => ("Enter Seed Reconciliation · l Open Library", "q Quit"),
+            ReadySyncStatus::Idle => ("Enter Match Local Files · l Open Library", "q Quit"),
         },
     };
 

@@ -247,7 +247,7 @@ async fn view4_seed_reconcile_shows_confirmation_summary_and_supports_cancel_and
         }) if summary.unknown_files == 1
     ));
     let modal = driver.render_text(120, 40);
-    assert!(modal.contains("Seed Reconciliation"));
+    assert!(modal.contains("Match Local Files"));
     assert!(modal.contains("Matched Tracks"));
     assert!(modal.contains("Unknown files"));
 

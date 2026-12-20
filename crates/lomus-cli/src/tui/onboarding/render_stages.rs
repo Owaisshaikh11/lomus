@@ -557,7 +557,7 @@ pub(crate) fn render_seed_reconcile_modal(
         .border_style(border_style)
         .padding(Padding::horizontal(1))
         .title(Span::styled(
-            " Confirm Seed Reconciliation ",
+            " Confirm Match Local Files ",
             theme.status_warning,
         ));
     let inner = block.inner(popup);
@@ -625,7 +625,7 @@ pub(crate) fn render_seed_reconcile_modal(
     let (apply_label, gap) = if inner.width < 38 {
         (" [Apply] ", " ")
     } else {
-        (" [Apply Reconciliation] ", "   ")
+        (" [Apply Matches] ", "   ")
     };
     let hint = if inner.width < 46 {
         "Tab/←/→ choose · Enter ok · Esc cancel"

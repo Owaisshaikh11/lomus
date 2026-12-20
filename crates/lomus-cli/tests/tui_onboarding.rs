@@ -575,11 +575,11 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     driver.dispatch_until_idle(plan_eff).await;
 
     let (t_modal, _) = driver.render_frame(120, 40);
-    assert!(t_modal.contains("Confirm Seed Reconciliation"));
+    assert!(t_modal.contains("Confirm Match Local Files"));
     assert!(t_modal.contains("Matched Tracks (zero download):  1"));
     assert!(t_modal.contains("Moved to .lomus/trash/:          1"));
     assert!(t_modal.contains("[Cancel]"));
-    assert!(t_modal.contains("[Apply Reconciliation]"));
+    assert!(t_modal.contains("[Apply Matches]"));
 
     // Pressing Enter immediately aborts ([Cancel] is default focus) with zero disk/DB mutation.
     let cancel_eff = driver.press_key(press(KeyCode::Enter));

@@ -343,16 +343,13 @@ pub(super) async fn push_outbox_batches_with_progress(
                     .iter()
                     .map(|a| (a.entity_type, a.entity_id.as_str()))
                     .collect();
-                let committed_ids: Vec<i64> = outbox
-                    .iter()
-                    .filter(|item| {
-                        applied_keys.contains(&(item.entity_type, item.entity_id.as_str()))
-                    })
-                    .map(|item| {
+                let mut committed_ids: Vec<i64> = Vec::new();
+                for item in outbox {
+                    if applied_keys.contains(&(item.entity_type, item.entity_id.as_str())) {
                         entity_counts.record(item.entity_type, &item.entity_id);
-                        item.outbox_id
-                    })
-                    .collect();
+                        committed_ids.push(item.outbox_id);
+                    }
+                }
 
                 if committed_ids.is_empty() {
                     break;

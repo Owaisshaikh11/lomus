@@ -10,6 +10,7 @@ pub mod shell;
 pub mod state;
 pub mod sync_coordinator;
 pub mod sync_progress;
+pub mod sync_summary;
 pub mod sync_view;
 pub mod text;
 pub mod theme;

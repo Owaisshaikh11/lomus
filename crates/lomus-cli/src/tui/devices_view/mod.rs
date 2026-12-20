@@ -140,7 +140,7 @@ impl DevicesViewWorkflow {
         }
         self.seed_scanning = false;
         self.seed_request_id = None;
-        let msg = "Seed Reconciliation scan cancelled.".to_string();
+        let msg = "Match Local Files scan cancelled.".to_string();
         self.last_notice = Some(msg.clone());
         Some(msg)
     }
@@ -156,7 +156,7 @@ impl DevicesViewWorkflow {
     }
 
     pub fn on_seed_scan_failed(&mut self, err: &str) -> String {
-        let msg = format!("Seed Reconciliation scan failed: {err}");
+        let msg = format!("Match Local Files scan failed: {err}");
         self.last_error = Some(msg.clone());
         msg
     }
@@ -274,7 +274,7 @@ impl DevicesViewWorkflow {
         self.trash_busy_action = None;
         match result {
             Ok(true) => {
-                let msg = format!("Purged {label} from .lomus/trash/.");
+                let msg = format!("Deleted {label} permanently from .lomus/trash/.");
                 self.last_error = None;
                 self.last_notice = Some(msg.clone());
                 (true, msg)
@@ -346,7 +346,7 @@ impl DevicesViewWorkflow {
             KeyCode::Char('R') if !is_repeat => {
                 if self.seed_scanning {
                     DevicesViewAction::Status(
-                        "Seed Reconciliation scan already in progress.".to_string(),
+                        "Match Local Files scan already in progress.".to_string(),
                     )
                 } else {
                     self.last_error = None;
