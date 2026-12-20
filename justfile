@@ -105,7 +105,7 @@ test-core:
 [doc('Run lomus-cli TUI integration tests')]
 [group('test')]
 test-tui:
-    cargo test -p lomus-cli --test tui_onboarding --test tui_shell_library
+    cargo test -p lomus-cli --test tui_onboarding --test tui_shell_library --test tui_track_editor --test tui_sync_view --test tui_hygiene_view --test tui_devices_trash --test tui_polish
 
 # ---------------------------------------------------------------------------
 # Services & Environment

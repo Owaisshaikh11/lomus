@@ -170,11 +170,11 @@ pub fn help_lines_with_onboarding(
             lines.push(row("r", "Refresh fleet Devices & LAN reachability"));
             lines.push(row(
                 "Tab / j / k",
-                "Move focus across Controls, Jump Links, pending_fs_ops",
+                "Move focus across Controls, Jump Links, deferred file ops",
             ));
             lines.push(row(
                 "Enter / Space",
-                "Jump to View 3 Hygiene tab or toggle pending_fs_ops",
+                "Jump to View 3 Hygiene tab or toggle deferred file ops",
             ));
             lines.push(row("1..4", "Switch top-level view"));
             lines.push(Line::default());
@@ -270,7 +270,7 @@ pub fn help_lines_with_onboarding(
         "1 / 2 / 3 / 4",
         "Switch between Library, Sync, Hygiene, Devices",
     ));
-    lines.push(row("s", "Trigger background SyncSession sync"));
+    lines.push(row("s", "Trigger background Catalog sync"));
     lines.push(row("? / Esc / q", "Toggle / close this Help overlay"));
     lines.push(row("q / Ctrl+C", "Quit cleanly and restore terminal"));
 
@@ -290,28 +290,47 @@ pub struct HelpRenderCtx<'a> {
 
 /// Renders the centered, scrollable `?` Help overlay.
 pub fn render_help_overlay(frame: &mut Frame<'_>, area: Rect, ctx: &HelpRenderCtx<'_>) {
-    let popup_w = area.width.saturating_sub(4).clamp(36, 78);
-    let popup_h = area.height.saturating_sub(4).clamp(10, 26);
+    let popup_w = area
+        .width
+        .saturating_sub(4)
+        .min(78)
+        .max(area.width.saturating_sub(2).min(36));
+    let popup_h = area
+        .height
+        .saturating_sub(4)
+        .min(26)
+        .max(area.height.saturating_sub(2).min(10));
     let popup = centered_rect(area, popup_w, popup_h);
 
     frame.render_widget(Clear, popup);
 
     let (border_type, border_style) = ctx.theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::horizontal(1))
-        .title(Line::from(vec![
+    let title_spans = if popup_w < 60 {
+        vec![
+            Span::styled(" Help ", ctx.theme.accent),
+            Span::styled("(↑/↓ · ?/Esc) ", ctx.theme.ink_muted),
+        ]
+    } else {
+        vec![
             Span::styled(" Keybindings & Help ", ctx.theme.accent),
             Span::styled(
                 "(↑/↓/Ctrl+D/U scroll · ?/Esc/q close) ",
                 ctx.theme.ink_muted,
             ),
-        ]));
+        ]
+    };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(border_type)
+        .border_style(border_style)
+        .padding(Padding::horizontal(1))
+        .title(Line::from(title_spans));
 
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
     let lines = help_lines_with_onboarding(
         ctx.view,
@@ -321,13 +340,58 @@ pub fn render_help_overlay(frame: &mut Frame<'_>, area: Rect, ctx: &HelpRenderCt
         ctx.mode,
         ctx.theme,
     );
-    let max_scroll = lines.len().saturating_sub(inner.height as usize) as u16;
+    let total_rows = estimate_wrapped_rows(&lines, inner.width as usize);
+    let max_scroll = total_rows.saturating_sub(inner.height as usize) as u16;
     let clamped_scroll = ctx.scroll.min(max_scroll);
 
     let para = Paragraph::new(lines)
         .wrap(Wrap { trim: false })
         .scroll((clamped_scroll, 0));
     frame.render_widget(para, inner);
+}
+
+fn estimate_wrapped_rows(lines: &[Line<'_>], width: usize) -> usize {
+    if width == 0 {
+        return lines.len();
+    }
+    lines
+        .iter()
+        .map(|line| {
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            if text.is_empty() {
+                return 1;
+            }
+            let mut rows = 1usize;
+            let mut col = 0usize;
+            for segment in text.split_inclusive(' ') {
+                let seg_w = crate::tui::text::display_width(segment);
+                if col == 0 {
+                    if seg_w > width {
+                        rows += seg_w.div_ceil(width) - 1;
+                        col = seg_w % width;
+                    } else {
+                        col = seg_w;
+                    }
+                } else if col + seg_w <= width {
+                    col += seg_w;
+                } else {
+                    let trimmed_w = crate::tui::text::display_width(segment.trim_end());
+                    if trimmed_w <= width && col + trimmed_w <= width {
+                        col += trimmed_w;
+                    } else {
+                        rows += 1;
+                        if seg_w > width {
+                            rows += seg_w.div_ceil(width) - 1;
+                            col = seg_w % width;
+                        } else {
+                            col = seg_w;
+                        }
+                    }
+                }
+            }
+            rows
+        })
+        .sum()
 }
 
 pub fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {

@@ -2,7 +2,7 @@ use super::state::Breakpoint;
 use super::theme::Theme;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Style;
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
@@ -414,33 +414,7 @@ fn compute_raster(spec: WordmarkSpec) -> WordmarkRaster {
 }
 
 fn lane_style(lane: u8, has_tip: bool, theme: Theme) -> Style {
-    if theme.no_color {
-        return if has_tip {
-            Style::default()
-                .fg(Color::Reset)
-                .bg(Color::Reset)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::Reset).bg(Color::Reset)
-        };
-    }
-
-    if has_tip {
-        return Style::default()
-            .fg(Color::Cyan)
-            .bg(Color::Reset)
-            .add_modifier(Modifier::BOLD);
-    }
-
-    match lane {
-        0 => Style::default().fg(Color::Blue).bg(Color::Reset),
-        1 => Style::default().fg(Color::LightBlue).bg(Color::Reset),
-        2 => Style::default().fg(Color::Cyan).bg(Color::Reset),
-        _ => Style::default()
-            .fg(Color::Reset)
-            .bg(Color::Reset)
-            .add_modifier(Modifier::BOLD),
-    }
+    theme.wordmark_lane(lane, has_tip)
 }
 
 /// Renders the cached `Monoton` wordmark centered horizontally inside `area` at `raw_t` (`0.0..=1.0`).

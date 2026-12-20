@@ -129,11 +129,16 @@ pub fn render_devices_view(frame: &mut Frame<'_>, area: Rect, ctx: &DevicesViewR
             let dev_count = fleet.map_or(0, |f| f.devices.len());
             let dev_label = format!(" Devices ({dev_count}) ");
             let trash_label = format!(" Trash ({}) ", trash_entries.len());
+            let hint = if pane_rect.width < 46 {
+                " [Tab]"
+            } else {
+                "  [Tab / h l / [ ]]"
+            };
             let tabs = Line::from(vec![
                 Span::styled(
                     dev_label,
                     if workflow.focus == DevicesFocus::Devices {
-                        theme.focused_row
+                        theme.tab_active
                     } else {
                         theme.ink_muted
                     },
@@ -142,12 +147,12 @@ pub fn render_devices_view(frame: &mut Frame<'_>, area: Rect, ctx: &DevicesViewR
                 Span::styled(
                     trash_label,
                     if workflow.focus == DevicesFocus::Trash {
-                        theme.focused_row
+                        theme.tab_active
                     } else {
                         theme.ink_muted
                     },
                 ),
-                Span::styled("  [Tab / h l / [ ]]", theme.ink_muted),
+                Span::styled(hint, theme.ink_muted),
             ]);
             frame.render_widget(Paragraph::new(tabs), tabs_rect);
             match workflow.focus {

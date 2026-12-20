@@ -305,6 +305,29 @@ impl Theme {
         Self::with_options(is_no_color(), is_nerd_fonts())
     }
 
+    /// Semantic style for a `Monoton` wordmark animation lane, keeping raw colors inside `theme.rs`.
+    pub fn wordmark_lane(self, lane: u8, has_tip: bool) -> Style {
+        if self.no_color {
+            return if has_tip || lane >= 3 {
+                Style::default()
+                    .fg(Color::Reset)
+                    .bg(Color::Reset)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::Reset).bg(Color::Reset)
+            };
+        }
+        if has_tip {
+            return self.info;
+        }
+        match lane {
+            0 => Style::default().fg(Color::Blue).bg(Color::Reset),
+            1 => Style::default().fg(Color::LightBlue).bg(Color::Reset),
+            2 => Style::default().fg(Color::Cyan).bg(Color::Reset),
+            _ => self.ink_primary.add_modifier(Modifier::BOLD),
+        }
+    }
+
     /// Constructs the theme explicitly for `no_color = true|false` with plain-text device tags.
     pub fn new(no_color: bool) -> Self {
         Self::with_options(no_color, false)

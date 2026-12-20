@@ -18,7 +18,13 @@ pub(super) fn render_playlist_name_modal(
     error: Option<&str>,
     theme: Theme,
 ) {
-    let popup = centered_rect(area, area.width.saturating_sub(6).clamp(36, 64), 11);
+    let popup_w = area
+        .width
+        .saturating_sub(6)
+        .min(64)
+        .max(area.width.saturating_sub(2).min(36));
+    let popup_h = 11.min(area.height.saturating_sub(2));
+    let popup = centered_rect(area, popup_w, popup_h);
     frame.render_widget(Clear, popup);
 
     let (border_type, border_style) = theme.pane_border(true);
@@ -55,7 +61,7 @@ pub(super) fn render_playlist_name_modal(
     }
     lines.push(Line::from(vec![
         Span::styled("Name:    ", theme.accent_soft),
-        Span::styled(format!("[{shown_input}_]"), theme.info),
+        Span::styled(format!("[{shown_input}▏]"), theme.info),
     ]));
     let counter_style = if byte_len >= MAX_PLAYLIST_NAME_BYTES {
         theme.status_warning
@@ -96,7 +102,8 @@ struct ConfirmModalSpec<'a> {
 }
 
 fn render_confirm_modal(frame: &mut Frame<'_>, area: Rect, spec: ConfirmModalSpec<'_>) {
-    let popup = centered_rect(area, spec.width, spec.height);
+    let clamped_h = spec.height.min(area.height.saturating_sub(2));
+    let popup = centered_rect(area, spec.width, clamped_h);
     frame.render_widget(Clear, popup);
 
     let (border_type, border_style) = spec.theme.pane_border(true);
@@ -112,6 +119,9 @@ fn render_confirm_modal(frame: &mut Frame<'_>, area: Rect, spec: ConfirmModalSpe
 
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
     let cancel_style = if !spec.confirm_focused {
         spec.theme.focused_row
@@ -124,20 +134,37 @@ fn render_confirm_modal(frame: &mut Frame<'_>, area: Rect, spec: ConfirmModalSpe
         spec.theme.status_error
     };
 
-    let mut lines = spec.body;
-    lines.push(Line::default());
-    lines.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(" [ Cancel ] ", cancel_style),
-        Span::raw("   "),
-        Span::styled(" [ Move to Trash ] ", confirm_style),
-    ]));
-    lines.push(Line::from(Span::styled(
-        "Tab/Left/Right choose · Enter confirm · Esc cancel",
-        spec.theme.ink_muted,
-    )));
+    let [body_rect, footer_rect] = ratatui::layout::Layout::default()
+        .direction(ratatui::layout::Direction::Vertical)
+        .constraints([
+            ratatui::layout::Constraint::Min(1),
+            ratatui::layout::Constraint::Length(2.min(inner.height)),
+        ])
+        .areas(inner);
+    frame.render_widget(
+        Paragraph::new(spec.body).wrap(Wrap { trim: false }),
+        body_rect,
+    );
 
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let max_w = inner.width as usize;
+    let gap = if max_w < 34 { " " } else { "   " };
+    let hint = if max_w < 46 {
+        "Tab/←/→ choose · Enter ok · Esc cancel"
+    } else {
+        "Tab/Left/Right choose · Enter confirm · Esc cancel"
+    };
+    let footer = vec![
+        Line::from(vec![
+            Span::styled(" [ Cancel ] ", cancel_style),
+            Span::raw(gap),
+            Span::styled(" [ Move to Trash ] ", confirm_style),
+        ]),
+        Line::from(Span::styled(
+            truncate_end_graphemes(hint, max_w),
+            spec.theme.ink_muted,
+        )),
+    ];
+    frame.render_widget(Paragraph::new(footer), footer_rect);
 }
 
 pub(super) fn render_confirm_tombstone_playlist_modal(
@@ -149,7 +176,11 @@ pub(super) fn render_confirm_tombstone_playlist_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup_w = area.width.saturating_sub(6).clamp(36, 64);
+    let popup_w = area
+        .width
+        .saturating_sub(6)
+        .min(64)
+        .max(area.width.saturating_sub(2).min(36));
     let clean_name = truncate_end_graphemes(playlist_name, popup_w.saturating_sub(18) as usize);
     let body = vec![
         Line::from(vec![
@@ -190,7 +221,11 @@ pub(super) fn render_confirm_batch_tombstone_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup_w = area.width.saturating_sub(6).clamp(34, 58);
+    let popup_w = area
+        .width
+        .saturating_sub(6)
+        .min(58)
+        .max(area.width.saturating_sub(2).min(34));
     let body = vec![Line::from(Span::styled(
         format!(
             "Quarantine {track_count} selected Track(s) into .lomus/trash/ and remove their Catalog memberships?"
@@ -218,8 +253,14 @@ pub(super) fn render_narrow_playlist_drawer(
 ) {
     let popup = centered_rect(
         area,
-        area.width.saturating_sub(4).clamp(32, 56),
-        area.height.saturating_sub(4).clamp(8, 18),
+        area.width
+            .saturating_sub(4)
+            .min(56)
+            .max(area.width.saturating_sub(2).min(32)),
+        area.height
+            .saturating_sub(4)
+            .min(18)
+            .max(area.height.saturating_sub(2).min(8)),
     );
     frame.render_widget(Clear, popup);
     // Highlight Playlists pane inside modal drawer using Browse rendering logic.
@@ -229,8 +270,14 @@ pub(super) fn render_narrow_playlist_drawer(
 pub(super) fn render_detail_drawer(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
     let popup = centered_rect(
         area,
-        area.width.saturating_sub(4).clamp(36, 68),
-        area.height.saturating_sub(3).clamp(10, 24),
+        area.width
+            .saturating_sub(4)
+            .min(68)
+            .max(area.width.saturating_sub(2).min(36)),
+        area.height
+            .saturating_sub(3)
+            .min(24)
+            .max(area.height.saturating_sub(2).min(10)),
     );
     frame.render_widget(Clear, popup);
     render_right_pane_content(frame, popup, env, true);

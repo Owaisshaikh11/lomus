@@ -36,9 +36,13 @@ pub fn render_hygiene_view(frame: &mut Frame<'_>, area: Rect, ctx: &HygieneViewR
         theme,
     } = *ctx;
 
-    let banners = active_banners(workflow, devices_view, data);
-    let mut constraints = Vec::with_capacity(banners.len() + 2);
+    let banners = active_banners(workflow, devices_view);
+    let show_narrow_crumb = bp == Breakpoint::Narrow && workflow.active_tab != HygieneTab::Trash;
+    let mut constraints = Vec::with_capacity(banners.len() + 3);
     constraints.push(Constraint::Length(1));
+    if show_narrow_crumb {
+        constraints.push(Constraint::Length(1));
+    }
     for _ in &banners {
         constraints.push(Constraint::Length(1));
     }
@@ -49,8 +53,30 @@ pub fn render_hygiene_view(frame: &mut Frame<'_>, area: Rect, ctx: &HygieneViewR
         .split(area);
 
     render_sub_tab_strip(frame, rows[0], workflow, data, theme);
+    let mut next_row = 1usize;
+    if show_narrow_crumb {
+        let q_style = if workflow.focus == HygieneFocus::Queue {
+            theme.tab_active
+        } else {
+            theme.ink_muted
+        };
+        let d_style = if workflow.focus == HygieneFocus::Detail {
+            theme.tab_active
+        } else {
+            theme.ink_muted
+        };
+        let crumb = Line::from(vec![
+            Span::raw(" "),
+            Span::styled(" Queue ", q_style),
+            Span::styled(" › ", theme.ink_muted),
+            Span::styled(" Detail ", d_style),
+            Span::styled("  (Tab)", theme.ink_muted),
+        ]);
+        frame.render_widget(Paragraph::new(crumb), rows[next_row]);
+        next_row += 1;
+    }
 
-    for (idx, (msg, is_err)) in banners.iter().enumerate() {
+    for (msg, is_err) in &banners {
         let style = if *is_err {
             theme.status_error
         } else {
@@ -58,13 +84,14 @@ pub fn render_hygiene_view(frame: &mut Frame<'_>, area: Rect, ctx: &HygieneViewR
         };
         let prefix = if *is_err { glyphs::ERR } else { glyphs::WARN };
         let line =
-            truncate_end_graphemes(&format!(" {prefix} {msg}"), rows[idx + 1].width as usize);
+            truncate_end_graphemes(&format!(" {prefix} {msg}"), rows[next_row].width as usize);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(line, style))),
-            rows[idx + 1],
+            rows[next_row],
         );
+        next_row += 1;
     }
-    let body_area = rows[banners.len() + 1];
+    let body_area = rows[next_row];
 
     if workflow.active_tab == HygieneTab::Trash {
         let entries = build_trash_views(data, now);
@@ -117,6 +144,9 @@ fn render_sub_tab_strip(
     data: &LibraryData,
     theme: Theme,
 ) {
+    let compact = area.width < 68;
+    let ultra_compact = area.width < 46;
+    let sep = if compact { " " } else { "  " };
     let mut spans: Vec<Span<'_>> = vec![Span::raw(" ")];
     for tab in HYGIENE_TABS {
         let count = tab_count(tab, data);
@@ -125,8 +155,23 @@ fn render_sub_tab_strip(
         } else {
             theme.ink_secondary
         };
-        spans.push(Span::styled(format!("[{} ({count})]", tab.label()), style));
-        spans.push(Span::raw("  "));
+        let label = if compact {
+            match tab {
+                HygieneTab::Conflicts => "Conf",
+                HygieneTab::Duplicates => "Dup",
+                HygieneTab::MissingTags => "Tags",
+                HygieneTab::Trash => "Trash",
+            }
+        } else {
+            tab.label()
+        };
+        let text = if ultra_compact {
+            format!("{label}({count})")
+        } else {
+            format!("[{label} ({count})]")
+        };
+        spans.push(Span::styled(text, style));
+        spans.push(Span::raw(sep));
     }
     if let Some(ref busy) = workflow.busy_label {
         spans.push(Span::styled(
@@ -172,7 +217,6 @@ fn render_detail(
 fn active_banners(
     workflow: &HygieneViewWorkflow,
     devices_view: &DevicesViewWorkflow,
-    data: &LibraryData,
 ) -> Vec<(String, bool)> {
     let mut banners = Vec::new();
     if workflow.active_tab == HygieneTab::Trash
@@ -181,15 +225,6 @@ fn active_banners(
         banners.push((sanitize_terminal_text(err), true));
     } else if let Some(ref err) = workflow.last_error {
         banners.push((sanitize_terminal_text(err), true));
-    }
-    if data.pending_fs_ops_count > 0 {
-        banners.push((
-            format!(
-                "{} filesystem op(s) deferred (pending_fs_ops) — retry after closing player",
-                data.pending_fs_ops_count
-            ),
-            false,
-        ));
     }
     banners
 }

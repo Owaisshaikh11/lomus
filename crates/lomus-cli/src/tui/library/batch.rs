@@ -138,7 +138,7 @@ pub fn render_batch_editor(
         .split(inner);
 
     let action_rows = batch_action_rows(data);
-    let label_budget = chunks[0].width.saturating_sub(8) as usize;
+    let label_budget = chunks[0].width.saturating_sub(16) as usize;
     let mut list_items = Vec::with_capacity(action_rows.len());
 
     let playlist_lookup: std::collections::HashMap<Uuid, &str> = data
@@ -184,7 +184,7 @@ pub fn render_batch_editor(
                         truncate_end_graphemes(&edit.input.value, label_budget.saturating_sub(14));
                     Line::from(vec![
                         Span::styled(format!("{:<7} ", field.label()), theme.accent_soft),
-                        Span::styled(format!("[{display_val}_]"), theme.info),
+                        Span::styled(format!("[{display_val}▏]"), theme.info),
                     ])
                 } else {
                     let shared = effective_shared_tag_state(selected_tracks, *field, editor);
@@ -265,5 +265,8 @@ pub fn render_batch_editor(
             theme.ink_muted,
         ))
     };
-    frame.render_widget(Paragraph::new(footer_hint), chunks[1]);
+    frame.render_widget(
+        Paragraph::new(footer_hint).wrap(ratatui::widgets::Wrap { trim: false }),
+        chunks[1],
+    );
 }

@@ -176,7 +176,7 @@ async fn view2_shows_degraded_banner_cached_offline_error_and_expandable_pending
     let collapsed = driver.render_text(120, 40);
     assert!(collapsed.contains("2 ISSUES"));
     assert!(collapsed.contains("Windows laptop lag +4"));
-    assert!(collapsed.contains("1 pending_fs_ops"));
+    assert!(collapsed.contains("1 deferred file op"));
     assert!(collapsed.contains("Control plane unreachable (using cached state)"));
     assert!(collapsed.contains("Zero pending blobs"));
     assert!(collapsed.contains("2 pending blobs · 4.0 MB"));

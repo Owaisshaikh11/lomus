@@ -26,8 +26,13 @@ pub fn render_consolidate_modal(
         return;
     };
 
-    let width = area.width.saturating_sub(4).clamp(36, 72);
-    let height = (11 + dropped_filenames.len().min(4) as u16).min(area.height.saturating_sub(2));
+    let width = area
+        .width
+        .saturating_sub(4)
+        .min(72)
+        .max(area.width.saturating_sub(2).min(36));
+    let max_h = area.height.saturating_sub(2);
+    let height = (11 + dropped_filenames.len().min(4) as u16).min(max_h);
     let popup = centered_rect(area, width, height);
     frame.render_widget(Clear, popup);
 
@@ -43,8 +48,11 @@ pub fn render_consolidate_modal(
         )));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
-    let max_w = inner.width.saturating_sub(4) as usize;
+    let max_w = inner.width as usize;
     let mut lines: Vec<Line<'_>> = vec![
         Line::from(vec![
             Span::styled("Keep:    ", theme.ink_muted),
@@ -104,17 +112,31 @@ pub fn render_consolidate_modal(
         theme.status_warning
     };
 
-    lines.push(Line::default());
-    lines.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(" [ Cancel ] ", cancel_style),
-        Span::raw("   "),
-        Span::styled(" [ Consolidate ] ", confirm_style),
-    ]));
-    lines.push(Line::from(Span::styled(
-        "Tab/Left/Right choose · Enter confirm · Esc cancel",
-        theme.ink_muted,
-    )));
+    let [body_rect, footer_rect] = ratatui::layout::Layout::default()
+        .direction(ratatui::layout::Direction::Vertical)
+        .constraints([
+            ratatui::layout::Constraint::Min(1),
+            ratatui::layout::Constraint::Length(2.min(inner.height)),
+        ])
+        .areas(inner);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body_rect);
 
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let gap = if max_w < 34 { " " } else { "   " };
+    let hint = if max_w < 46 {
+        "Tab/←/→ choose · Enter ok · Esc cancel"
+    } else {
+        "Tab/Left/Right choose · Enter confirm · Esc cancel"
+    };
+    let footer = vec![
+        Line::from(vec![
+            Span::styled(" [ Cancel ] ", cancel_style),
+            Span::raw(gap),
+            Span::styled(" [ Consolidate ] ", confirm_style),
+        ]),
+        Line::from(Span::styled(
+            crate::tui::text::truncate_end_graphemes(hint, max_w),
+            theme.ink_muted,
+        )),
+    ];
+    frame.render_widget(Paragraph::new(footer), footer_rect);
 }

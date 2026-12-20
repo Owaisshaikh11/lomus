@@ -73,11 +73,13 @@ pub(in crate::tui::hygiene_view) fn render_duplicates_queue(
             .map(|r| duplicate_reason_label(*r))
             .unwrap_or("Near match");
         let meta = format!(" [{} Tracks · {reason}]", g.tracks.len());
+        let min_lead = max_w.min(12);
+        let meta_trunc = truncate_end_graphemes(&meta, max_w.saturating_sub(min_lead + 2));
         let lead_trunc =
-            truncate_middle_graphemes(&lead, max_w.saturating_sub(display_width(&meta) + 2));
+            truncate_middle_graphemes(&lead, max_w.saturating_sub(display_width(&meta_trunc) + 2));
 
         if selected {
-            let line = format!("{marker} {lead_trunc}{meta}");
+            let line = format!("{marker} {lead_trunc}{meta_trunc}");
             lines.push(Line::from(Span::styled(
                 truncate_end_graphemes(&line, max_w),
                 theme.focused_row,
@@ -86,7 +88,7 @@ pub(in crate::tui::hygiene_view) fn render_duplicates_queue(
             lines.push(Line::from(vec![
                 Span::raw(format!("{marker} ")),
                 Span::styled(lead_trunc, theme.ink_primary),
-                Span::styled(meta, theme.ink_muted),
+                Span::styled(meta_trunc, theme.ink_muted),
             ]));
         }
     }
@@ -159,17 +161,28 @@ pub(in crate::tui::hygiene_view) fn render_duplicates_detail(
         render_duplicates_stacked(frame, chunks[1], &group.tracks, keep_idx, focused, theme);
     }
 
-    let footer = vec![
-        Line::default(),
+    let footer_line = if chunks[2].width < 74 {
+        Line::from(vec![
+            Span::styled("[J/K] Keep", theme.accent_soft),
+            Span::raw("  "),
+            Span::styled("[c] Consolidate", theme.status_warning),
+            Span::raw("  "),
+            Span::styled("[n] Not Dup", theme.ink_secondary),
+        ])
+    } else {
         Line::from(vec![
             Span::styled("[J/K] Choose Keep", theme.accent_soft),
             Span::raw("  "),
             Span::styled("[c] Consolidate & Keep Selected", theme.status_warning),
             Span::raw("  "),
             Span::styled("[n] Not a Duplicate", theme.ink_secondary),
-        ]),
-    ];
-    frame.render_widget(Paragraph::new(footer), chunks[2]);
+        ])
+    };
+    let footer = vec![Line::default(), footer_line];
+    frame.render_widget(
+        Paragraph::new(footer).wrap(ratatui::widgets::Wrap { trim: false }),
+        chunks[2],
+    );
 }
 
 fn render_duplicates_side_by_side(
@@ -228,9 +241,11 @@ fn render_duplicate_card(
     } else {
         theme.ink_muted
     };
+    let (border_type, quiet_border) = theme.pane_border(false);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(border_style)
+        .border_type(border_type)
+        .border_style(quiet_border)
         .padding(Padding::horizontal(1))
         .title(Line::from(Span::styled(
             title,

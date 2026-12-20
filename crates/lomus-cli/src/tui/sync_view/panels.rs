@@ -4,13 +4,13 @@ use super::{
     format_bytes_short, format_pending_fs_op_path_truncated, format_relative_age,
 };
 use crate::tui::state::{Breakpoint, LibraryData};
-use crate::tui::text::{sanitize_terminal_text, truncate_end_graphemes};
-use crate::tui::theme::{Theme, glyphs};
+use crate::tui::text::{display_width, sanitize_terminal_text, truncate_end_graphemes};
+use crate::tui::theme::{DevicePlatform, Theme, glyphs};
 use chrono::Utc;
 use lomus_core::DeviceInfo;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
 
@@ -228,13 +228,25 @@ fn render_single_device_card(
     } = *ctx;
     let is_self = Some(dev.device_id) == data.device_id;
     let marker = if is_self { " (this device)" } else { "" };
+    let platform_icon = DevicePlatform::resolve(&dev.platform, is_self).icon(theme.nerd_fonts);
     let max_title = (area.width as usize).saturating_sub(4);
-    let title = format!(
+    let plain_title = format!(
         " {} ({}){} ",
         sanitize_terminal_text(&dev.name),
         sanitize_terminal_text(&dev.platform),
         marker
     );
+    let with_icon = format!(
+        " {platform_icon} {} ({}){} ",
+        sanitize_terminal_text(&dev.name),
+        sanitize_terminal_text(&dev.platform),
+        marker
+    );
+    let title = if display_width(&with_icon) <= max_title {
+        with_icon
+    } else {
+        plain_title
+    };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(theme.pane_border(false).0)
@@ -270,7 +282,10 @@ fn render_single_device_card(
         Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
             Span::styled(
-                format!("seq {} · in sync", dev.last_pulled_seq),
+                truncate_end_graphemes(
+                    &format!("seq {} · in sync", dev.last_pulled_seq),
+                    max_w.saturating_sub(2),
+                ),
                 theme.status_synced,
             ),
         ])
@@ -278,7 +293,10 @@ fn render_single_device_card(
         Line::from(vec![
             Span::styled(format!("{} ", glyphs::WARN), theme.status_warning),
             Span::styled(
-                format!("seq {} · lag +{lag}", dev.last_pulled_seq),
+                truncate_end_graphemes(
+                    &format!("seq {} · lag +{lag}", dev.last_pulled_seq),
+                    max_w.saturating_sub(2),
+                ),
                 theme.status_warning,
             ),
         ])
@@ -287,7 +305,10 @@ fn render_single_device_card(
     let blob_line = if dev.pending_blob_deliveries == 0 {
         Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
-            Span::styled("Zero pending blobs", theme.ink_secondary),
+            Span::styled(
+                truncate_end_graphemes("Zero pending blobs", max_w.saturating_sub(2)),
+                theme.ink_secondary,
+            ),
         ])
     } else {
         let bytes = if dev.pending_blob_bytes > 0 {
@@ -298,7 +319,10 @@ fn render_single_device_card(
         Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
             Span::styled(
-                format!("{} pending blobs{bytes}", dev.pending_blob_deliveries),
+                truncate_end_graphemes(
+                    &format!("{} pending blobs{bytes}", dev.pending_blob_deliveries),
+                    max_w.saturating_sub(2),
+                ),
                 theme.info,
             ),
         ])
@@ -410,9 +434,7 @@ fn render_jump_links(
             "  ".to_string()
         };
         let style = if selected {
-            theme
-                .accent
-                .add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            theme.focused_row
         } else if count > 0 {
             theme.status_warning
         } else {
@@ -494,21 +516,21 @@ fn render_pending_fs_ops(
     } else {
         "▸"
     };
+    let op_word = if count == 1 { "op" } else { "ops" };
+    let header_text = format!(
+        "{count} deferred file {op_word} — Enter to {}",
+        if workflow.fs_ops_expanded {
+            "collapse"
+        } else {
+            "expand"
+        }
+    );
     let mut lines = vec![Line::from(vec![
         Span::styled(format!("{caret} "), theme.status_warning),
         Span::styled(
-            format!(
-                "{count} deferred file op(s) — Enter to {}",
-                if workflow.fs_ops_expanded {
-                    "collapse"
-                } else {
-                    "expand"
-                }
-            ),
+            truncate_end_graphemes(&header_text, max_w.saturating_sub(2)),
             if focused {
-                theme
-                    .accent
-                    .add_modifier(Modifier::BOLD | Modifier::REVERSED)
+                theme.focused_row
             } else {
                 theme.status_warning
             },
@@ -532,8 +554,8 @@ fn render_pending_fs_ops(
             let prefix = format!("{:?} · ", op.op_kind);
             let suffix = format!(" (attempts:{})", op.attempts);
             let budget = max_w
-                .saturating_sub(prefix.chars().count() + suffix.chars().count())
-                .max(12);
+                .saturating_sub(display_width(&prefix) + display_width(&suffix))
+                .max(1);
             let path = sanitize_terminal_text(&format_pending_fs_op_path_truncated(op, budget));
             let head = format!("{prefix}{path}{suffix}");
             lines.push(Line::from(Span::styled(head, theme.ink_primary)));
@@ -567,7 +589,10 @@ fn render_pending_fs_ops(
         }
     } else {
         lines.push(Line::from(Span::styled(
-            "Files locked by an external player; retried automatically on next sync.",
+            truncate_end_graphemes(
+                "Files locked by an external player; retried automatically on next sync.",
+                max_w,
+            ),
             theme.ink_muted,
         )));
     }
