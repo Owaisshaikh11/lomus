@@ -2,6 +2,7 @@ pub mod app;
 pub mod devices_view;
 pub mod effect_runner;
 pub mod help;
+pub mod hygiene_view;
 pub mod library;
 pub mod onboarding;
 pub mod ports;
@@ -23,6 +24,7 @@ pub use devices_view::{
     TrashPaneCtx, build_trash_views, render_trash_pane,
 };
 pub use effect_runner::{EffectDrainReport, TuiEffectRunner};
+pub use hygiene_view::{HygieneFocus, HygieneViewAction, HygieneViewWorkflow};
 pub use ports::{
     ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher,
     resolve_track_local_path,

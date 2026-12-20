@@ -1,5 +1,6 @@
 use super::devices_view::{DevicesViewAction, DevicesViewWorkflow};
 use super::effect_runner::TuiEffectRunner;
+use super::hygiene_view::{HygieneViewAction, HygieneViewWorkflow};
 use super::library::{LibraryAction, LibraryCtx, LibraryWorkflow, surface_operation_warnings};
 use super::onboarding::{
     LibraryRootProbe, MintedPairQr, OnboardingKeyCtx, OnboardingMode, OnboardingOutcome,
@@ -24,9 +25,11 @@ use crate::credentials::detect_credential_storage_label;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
 use lomus_core::{
-    CatalogRemote, CoreError, CredentialStore, DeviceDiscovery, FsOps, LocalStore, RealFsOps,
-    SeedReconcilePlan, SessionAdapters, SyncCancelToken, SyncMode, SyncObserver, SyncOutcome,
-    SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession, SyncSummary,
+    CatalogRemote, ConflictResolution, ConsolidateDuplicatesResponse, CoreError, CredentialStore,
+    DeviceDiscovery, DuplicateIgnoreResponse, FsOps, LocalStore, RealFsOps,
+    ResolveConflictResponse, SeedReconcilePlan, SessionAdapters, SyncCancelToken, SyncMode,
+    SyncObserver, SyncOutcome, SyncPhase, SyncProgressEvent, SyncRunOptions, SyncSession,
+    SyncSummary,
 };
 use ratatui::Frame;
 use std::future::Future;
@@ -356,6 +359,25 @@ pub enum AppMessage {
         result: Result<bool, String>,
         refreshed: Option<Result<LibraryData, String>>,
     },
+    ConflictResolved {
+        request_id: u64,
+        label: String,
+        action: ConflictResolution,
+        result: Result<ResolveConflictResponse, String>,
+        refreshed: Option<Result<LibraryData, String>>,
+    },
+    DuplicatesConsolidated {
+        request_id: u64,
+        label: String,
+        result: Result<ConsolidateDuplicatesResponse, String>,
+        refreshed: Option<Result<LibraryData, String>>,
+    },
+    DuplicatePairIgnored {
+        request_id: u64,
+        label: String,
+        result: Result<DuplicateIgnoreResponse, String>,
+        refreshed: Option<Result<LibraryData, String>>,
+    },
 }
 
 /// Outcome returned after picking and applying a replacement Cover Art image.
@@ -462,6 +484,24 @@ pub enum AppEffect {
         track_id: Uuid,
         label: String,
     },
+    ResolveConflict {
+        request_id: u64,
+        conflict_id: Uuid,
+        action: ConflictResolution,
+        label: String,
+    },
+    ConsolidateDuplicates {
+        request_id: u64,
+        kept_track_id: Uuid,
+        dropped_track_ids: Vec<Uuid>,
+        label: String,
+    },
+    IgnoreDuplicatePair {
+        request_id: u64,
+        track_a_id: Uuid,
+        track_b_id: Uuid,
+        label: String,
+    },
 }
 
 /// Pure Elm-Architecture model for the Desktop TUI.
@@ -475,7 +515,7 @@ pub struct TuiApp {
     library: LibraryWorkflow,
     sync_view: SyncViewWorkflow,
     devices_view: DevicesViewWorkflow,
-    hygiene_tab: HygieneTab,
+    hygiene_view: HygieneViewWorkflow,
     pub(crate) latest_snapshot_req_id: u64,
     latest_cover_art_req_id: u64,
     latest_handoff_req_id: u64,
@@ -546,7 +586,7 @@ impl TuiApp {
             library: LibraryWorkflow::default(),
             sync_view: SyncViewWorkflow::new(),
             devices_view: DevicesViewWorkflow::new(),
-            hygiene_tab: HygieneTab::default(),
+            hygiene_view: HygieneViewWorkflow::default(),
             latest_snapshot_req_id: 0,
             latest_cover_art_req_id: 0,
             latest_handoff_req_id: 0,
@@ -640,13 +680,14 @@ impl TuiApp {
         }
         let shell_state = ShellRenderState {
             active_view: self.active_view,
-            hygiene_tab: self.hygiene_tab,
+            hygiene_tab: self.hygiene_view.active_tab,
             data: &self.data,
             mode: &self.mode,
             theme: self.theme,
             library: &self.library,
             sync_view: &self.sync_view,
             devices_view: &self.devices_view,
+            hygiene_view: &self.hygiene_view,
             sync_in_flight: self.sync.is_in_flight(),
             sync_progress: self.sync.progress(),
             notice: self.notice.as_ref(),
@@ -715,7 +756,7 @@ impl TuiApp {
     }
 
     pub fn hygiene_tab(&self) -> HygieneTab {
-        self.hygiene_tab
+        self.hygiene_view.active_tab
     }
 
     pub fn is_batch_mode(&self) -> bool {
@@ -970,7 +1011,7 @@ impl TuiApp {
                 ..
             } => {
                 let (ok, msg) = self.devices_view.on_restore_finished(&label, result);
-                self.finish_trash_op(ok, msg, refreshed);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
                 None
             }
             AppMessage::TrashEntryPurged {
@@ -980,7 +1021,40 @@ impl TuiApp {
                 ..
             } => {
                 let (ok, msg) = self.devices_view.on_purge_finished(&label, result);
-                self.finish_trash_op(ok, msg, refreshed);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
+                None
+            }
+            AppMessage::ConflictResolved {
+                label,
+                action,
+                result,
+                refreshed,
+                ..
+            } => {
+                let (ok, msg) = self
+                    .hygiene_view
+                    .on_conflict_resolved(&label, action, result);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
+                None
+            }
+            AppMessage::DuplicatesConsolidated {
+                label,
+                result,
+                refreshed,
+                ..
+            } => {
+                let (ok, msg) = self.hygiene_view.on_duplicates_consolidated(&label, result);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
+                None
+            }
+            AppMessage::DuplicatePairIgnored {
+                label,
+                result,
+                refreshed,
+                ..
+            } => {
+                let (ok, msg) = self.hygiene_view.on_duplicate_pair_ignored(&label, result);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
                 None
             }
         }
@@ -1053,6 +1127,7 @@ impl TuiApp {
             .map(|tr| tr.track.track_id);
         self.data = new_data;
         self.library.apply_library_data(&self.data, prev_track_id);
+        self.hygiene_view.clamp_cursors(&self.data);
     }
 
     fn apply_library_action(&mut self, action: LibraryAction) -> Option<AppEffect> {
@@ -1274,6 +1349,11 @@ impl TuiApp {
             return self.apply_sync_view_action(action);
         }
 
+        if self.active_view == ActiveView::Hygiene {
+            let action = self.hygiene_view.handle_key(key, &self.data);
+            return self.apply_hygiene_view_action(key, action);
+        }
+
         if self.active_view == ActiveView::DevicesAndTrash {
             let action = self.devices_view.handle_key(
                 key,
@@ -1374,6 +1454,15 @@ impl TuiApp {
                     self.should_quit = true;
                 }
                 return None;
+            }
+            mut hygiene_modal @ ModalKind::ConfirmConsolidateDuplicates { .. } => {
+                let action = self.hygiene_view.handle_modal_key(&mut hygiene_modal, key);
+                if matches!(action, HygieneViewAction::None) {
+                    self.mode = InputMode::ModalOverlay(hygiene_modal);
+                    return None;
+                }
+                self.mode = InputMode::Browse;
+                return self.apply_hygiene_view_action(key, action);
             }
             mut devices_modal @ (ModalKind::PairDeviceQr
             | ModalKind::ConfirmRevokeDevice { .. }
@@ -1501,14 +1590,103 @@ impl TuiApp {
             SyncViewAction::RefreshFleet => self.trigger_fleet_refresh(),
             SyncViewAction::ToggleLanServe => self.toggle_lan_serve(),
             SyncViewAction::JumpToHygiene(tab) => {
-                self.hygiene_tab = tab;
+                self.hygiene_view.set_tab(tab);
                 self.active_view = ActiveView::Hygiene;
                 None
             }
         }
     }
 
-    fn finish_trash_op(
+    fn apply_hygiene_view_action(
+        &mut self,
+        key: KeyEvent,
+        action: HygieneViewAction,
+    ) -> Option<AppEffect> {
+        match action {
+            HygieneViewAction::None => None,
+            HygieneViewAction::Status(msg) => {
+                self.set_info_notice(msg);
+                None
+            }
+            HygieneViewAction::Error(msg) => {
+                self.set_error_notice(msg);
+                None
+            }
+            HygieneViewAction::OpenModal(modal) => {
+                self.mode = InputMode::ModalOverlay(modal);
+                None
+            }
+            HygieneViewAction::ResolveConflict {
+                conflict_id,
+                action,
+                label,
+            } => {
+                let req = self.alloc_request_id();
+                self.hygiene_view.start_busy(req, "Resolving…");
+                Some(AppEffect::ResolveConflict {
+                    request_id: req,
+                    conflict_id,
+                    action,
+                    label,
+                })
+            }
+            HygieneViewAction::ConsolidateDuplicates {
+                kept_track_id,
+                dropped_track_ids,
+                label,
+            } => {
+                let req = self.alloc_request_id();
+                self.hygiene_view.start_busy(req, "Consolidating…");
+                Some(AppEffect::ConsolidateDuplicates {
+                    request_id: req,
+                    kept_track_id,
+                    dropped_track_ids,
+                    label,
+                })
+            }
+            HygieneViewAction::IgnoreDuplicatePair {
+                track_a_id,
+                track_b_id,
+                label,
+            } => {
+                let req = self.alloc_request_id();
+                self.hygiene_view.start_busy(req, "Saving ignore…");
+                Some(AppEffect::IgnoreDuplicatePair {
+                    request_id: req,
+                    track_a_id,
+                    track_b_id,
+                    label,
+                })
+            }
+            HygieneViewAction::JumpToTrackEditor {
+                track_id,
+                field,
+                focus_cover_art,
+            } => {
+                self.active_view = ActiveView::Library;
+                let jumped = self.library.jump_to_track_editor(
+                    &self.data,
+                    track_id,
+                    field,
+                    focus_cover_art,
+                    self.breakpoint,
+                    &mut self.mode,
+                );
+                if !jumped {
+                    self.set_error_notice("Track is no longer in the local Catalog.");
+                }
+                None
+            }
+            HygieneViewAction::ForwardToTrash => {
+                let action =
+                    self.devices_view
+                        .handle_trash_key(key, &self.data, chrono::Utc::now());
+                self.apply_devices_view_action(action)
+            }
+        }
+    }
+
+    fn apply_refresh_and_notice(
         &mut self,
         ok: bool,
         msg: String,

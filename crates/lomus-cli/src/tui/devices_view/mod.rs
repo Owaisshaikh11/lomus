@@ -323,8 +323,8 @@ impl DevicesViewWorkflow {
         }
         let is_repeat = key.kind == KeyEventKind::Repeat;
         let device_len = fleet.map_or(0, |f| f.devices.len());
-        let trash = build_trash_views(data, now_utc);
-        self.clamp_cursors(device_len, trash.len());
+        let trash_len = build_trash_views(data, now_utc).len();
+        self.clamp_cursors(device_len, trash_len);
 
         match key.code {
             KeyCode::Esc if !is_repeat && self.seed_scanning => {
@@ -341,43 +341,6 @@ impl DevicesViewWorkflow {
                 self.focus = self.focus.toggle();
                 DevicesViewAction::None
             }
-            KeyCode::Char('j') | KeyCode::Down => {
-                match self.focus {
-                    DevicesFocus::Devices if device_len > 0 => {
-                        self.device_cursor = (self.device_cursor + 1).min(device_len - 1);
-                    }
-                    DevicesFocus::Trash if !trash.is_empty() => {
-                        self.trash_cursor = (self.trash_cursor + 1).min(trash.len() - 1);
-                    }
-                    _ => {}
-                }
-                DevicesViewAction::None
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                match self.focus {
-                    DevicesFocus::Devices => {
-                        self.device_cursor = self.device_cursor.saturating_sub(1);
-                    }
-                    DevicesFocus::Trash => {
-                        self.trash_cursor = self.trash_cursor.saturating_sub(1);
-                    }
-                }
-                DevicesViewAction::None
-            }
-            KeyCode::Char('g') | KeyCode::Home => {
-                match self.focus {
-                    DevicesFocus::Devices => self.device_cursor = 0,
-                    DevicesFocus::Trash => self.trash_cursor = 0,
-                }
-                DevicesViewAction::None
-            }
-            KeyCode::Char('G') | KeyCode::End => {
-                match self.focus {
-                    DevicesFocus::Devices => self.device_cursor = device_len.saturating_sub(1),
-                    DevicesFocus::Trash => self.trash_cursor = trash.len().saturating_sub(1),
-                }
-                DevicesViewAction::None
-            }
             KeyCode::Char('p') if !is_repeat => DevicesViewAction::MintPairingCode,
             KeyCode::Char('f') if !is_repeat => DevicesViewAction::RefreshFleet,
             KeyCode::Char('R') if !is_repeat => {
@@ -390,7 +353,26 @@ impl DevicesViewWorkflow {
                     DevicesViewAction::StartSeedReconcile
                 }
             }
-            KeyCode::Char('x') if !is_repeat && self.focus == DevicesFocus::Devices => {
+            _ if self.focus == DevicesFocus::Trash => self.handle_trash_key(key, data, now_utc),
+            KeyCode::Char('j') | KeyCode::Down => {
+                if device_len > 0 {
+                    self.device_cursor = (self.device_cursor + 1).min(device_len - 1);
+                }
+                DevicesViewAction::None
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                self.device_cursor = self.device_cursor.saturating_sub(1);
+                DevicesViewAction::None
+            }
+            KeyCode::Char('g') | KeyCode::Home => {
+                self.device_cursor = 0;
+                DevicesViewAction::None
+            }
+            KeyCode::Char('G') | KeyCode::End => {
+                self.device_cursor = device_len.saturating_sub(1);
+                DevicesViewAction::None
+            }
+            KeyCode::Char('x') if !is_repeat => {
                 let Some(dev) = self.selected_device(fleet) else {
                     return DevicesViewAction::Status("No Device selected to revoke.".to_string());
                 };
@@ -407,7 +389,51 @@ impl DevicesViewWorkflow {
                     confirm_focused: false,
                 })
             }
-            KeyCode::Char('r') if !is_repeat && self.focus == DevicesFocus::Trash => {
+            _ => DevicesViewAction::None,
+        }
+    }
+
+    /// Handles navigation, restore (`r`), and purge (`D`) keys for the shared Trash pane.
+    ///
+    /// Used by both View `4` (`Devices & Trash`) and View `3` (`Hygiene` -> `Trash` sub-tab)
+    /// so Trash cursor, busy state, error state, and modal flows remain identical.
+    pub(crate) fn handle_trash_key(
+        &mut self,
+        key: KeyEvent,
+        data: &LibraryData,
+        now_utc: DateTime<Utc>,
+    ) -> DevicesViewAction {
+        if key.kind == KeyEventKind::Release {
+            return DevicesViewAction::None;
+        }
+        let is_repeat = key.kind == KeyEventKind::Repeat;
+        let trash = build_trash_views(data, now_utc);
+        if trash.is_empty() {
+            self.trash_cursor = 0;
+        } else if self.trash_cursor >= trash.len() {
+            self.trash_cursor = trash.len() - 1;
+        }
+
+        match key.code {
+            KeyCode::Char('j') | KeyCode::Down => {
+                if !trash.is_empty() {
+                    self.trash_cursor = (self.trash_cursor + 1).min(trash.len() - 1);
+                }
+                DevicesViewAction::None
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                self.trash_cursor = self.trash_cursor.saturating_sub(1);
+                DevicesViewAction::None
+            }
+            KeyCode::Char('g') | KeyCode::Home => {
+                self.trash_cursor = 0;
+                DevicesViewAction::None
+            }
+            KeyCode::Char('G') | KeyCode::End => {
+                self.trash_cursor = trash.len().saturating_sub(1);
+                DevicesViewAction::None
+            }
+            KeyCode::Char('r') if !is_repeat => {
                 let Some(entry) = trash.get(self.trash_cursor) else {
                     return DevicesViewAction::Status(".lomus/trash/ is empty.".to_string());
                 };
@@ -444,7 +470,7 @@ impl DevicesViewWorkflow {
                     })
                 }
             }
-            KeyCode::Char('D') if !is_repeat && self.focus == DevicesFocus::Trash => {
+            KeyCode::Char('D') if !is_repeat => {
                 let Some(entry) = trash.get(self.trash_cursor) else {
                     return DevicesViewAction::Status(".lomus/trash/ is empty.".to_string());
                 };

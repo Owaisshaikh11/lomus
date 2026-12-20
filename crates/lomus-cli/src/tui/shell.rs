@@ -2,6 +2,9 @@ use super::devices_view::{
     DevicesViewRenderCtx, DevicesViewWorkflow, render_devices_modal, render_devices_view,
 };
 use super::help::{HelpRenderCtx, render_help_overlay};
+use super::hygiene_view::{
+    HygieneViewRenderCtx, HygieneViewWorkflow, render_consolidate_modal, render_hygiene_view,
+};
 use super::library::{LibraryWorkflow, render_library_view};
 use super::onboarding::{render_cancel_sync_modal, render_seed_reconcile_modal};
 use super::state::{
@@ -10,12 +13,12 @@ use super::state::{
 };
 use super::sync_progress::SyncLiveState;
 use super::sync_view::{SyncViewRenderCtx, SyncViewWorkflow, render_sync_view};
-use super::text::{display_width, truncate_end_graphemes};
+use super::text::{display_width, sanitize_terminal_text, truncate_end_graphemes};
 use super::theme::{Theme, glyphs};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
+use ratatui::widgets::{Paragraph, Wrap};
 use std::time::Instant;
 
 /// Sync + notification banner snapshot displayed in the App Shell header/footer.
@@ -28,6 +31,7 @@ pub struct ShellRenderState<'a> {
     pub library: &'a LibraryWorkflow,
     pub sync_view: &'a SyncViewWorkflow,
     pub devices_view: &'a DevicesViewWorkflow,
+    pub hygiene_view: &'a HygieneViewWorkflow,
     pub sync_in_flight: bool,
     pub sync_progress: Option<&'a SyncLiveState>,
     pub notice: Option<&'a Notice>,
@@ -116,12 +120,17 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                 theme: state.theme,
             },
         ),
-        ActiveView::Hygiene => render_hygiene_placeholder_view(
+        ActiveView::Hygiene => render_hygiene_view(
             frame,
             body_area,
-            state.data,
-            state.hygiene_tab,
-            state.theme,
+            &HygieneViewRenderCtx {
+                workflow: state.hygiene_view,
+                devices_view: state.devices_view,
+                data: state.data,
+                bp,
+                now: chrono::Utc::now(),
+                theme: state.theme,
+            },
         ),
         ActiveView::DevicesAndTrash => {
             render_devices_view(
@@ -173,6 +182,9 @@ pub fn render_app_frame(frame: &mut Frame<'_>, state: &ShellRenderState<'_>) {
                 *confirm_focused,
                 state.theme,
             );
+        }
+        InputMode::ModalOverlay(modal @ ModalKind::ConfirmConsolidateDuplicates { .. }) => {
+            render_consolidate_modal(frame, area, modal, state.theme);
         }
         InputMode::ModalOverlay(modal) => {
             render_devices_modal(
@@ -384,7 +396,10 @@ fn render_notice_strip(
         NoticeSeverity::Warning => (glyphs::WARN, theme.status_warning),
         NoticeSeverity::Info => (glyphs::SYNCED, theme.info),
     };
-    let clean = truncate_end_graphemes(text, area.width.saturating_sub(4) as usize);
+    let clean = truncate_end_graphemes(
+        &sanitize_terminal_text(text),
+        area.width.saturating_sub(4) as usize,
+    );
     let line = Line::from(vec![
         Span::styled(format!(" {glyph} "), style),
         Span::styled(clean, style),
@@ -414,7 +429,8 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>
         | InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmRevokeDevice { .. })
-        | InputMode::ModalOverlay(ModalKind::ConfirmPurgeTrash { .. }) => {
+        | InputMode::ModalOverlay(ModalKind::ConfirmPurgeTrash { .. })
+        | InputMode::ModalOverlay(ModalKind::ConfirmConsolidateDuplicates { .. }) => {
             ("Tab Switch Button · Enter Confirm", "Esc Cancel")
         }
         InputMode::ModalOverlay(ModalKind::PairDeviceQr) => (
@@ -457,7 +473,19 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>
                 "Tab/[] Pane · j/k Nav · p Pair QR · x Revoke · R Seed Reconcile · r Restore · D Purge · q Quit",
                 "? Help",
             ),
-            ActiveView::Hygiene => ("1-4 Views · s Sync · q Quit", "? Help"),
+            ActiveView::Hygiene => {
+                let hints = match state.hygiene_tab {
+                    HygieneTab::Conflicts => {
+                        "[ ] Tab · Tab Pane · j/k Nav · a Accept Winner · r Revert · q Quit"
+                    }
+                    HygieneTab::Duplicates => {
+                        "[ ] Tab · J/K Keep · c Consolidate · n Not Duplicate · q Quit"
+                    }
+                    HygieneTab::MissingTags => "[ ] Tab · j/k Nav · Enter Edit in View 1 · q Quit",
+                    HygieneTab::Trash => "[ ] Tab · j/k Nav · r Restore · D Purge · q Quit",
+                };
+                (hints, "? Help")
+            }
         },
     };
 
@@ -479,79 +507,4 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>
         ])),
         area,
     );
-}
-
-fn render_hygiene_placeholder_view(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    data: &LibraryData,
-    active_tab: HygieneTab,
-    theme: Theme,
-) {
-    let (border_type, border_style) = theme.pane_border(true);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(border_type)
-        .border_style(border_style)
-        .padding(Padding::uniform(1))
-        .title(Line::from(Span::styled(" HYGIENE (View 3) ", theme.accent)));
-
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
-    let h = &data.hygiene_summary;
-    let tab_spans: Vec<Span<'_>> = [
-        (HygieneTab::Conflicts, h.unresolved_conflicts.len()),
-        (HygieneTab::Duplicates, h.duplicate_groups.len()),
-        (
-            HygieneTab::MissingTags,
-            h.missing_tags.missing_core_tags.len() + h.missing_tags.incomplete_metadata.len(),
-        ),
-        (HygieneTab::Trash, h.trash_entries.len()),
-    ]
-    .into_iter()
-    .flat_map(|(tab, count)| {
-        let style = if tab == active_tab {
-            theme.tab_active
-        } else {
-            theme.ink_secondary
-        };
-        vec![
-            Span::styled(format!("[{} ({count})]", tab.label()), style),
-            Span::raw("  "),
-        ]
-    })
-    .collect();
-    let lines = vec![
-        Line::from(tab_spans),
-        Line::default(),
-        Line::from(Span::styled(
-            format!(
-                "Active tab: {} — Local Catalog Hygiene Audit",
-                active_tab.label()
-            ),
-            theme.accent_soft,
-        )),
-        Line::default(),
-        Line::from(format!("Duplicate Groups:    {}", h.duplicate_groups.len())),
-        Line::from(format!(
-            "Missing Core Tags:   {}",
-            h.missing_tags.missing_core_tags.len()
-        )),
-        Line::from(format!(
-            "Incomplete Metadata: {}",
-            h.missing_tags.incomplete_metadata.len()
-        )),
-        Line::from(format!(
-            "Open Sync Conflicts: {}",
-            h.unresolved_conflicts.len()
-        )),
-        Line::from(format!("Local Trash Entries: {}", h.trash_entries.len())),
-        Line::default(),
-        Line::from(Span::styled(
-            "Interactive consolidation & conflict resolution arrive in an upcoming view ticket.",
-            theme.ink_muted,
-        )),
-    ];
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }

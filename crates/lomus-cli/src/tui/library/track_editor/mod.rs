@@ -5,8 +5,8 @@ pub use render::{format_cover_art_spec, format_rating_display};
 
 use super::{LibraryAction, LibraryCtx, LibraryWorkflow, surface_operation_warnings};
 use crate::tui::state::{
-    InputMode, LibraryData, ModalKind, Notice, PlaylistFilterItem, TextInput, TextInputKeyOutcome,
-    TrackEditField, TrackFieldEditState,
+    Breakpoint, InputMode, LibraryData, ModalKind, Notice, PlaylistFilterItem, TextInput,
+    TextInputKeyOutcome, TrackEditField, TrackFieldEditState,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use lomus_core::{BatchTrackUpdate, validate_track_tag_field};
@@ -202,6 +202,52 @@ impl LibraryWorkflow {
                 LibraryAction::None
             }
         }
+    }
+
+    /// Jumps from another view (e.g. View `3` Missing Tags) straight into View `1`'s grouped
+    /// Track editor focused on `track_id`, optionally opening `field` for immediate editing.
+    pub(crate) fn jump_to_track_editor(
+        &mut self,
+        data: &LibraryData,
+        track_id: Uuid,
+        field: Option<TrackEditField>,
+        focus_cover_art: bool,
+        breakpoint: Breakpoint,
+        mode: &mut InputMode,
+    ) -> bool {
+        if !data.tracks.iter().any(|tr| tr.track.track_id == track_id) {
+            return false;
+        }
+        // Reset active Playlist/filter/batch state so the target Track is guaranteed visible.
+        self.selected_playlist_id = None;
+        self.playlist_cursor = 0;
+        self.filter_input.clear();
+        self.batch_panel_active = false;
+        self.selected_track_ids.clear();
+        self.inspector_footer = None;
+        self.recompute_filtered_tracks(data, Some(track_id));
+
+        let rows = track_inspector_rows(data);
+        let target_row = if let Some(edit_field) = field {
+            rows.iter().position(|r| r.edit_field() == Some(edit_field))
+        } else if focus_cover_art {
+            rows.iter()
+                .position(|r| matches!(r, TrackInspectorRow::ReplaceCoverArt))
+        } else {
+            None
+        };
+        if let Some(pos) = target_row {
+            self.inspector_playlist_cursor = pos;
+        } else {
+            self.inspector_playlist_cursor = 0;
+        }
+
+        self.open_inspector_or_focus(breakpoint, mode);
+        if let Some(edit_field) = field {
+            let from_drawer = breakpoint == Breakpoint::Medium;
+            self.open_track_field_edit(data, track_id, edit_field, from_drawer, mode);
+        }
+        true
     }
 
     pub(crate) fn open_track_field_edit(

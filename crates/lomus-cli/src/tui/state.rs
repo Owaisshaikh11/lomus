@@ -449,6 +449,15 @@ pub enum ModalKind {
         selected_playlist_ids: Vec<Uuid>,
         confirm_focused: bool,
     },
+    ConfirmConsolidateDuplicates {
+        kept_track_id: Uuid,
+        kept_filename: String,
+        dropped_track_ids: Vec<Uuid>,
+        dropped_filenames: Vec<String>,
+        merged_playlist_count: usize,
+        backfill_fields: Vec<String>,
+        confirm_focused: bool,
+    },
     NarrowPlaylistDrawer,
     DetailDrawer,
 }
@@ -562,6 +571,7 @@ pub struct LibraryData {
     pub snapshot: LibrarySnapshot,
     pub playlists: Vec<PlaylistFilterItem>,
     pub tracks: Vec<TrackRow>,
+    pub cover_art_by_hash: HashMap<String, CoverArtSummary>,
 }
 
 /// Structured snapshot inputs consumed by [`LibraryData::from_parts`].
@@ -717,6 +727,7 @@ impl LibraryData {
             snapshot,
             playlists: playlist_items,
             tracks,
+            cover_art_by_hash,
         }
     }
 
