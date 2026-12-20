@@ -473,6 +473,19 @@ async fn view3_duplicates_consolidate_ignore_and_missing_tags_jump_to_view1(pool
 
     let dup_screen = driver.render_text(120, 40);
     assert!(dup_screen.contains("DUPLICATES (2)"), "got: {dup_screen}");
+    assert!(dup_screen.contains("2 Tracks"), "got: {dup_screen}");
+    assert!(
+        !dup_screen.contains("files ·"),
+        "unexpected 'files' label: {dup_screen}"
+    );
+    assert!(
+        dup_screen.contains("[KEEP]") && dup_screen.contains("[DROP]"),
+        "got: {dup_screen}"
+    );
+    assert!(
+        dup_screen.contains("/2 core"),
+        "expected 2-core completeness label: {dup_screen}"
+    );
     assert!(dup_screen.contains("FLAC") && dup_screen.contains("44.1 kHz"));
     assert!(dup_screen.contains("Playlist"));
 
@@ -487,6 +500,10 @@ async fn view3_duplicates_consolidate_ignore_and_missing_tags_jump_to_view1(pool
     ));
     let modal_text = driver.render_text(120, 40);
     assert!(modal_text.contains("[ Cancel ]") && modal_text.contains("[ Consolidate ]"));
+    assert!(
+        modal_text.contains("Tab Switch Button · Enter Confirm"),
+        "expected accurate modal footer hint: {modal_text}"
+    );
     // Enter on default Cancel aborts safely.
     driver.press_key(press(KeyCode::Enter));
     assert_eq!(driver.app.mode(), &InputMode::Browse);

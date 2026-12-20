@@ -1011,7 +1011,7 @@ impl TuiApp {
                 ..
             } => {
                 let (ok, msg) = self.devices_view.on_restore_finished(&label, result);
-                self.finish_trash_op(ok, msg, refreshed);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
                 None
             }
             AppMessage::TrashEntryPurged {
@@ -1021,7 +1021,7 @@ impl TuiApp {
                 ..
             } => {
                 let (ok, msg) = self.devices_view.on_purge_finished(&label, result);
-                self.finish_trash_op(ok, msg, refreshed);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
                 None
             }
             AppMessage::ConflictResolved {
@@ -1034,7 +1034,7 @@ impl TuiApp {
                 let (ok, msg) = self
                     .hygiene_view
                     .on_conflict_resolved(&label, action, result);
-                self.finish_trash_op(ok, msg, refreshed);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
                 None
             }
             AppMessage::DuplicatesConsolidated {
@@ -1044,7 +1044,7 @@ impl TuiApp {
                 ..
             } => {
                 let (ok, msg) = self.hygiene_view.on_duplicates_consolidated(&label, result);
-                self.finish_trash_op(ok, msg, refreshed);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
                 None
             }
             AppMessage::DuplicatePairIgnored {
@@ -1054,7 +1054,7 @@ impl TuiApp {
                 ..
             } => {
                 let (ok, msg) = self.hygiene_view.on_duplicate_pair_ignored(&label, result);
-                self.finish_trash_op(ok, msg, refreshed);
+                self.apply_refresh_and_notice(ok, msg, refreshed);
                 None
             }
         }
@@ -1686,7 +1686,7 @@ impl TuiApp {
         }
     }
 
-    fn finish_trash_op(
+    fn apply_refresh_and_notice(
         &mut self,
         ok: bool,
         msg: String,

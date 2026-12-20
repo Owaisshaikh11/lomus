@@ -36,16 +36,13 @@ pub fn render_hygiene_view(frame: &mut Frame<'_>, area: Rect, ctx: &HygieneViewR
         theme,
     } = *ctx;
 
-    let error_banner = active_error_banner(workflow, devices_view, data);
-    let constraints = if error_banner.is_some() {
-        vec![
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(1),
-        ]
-    } else {
-        vec![Constraint::Length(1), Constraint::Min(1)]
-    };
+    let banners = active_banners(workflow, devices_view, data);
+    let mut constraints = Vec::with_capacity(banners.len() + 2);
+    constraints.push(Constraint::Length(1));
+    for _ in &banners {
+        constraints.push(Constraint::Length(1));
+    }
+    constraints.push(Constraint::Min(1));
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints(constraints)
@@ -53,22 +50,21 @@ pub fn render_hygiene_view(frame: &mut Frame<'_>, area: Rect, ctx: &HygieneViewR
 
     render_sub_tab_strip(frame, rows[0], workflow, data, theme);
 
-    let body_area = if let Some((msg, is_err)) = error_banner {
-        let style = if is_err {
+    for (idx, (msg, is_err)) in banners.iter().enumerate() {
+        let style = if *is_err {
             theme.status_error
         } else {
             theme.status_warning
         };
-        let prefix = if is_err { glyphs::ERR } else { glyphs::WARN };
-        let line = truncate_end_graphemes(&format!(" {prefix} {msg}"), rows[1].width as usize);
+        let prefix = if *is_err { glyphs::ERR } else { glyphs::WARN };
+        let line =
+            truncate_end_graphemes(&format!(" {prefix} {msg}"), rows[idx + 1].width as usize);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(line, style))),
-            rows[1],
+            rows[idx + 1],
         );
-        rows[2]
-    } else {
-        rows[1]
-    };
+    }
+    let body_area = rows[banners.len() + 1];
 
     if workflow.active_tab == HygieneTab::Trash {
         let entries = build_trash_views(data, now);
@@ -173,21 +169,21 @@ fn render_detail(
     }
 }
 
-fn active_error_banner(
+fn active_banners(
     workflow: &HygieneViewWorkflow,
     devices_view: &DevicesViewWorkflow,
     data: &LibraryData,
-) -> Option<(String, bool)> {
+) -> Vec<(String, bool)> {
+    let mut banners = Vec::new();
     if workflow.active_tab == HygieneTab::Trash
         && let Some(ref err) = devices_view.last_error
     {
-        return Some((sanitize_terminal_text(err), true));
-    }
-    if let Some(ref err) = workflow.last_error {
-        return Some((sanitize_terminal_text(err), true));
+        banners.push((sanitize_terminal_text(err), true));
+    } else if let Some(ref err) = workflow.last_error {
+        banners.push((sanitize_terminal_text(err), true));
     }
     if data.pending_fs_ops_count > 0 {
-        return Some((
+        banners.push((
             format!(
                 "{} filesystem op(s) deferred (pending_fs_ops) — retry after closing player",
                 data.pending_fs_ops_count
@@ -195,5 +191,5 @@ fn active_error_banner(
             false,
         ));
     }
-    None
+    banners
 }

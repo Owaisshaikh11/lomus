@@ -13,7 +13,7 @@ use super::state::{
 };
 use super::sync_progress::SyncLiveState;
 use super::sync_view::{SyncViewRenderCtx, SyncViewWorkflow, render_sync_view};
-use super::text::{display_width, truncate_end_graphemes};
+use super::text::{display_width, sanitize_terminal_text, truncate_end_graphemes};
 use super::theme::{Theme, glyphs};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
@@ -396,7 +396,10 @@ fn render_notice_strip(
         NoticeSeverity::Warning => (glyphs::WARN, theme.status_warning),
         NoticeSeverity::Info => (glyphs::SYNCED, theme.info),
     };
-    let clean = truncate_end_graphemes(text, area.width.saturating_sub(4) as usize);
+    let clean = truncate_end_graphemes(
+        &sanitize_terminal_text(text),
+        area.width.saturating_sub(4) as usize,
+    );
     let line = Line::from(vec![
         Span::styled(format!(" {glyph} "), style),
         Span::styled(clean, style),
@@ -426,7 +429,8 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>
         | InputMode::ModalOverlay(ModalKind::ConfirmSeedReconcile { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmCancelSync { .. })
         | InputMode::ModalOverlay(ModalKind::ConfirmRevokeDevice { .. })
-        | InputMode::ModalOverlay(ModalKind::ConfirmPurgeTrash { .. }) => {
+        | InputMode::ModalOverlay(ModalKind::ConfirmPurgeTrash { .. })
+        | InputMode::ModalOverlay(ModalKind::ConfirmConsolidateDuplicates { .. }) => {
             ("Tab Switch Button · Enter Confirm", "Esc Cancel")
         }
         InputMode::ModalOverlay(ModalKind::PairDeviceQr) => (
