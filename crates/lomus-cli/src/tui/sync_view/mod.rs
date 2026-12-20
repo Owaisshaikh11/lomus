@@ -384,10 +384,12 @@ pub fn sync_mode_label(mode: SyncMode) -> &'static str {
 pub fn sync_mode_consequence(mode: SyncMode) -> &'static str {
     match mode {
         SyncMode::Auto => {
-            "Prefer LAN P2P direct transfer; fall back to R2 when Devices are offline."
+            "Prefer direct LAN transfer; fall back to cloud storage when Devices are offline."
         }
-        SyncMode::LocalOnly => "LAN P2P only; skip cloud R2 staging and downloads.",
-        SyncMode::CloudOnly => "Bypass LAN discovery; stage and fetch blobs via cloud R2 only.",
+        SyncMode::LocalOnly => "Direct LAN only; skip cloud storage uploads and downloads.",
+        SyncMode::CloudOnly => {
+            "Skip LAN discovery; upload and download files via cloud storage only."
+        }
     }
 }
 

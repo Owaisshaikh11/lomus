@@ -177,6 +177,7 @@ pub(super) async fn restore_trashed_track_to_playlists(
                 &mut ctx,
                 session.remote.as_ref(),
                 &reporter,
+                &mut super::SyncEntityCounts::default(),
             )
             .await?;
             warnings.extend(std::mem::take(&mut ctx.warnings));

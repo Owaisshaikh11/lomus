@@ -294,6 +294,7 @@ pub(super) async fn push_outbox_batches_with_progress(
     ctx: &mut SyncDiskContext<'_>,
     remote: &dyn CatalogRemote,
     reporter: &SyncReporter,
+    entity_counts: &mut super::SyncEntityCounts,
 ) -> Result<(usize, usize), CoreError> {
     let mut pushed_mutations = 0usize;
     let mut collision_pulled_deltas = 0usize;
@@ -347,7 +348,10 @@ pub(super) async fn push_outbox_batches_with_progress(
                     .filter(|item| {
                         applied_keys.contains(&(item.entity_type, item.entity_id.as_str()))
                     })
-                    .map(|item| item.outbox_id)
+                    .map(|item| {
+                        entity_counts.record(item.entity_type, &item.entity_id);
+                        item.outbox_id
+                    })
                     .collect();
 
                 if committed_ids.is_empty() {
@@ -371,6 +375,7 @@ pub(super) async fn push_outbox_batches_with_progress(
                     collision_retries += 1;
                     let latest = pull_deltas(ctx.store, remote).await?;
                     collision_pulled_deltas += latest.len();
+                    entity_counts.record_deltas(&latest);
                     materialize_pulled_deltas(ctx, &latest)?;
                     resolve_case_collision_in_outbox(ctx, collision.as_ref())?;
                     continue;

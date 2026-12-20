@@ -190,7 +190,7 @@ async fn view4_revokes_remote_device_with_cancel_default_and_blocks_self_revoke(
     assert!(modal_text.contains("Revoke Paired Device"));
     assert!(modal_text.contains("Old Laptop"));
     assert!(modal_text.contains("sync state"));
-    assert!(modal_text.contains("pending deliveries"));
+    assert!(modal_text.contains("pending files"));
 
     // Enter on default [Cancel] keeps the device paired.
     driver.press_and_drain(press(KeyCode::Enter)).await;
@@ -432,7 +432,7 @@ async fn view4_trash_restore_and_purge_with_confirmation_and_playlist_picker() {
         }) if *track_id == gamma_id
     ));
     let purge_modal = driver.render_text(120, 40);
-    assert!(purge_modal.contains("Purge Trash Entry Now"));
+    assert!(purge_modal.contains("Delete Trash Entry Permanently"));
     assert!(purge_modal.contains("Gamma.flac"));
 
     // Enter on default [Cancel] keeps Gamma intact.
@@ -464,11 +464,11 @@ async fn view4_help_overlay_documents_actions() {
 
     driver.press_key(press(KeyCode::Char('?')));
     let help = driver.render_text(120, 40);
-    assert!(help.contains("DEVICES & TRASH VIEW (4)"));
+    assert!(help.contains("DEVICES & TRASH"));
     assert!(help.contains("pairing code"));
-    assert!(help.contains("Seed Reconciliation"));
+    assert!(help.contains("Match Local Files"));
     assert!(help.contains("Restore selected"));
-    assert!(help.contains("Purge selected"));
+    assert!(help.contains("Delete selected"));
     driver.press_key(press(KeyCode::Esc));
     assert_eq!(driver.app.mode(), &InputMode::Browse);
 }

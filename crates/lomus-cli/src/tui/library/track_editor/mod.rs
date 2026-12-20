@@ -380,7 +380,7 @@ impl LibraryWorkflow {
                 Ok(res) => {
                     let msg = if res.disambiguated {
                         format!(
-                            "Renamed to '{}' (collision disambiguated)",
+                            "Renamed to '{}' (auto-renamed to avoid duplicate)",
                             res.canonical_filename
                         )
                     } else if res.sanitized {

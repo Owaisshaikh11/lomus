@@ -366,7 +366,7 @@ fn canonical_filename_sanitization_preview_and_collision_disambiguation() {
     type_str(&mut app, "DRIFT.FLAC");
     let collision_screen = render_text(&app, 140, 48);
     assert!(
-        collision_screen.contains("case collision"),
+        collision_screen.contains("duplicate name"),
         "expected live case-collision preview before Enter:\n{collision_screen}"
     );
     app.handle_key_event(press(KeyCode::Enter));
@@ -382,7 +382,7 @@ fn canonical_filename_sanitization_preview_and_collision_disambiguation() {
         deduped.contains("(2)"),
         "expected collision suffix, got {deduped}"
     );
-    assert!(app.notice().unwrap().text.contains("disambiguated"));
+    assert!(app.notice().unwrap().text.contains("auto-renamed"));
 }
 
 #[tokio::test]
@@ -506,7 +506,7 @@ fn locked_file_defers_to_pending_fs_ops_with_warning_notice() {
     assert!(!pending.is_empty());
 
     let screen = render_text(&app, 140, 48);
-    assert!(screen.contains("Pending FS"));
+    assert!(screen.contains("Locked"));
 }
 
 #[test]

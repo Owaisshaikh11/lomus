@@ -58,9 +58,9 @@ pub(super) fn first_missing_editor_target(
 
 pub(super) fn conflict_kind_badge(kind: ConflictKind) -> &'static str {
     match kind {
-        ConflictKind::LwwCollision => "[LWW]",
+        ConflictKind::LwwCollision => "[Latest wins]",
         ConflictKind::InitialDivergence => "[Initial]",
-        ConflictKind::Resurrection => "[Resurr]",
+        ConflictKind::Resurrection => "[Restored]",
     }
 }
 

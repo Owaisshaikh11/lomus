@@ -158,7 +158,15 @@ async fn two_device_bidirectional_sync_phases_1_to_4_without_postgres_or_tcp() {
     // Device B pulls A's rename + tag edits and materializes them onto Device B's disk copy.
     let sum_b2 = dev_b.session.sync().await.unwrap();
     assert!(sum_b2.pulled_deltas >= 4);
+    assert_eq!(sum_b2.tracks_synced, 1);
+    assert!(sum_b2.tag_edits_synced >= 3);
     assert_eq!(sum_b2.last_pulled_seq, server.current_seq());
+
+    let noop = dev_b.session.sync().await.unwrap();
+    assert_eq!(noop.tracks_synced, 0);
+    assert_eq!(noop.playlists_synced, 0);
+    assert_eq!(noop.tag_edits_synced, 0);
+    assert_eq!(noop.memberships_synced, 0);
 
     let renamed_b = dev_b.lib_root.join("Shared").join("Common Renamed.flac");
     assert!(renamed_b.is_file());

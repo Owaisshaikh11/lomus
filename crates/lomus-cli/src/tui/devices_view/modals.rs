@@ -251,7 +251,7 @@ pub(super) fn render_confirm_revoke_modal(
         Line::from(Span::styled(format!("ID: {device_id}"), theme.ink_muted)),
         Line::default(),
         Line::from(Span::styled(
-            "This invalidates the Device token and clears its sync state and pending deliveries so storage and Tombstone cleanup never stall.",
+            "This invalidates the Device token and clears its sync state and pending files so storage cleanup never stalls.",
             theme.ink_primary,
         )),
     ];
@@ -315,9 +315,9 @@ pub(super) fn render_confirm_purge_modal(
         frame,
         area,
         ConfirmModalSpec {
-            title: " Purge Trash Entry Now ",
+            title: " Delete Trash Entry Permanently ",
             body,
-            confirm_label: " [ Purge Now ] ",
+            confirm_label: " [ Delete Permanently ] ",
             confirm_focused,
             width: popup_w,
             height: 13,

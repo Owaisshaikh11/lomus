@@ -68,9 +68,9 @@ pub(super) fn render_devices_pane(frame: &mut Frame<'_>, area: Rect, ctx: &Devic
 
     // Action bar kept directly visible on the first viewport.
     let actions = if bp == Breakpoint::Narrow {
-        "[p] Pair  [x] Revoke  [R] Reconcile"
+        "[p] Pair  [x] Revoke  [R] Match"
     } else {
-        "[p] Pair New Device  [x] Revoke  [R] Seed Reconcile  [f] Refresh"
+        "[p] Pair New Device  [x] Revoke  [R] Match Local Files  [f] Refresh"
     };
     lines.push(Line::from(Span::styled(
         truncate_end_graphemes(actions, max_w),
@@ -240,10 +240,10 @@ pub(super) fn render_devices_pane(frame: &mut Frame<'_>, area: Rect, ctx: &Devic
         let status_text =
             truncate_end_graphemes(&status_label, max_w.saturating_sub(display_width(indent)));
         let tail_raw = if matches!(bp, Breakpoint::Narrow | Breakpoint::TooSmall) {
-            format!("  ·  sync {last_sync}  ·  seq {}", dev.last_pulled_seq)
+            format!("  ·  sync {last_sync}  ·  rev {}", dev.last_pulled_seq)
         } else {
             format!(
-                "  ·  tls {fp}  ·  sync {last_sync}  ·  seq {}",
+                "  ·  fp {fp}  ·  sync {last_sync}  ·  rev {}",
                 dev.last_pulled_seq
             )
         };
@@ -330,9 +330,9 @@ pub fn render_trash_pane(frame: &mut Frame<'_>, area: Rect, ctx: &TrashPaneCtx<'
     let max_w = inner.width as usize;
     let mut lines: Vec<Line<'_>> = Vec::new();
     let actions = if bp == Breakpoint::Narrow {
-        "[r] Restore  [D] Purge"
+        "[r] Restore  [D] Delete"
     } else {
-        "[r] Restore to Playlist(s)  [D] Purge Now"
+        "[r] Restore to Playlist(s)  [D] Delete Permanently"
     };
     lines.push(Line::from(Span::styled(
         truncate_end_graphemes(actions, max_w),

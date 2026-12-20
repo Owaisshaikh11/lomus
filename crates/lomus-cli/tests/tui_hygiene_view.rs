@@ -229,7 +229,10 @@ async fn view3_cover_art_conflict_formats_dimensions_mime_and_size() {
     driver.press_key(press(KeyCode::Char('3')));
 
     let screen = driver.render_text(120, 40);
-    assert!(screen.contains("[LWW]"), "expected [LWW] badge: {screen}");
+    assert!(
+        screen.contains("[Latest wins]"),
+        "expected [Latest wins] badge: {screen}"
+    );
     assert!(
         screen.contains("[JPEG · 20.0 KB]"),
         "expected formatted winning cover art spec: {screen}"
@@ -326,7 +329,10 @@ async fn view3_conflicts_resolve_accept_and_revert_against_real_server(pool: PgP
     driver.press_key(press(KeyCode::Char('3')));
 
     let screen = driver.render_text(120, 40);
-    assert!(screen.contains("[LWW]"), "expected [LWW] badge: {screen}");
+    assert!(
+        screen.contains("[Latest wins]"),
+        "expected [Latest wins] badge: {screen}"
+    );
     assert!(
         screen.contains("[Initial]"),
         "expected [Initial] badge: {screen}"

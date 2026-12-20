@@ -210,7 +210,7 @@ impl DevicesViewWorkflow {
         match result {
             Ok(resp) => {
                 let msg = format!(
-                    "Revoked {device_name} (cleaned {} deliveries, {} R2 object(s)).",
+                    "Revoked {device_name} (cleaned {} pending file(s), {} cloud file(s)).",
                     resp.cleaned_blob_deliveries, resp.cleaned_r2_objects
                 );
                 self.last_error = None;
@@ -286,7 +286,7 @@ impl DevicesViewWorkflow {
                 (true, msg)
             }
             Err(err) => {
-                let msg = format!("Failed to purge {label}: {err}");
+                let msg = format!("Failed to delete {label}: {err}");
                 self.last_error = Some(msg.clone());
                 (false, msg)
             }
@@ -451,7 +451,7 @@ impl DevicesViewWorkflow {
                 } else {
                     let live_playlists = active_playlists(data);
                     if live_playlists.is_empty() {
-                        let msg = "No active Playlists exist to restore this Track into — create one in View 1 first.".to_string();
+                        let msg = "No active Playlists exist to restore this Track into — create one in Library first.".to_string();
                         self.last_error = Some(msg.clone());
                         return DevicesViewAction::Status(msg);
                     }

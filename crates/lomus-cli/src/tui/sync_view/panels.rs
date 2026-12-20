@@ -54,16 +54,12 @@ pub(super) fn render_device_cards(
             FleetRefreshState::Loading => {
                 format!("{} Loading Devices from control plane…", glyphs::SYNCING)
             }
-            FleetRefreshState::Error(_) => format!(
-                "{} No cached fleet snapshot — press r to retry (local seq {})",
-                glyphs::ERR,
-                data.last_pulled_seq
-            ),
-            FleetRefreshState::Idle => format!(
-                "{} Press r to refresh fleet Devices · local seq {}",
-                glyphs::LOCAL_ONLY,
-                data.last_pulled_seq
-            ),
+            FleetRefreshState::Error(_) => {
+                format!("{} No cached Device status — press r to retry", glyphs::ERR,)
+            }
+            FleetRefreshState::Idle => {
+                format!("{} Press r to refresh Devices", glyphs::LOCAL_ONLY,)
+            }
         };
         render_empty_devices_block(frame, area, msg, theme.ink_secondary, theme);
         return;
@@ -283,7 +279,7 @@ fn render_single_device_card(
             Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
             Span::styled(
                 truncate_end_graphemes(
-                    &format!("seq {} · in sync", dev.last_pulled_seq),
+                    &format!("In sync (rev {})", dev.last_pulled_seq),
                     max_w.saturating_sub(2),
                 ),
                 theme.status_synced,
@@ -294,7 +290,7 @@ fn render_single_device_card(
             Span::styled(format!("{} ", glyphs::WARN), theme.status_warning),
             Span::styled(
                 truncate_end_graphemes(
-                    &format!("seq {} · lag +{lag}", dev.last_pulled_seq),
+                    &format!("{lag} behind (rev {})", dev.last_pulled_seq),
                     max_w.saturating_sub(2),
                 ),
                 theme.status_warning,
@@ -306,7 +302,7 @@ fn render_single_device_card(
         Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
             Span::styled(
-                truncate_end_graphemes("Zero pending blobs", max_w.saturating_sub(2)),
+                truncate_end_graphemes("No pending files", max_w.saturating_sub(2)),
                 theme.ink_secondary,
             ),
         ])
@@ -320,7 +316,7 @@ fn render_single_device_card(
             Span::styled(format!("{} ", glyphs::SYNCING), theme.info),
             Span::styled(
                 truncate_end_graphemes(
-                    &format!("{} pending blobs{bytes}", dev.pending_blob_deliveries),
+                    &format!("{} pending files{bytes}", dev.pending_blob_deliveries),
                     max_w.saturating_sub(2),
                 ),
                 theme.info,
@@ -338,19 +334,19 @@ fn render_single_device_card(
         ]),
         DeviceLanStatus::Mdns => Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
-            Span::styled("LAN mDNS", theme.status_synced),
+            Span::styled("LAN (auto-found)", theme.status_synced),
         ]),
         DeviceLanStatus::Tailscale => Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCED), theme.info),
-            Span::styled("LAN Tailscale", theme.info),
+            Span::styled("LAN (Tailscale)", theme.info),
         ]),
         DeviceLanStatus::Static => Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCED), theme.info),
-            Span::styled("LAN Direct", theme.info),
+            Span::styled("Direct LAN", theme.info),
         ]),
         DeviceLanStatus::OfflineR2Ready => Line::from(vec![
             Span::styled(format!("{} ", glyphs::LOCAL_ONLY), theme.ink_muted),
-            Span::styled("Offline / R2 ready", theme.ink_muted),
+            Span::styled("Offline · cloud ready", theme.ink_muted),
         ]),
     };
 
@@ -411,7 +407,7 @@ fn render_jump_links(
         .border_style(border_style)
         .padding(Padding::horizontal(1))
         .title(Line::from(Span::styled(
-            " HYGIENE JUMP LINKS (Enter → View 3) ",
+            " HYGIENE JUMP LINKS (Enter → Hygiene) ",
             if focused {
                 theme.accent
             } else {
@@ -471,7 +467,7 @@ fn render_pending_fs_ops(
         .border_style(border_style)
         .padding(Padding::horizontal(1))
         .title(Line::from(Span::styled(
-            format!(" PENDING FS OPS ({count}) "),
+            format!(" DEFERRED FILE MOVES ({count}) "),
             if focused {
                 theme.accent
             } else if count > 0 {
@@ -496,7 +492,7 @@ fn render_pending_fs_ops(
                 ]),
                 Line::from(Span::styled(
                     format!(
-                        "Outbox: {} · Server: {}",
+                        "Pending: {} · Server: {}",
                         data.pending_outbox_count,
                         truncate_end_graphemes(
                             &sanitize_terminal_text(data.server_url.as_deref().unwrap_or("—")),

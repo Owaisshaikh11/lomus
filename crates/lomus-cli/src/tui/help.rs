@@ -71,12 +71,12 @@ pub fn help_lines_with_onboarding(
             }
             OnboardingStage::DeviceReady => {
                 lines.push(section("ONBOARDING — DEVICE READY (STAGE 4)"));
-                lines.push(row("Enter", "Plan Seed Reconciliation / run First Sync"));
+                lines.push(row("Enter", "Match local files / run First Sync"));
                 lines.push(row(
                     "b",
                     "Send active First Sync to background & open Library",
                 ));
-                lines.push(row("l", "Open Library View (1)"));
+                lines.push(row("l", "Open Library"));
                 lines.push(row("q", "Cancel sync cleanly (confirms) or quit"));
             }
         }
@@ -113,7 +113,7 @@ pub fn help_lines_with_onboarding(
                         lines.push(row("r", "Rename focused custom Playlist"));
                         lines.push(row(
                             "d",
-                            "Move Playlist to Trash (orphan check, Cancel default)",
+                            "Move Playlist to Trash (checks empty Tracks, Cancel default)",
                         ));
                         lines.push(Line::default());
                     }
@@ -160,27 +160,27 @@ pub fn help_lines_with_onboarding(
             }
         }
         ActiveView::SyncAndServe => {
-            lines.push(section("SYNC & LAN SERVE VIEW (2)"));
+            lines.push(section("SYNC & LAN SERVE"));
             lines.push(row(
                 "m / ← / →",
                 "Cycle Sync Mode (Auto / Local-Only / Cloud-Only)",
             ));
-            lines.push(row("s", "Start non-blocking Catalog + Blob sync"));
-            lines.push(row("L", "Toggle embedded HTTPS + mDNS LAN P2P server"));
-            lines.push(row("r", "Refresh fleet Devices & LAN reachability"));
+            lines.push(row("s", "Start non-blocking library sync"));
+            lines.push(row("L", "Toggle direct LAN transfer server"));
+            lines.push(row("r", "Refresh Devices & LAN reachability"));
             lines.push(row(
                 "Tab / j / k",
-                "Move focus across Controls, Jump Links, deferred file ops",
+                "Move focus across Controls, Hygiene Links, deferred file moves",
             ));
             lines.push(row(
                 "Enter / Space",
-                "Jump to View 3 Hygiene tab or toggle deferred file ops",
+                "Jump to Hygiene tab or toggle deferred file moves",
             ));
             lines.push(row("1..4", "Switch top-level view"));
             lines.push(Line::default());
         }
         ActiveView::Hygiene => {
-            lines.push(section("HYGIENE VIEW (3)"));
+            lines.push(section("HYGIENE"));
             lines.push(row(
                 "[ / ]",
                 "Switch sub-tabs: Conflicts / Duplicates / Missing Tags / Trash",
@@ -202,35 +202,29 @@ pub fn help_lines_with_onboarding(
             lines.push(row("n", "Duplicates: Mark pair Not a Duplicate (synced)"));
             lines.push(row(
                 "Enter",
-                "Missing Tags: Jump to View 1 Track editor on missing field",
+                "Missing Tags: Edit Track in Library on missing field",
             ));
             lines.push(row(
                 "r / D",
-                "Trash: Restore to Playlist(s) / Purge Now (with confirm)",
+                "Trash: Restore to Playlist(s) / Delete Permanently (with confirm)",
             ));
             lines.push(row("s", "Trigger Sync"));
             lines.push(row("1..4", "Switch top-level view"));
             lines.push(Line::default());
         }
         ActiveView::DevicesAndTrash => {
-            lines.push(section("DEVICES & TRASH VIEW (4)"));
+            lines.push(section("DEVICES & TRASH"));
             lines.push(row(
                 "Tab / h / l / [ ]",
                 "Switch between Paired Devices and .lomus/trash/",
             ));
             lines.push(row("j / k / ↑ / ↓", "Move selection in active pane"));
-            lines.push(row(
-                "p",
-                "Mint single-use pairing code & display terminal QR",
-            ));
+            lines.push(row("p", "Create single-use pairing code & show QR"));
             lines.push(row(
                 "x",
                 "Revoke selected paired Device (with confirmation)",
             ));
-            lines.push(row(
-                "R",
-                "Scan & preview USB/SSD Seed Reconciliation before mutating",
-            ));
+            lines.push(row("R", "Scan & preview Match Local Files before applying"));
             lines.push(row("f", "Refresh paired Devices roster"));
             lines.push(row(
                 "r",
@@ -238,7 +232,7 @@ pub fn help_lines_with_onboarding(
             ));
             lines.push(row(
                 "D",
-                "Purge selected .lomus/trash/ file now (with confirmation)",
+                "Delete selected .lomus/trash/ file permanently (with confirm)",
             ));
             lines.push(row("s", "Run Catalog sync in-place"));
             lines.push(row("1..4", "Switch top-level view"));

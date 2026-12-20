@@ -44,10 +44,7 @@ pub fn render_sync_view(frame: &mut Frame<'_>, area: Rect, ctx: &SyncViewRenderC
         .border_type(theme.pane_border(false).0)
         .border_style(theme.pane_border(false).1)
         .padding(Padding::horizontal(1))
-        .title(Line::from(Span::styled(
-            " SYNC & LAN SERVE (View 2) ",
-            theme.accent,
-        )));
+        .title(Line::from(Span::styled(" SYNC & LAN SERVE ", theme.accent)));
 
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
@@ -156,30 +153,24 @@ fn render_fleet_banner(
         let (glyph, text, style) = if !data.initialized {
             (
                 glyphs::WARN,
-                format!("UNINITIALIZED DEVICE · local seq {}", data.last_pulled_seq),
+                "UNINITIALIZED DEVICE".to_string(),
                 theme.status_warning,
             )
         } else {
             match &workflow.refresh_state {
                 FleetRefreshState::Loading => (
                     glyphs::SYNCING,
-                    format!("CHECKING FLEET STATUS · local seq {}", data.last_pulled_seq),
+                    "CHECKING DEVICE STATUS…".to_string(),
                     theme.info,
                 ),
                 FleetRefreshState::Error(_) => (
                     glyphs::ERR,
-                    format!(
-                        "FLEET STATUS UNAVAILABLE · local seq {}",
-                        data.last_pulled_seq
-                    ),
+                    "DEVICE STATUS UNAVAILABLE".to_string(),
                     theme.status_error,
                 ),
                 FleetRefreshState::Idle => (
                     glyphs::LOCAL_ONLY,
-                    format!(
-                        "FLEET NOT LOADED · press r to refresh · local seq {}",
-                        data.last_pulled_seq
-                    ),
+                    "DEVICES NOT LOADED · press r to refresh".to_string(),
                     theme.ink_secondary,
                 ),
             }
@@ -198,7 +189,7 @@ fn render_fleet_banner(
             .map(|f| format_relative_age(f.fetched_at, utc_now))
             .unwrap_or_else(|| "pending".to_string());
         let text = format!(
-            "ALL DEVICES IN SYNC · Catalog seq {} · Last check {last_check}",
+            "ALL DEVICES IN SYNC · rev {} · Last check {last_check}",
             summary.catalog_seq
         );
         lines.push(Line::from(vec![
@@ -384,7 +375,7 @@ fn render_controls_strip(
                 format!("{} [L] Stop · {}", glyphs::SYNCED, meta.local_addr)
             } else {
                 format!(
-                    "{} [L] Stop LAN · {} · tls:{fp}",
+                    "{} [L] Stop LAN · {} · fp:{fp}",
                     glyphs::SYNCED,
                     meta.local_addr
                 )
