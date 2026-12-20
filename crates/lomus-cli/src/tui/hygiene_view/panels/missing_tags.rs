@@ -59,10 +59,13 @@ pub(in crate::tui::hygiene_view) fn render_missing_tags_queue(
 
     if !audit.missing_core_tags.is_empty() {
         rows.push(Line::from(Span::styled(
-            format!(
-                "{} MISSING CORE TAGS ({})",
-                glyphs::WARN,
-                audit.missing_core_tags.len()
+            truncate_end_graphemes(
+                &format!(
+                    "{} MISSING CORE TAGS ({})",
+                    glyphs::WARN,
+                    audit.missing_core_tags.len()
+                ),
+                max_w,
             ),
             theme.status_error.add_modifier(Modifier::BOLD),
         )));
@@ -86,10 +89,13 @@ pub(in crate::tui::hygiene_view) fn render_missing_tags_queue(
             rows.push(Line::default());
         }
         rows.push(Line::from(Span::styled(
-            format!(
-                "{} INCOMPLETE METADATA ({})",
-                glyphs::LOCAL_ONLY,
-                audit.incomplete_metadata.len()
+            truncate_end_graphemes(
+                &format!(
+                    "{} INCOMPLETE METADATA ({})",
+                    glyphs::LOCAL_ONLY,
+                    audit.incomplete_metadata.len()
+                ),
+                max_w,
             ),
             theme.status_warning.add_modifier(Modifier::BOLD),
         )));
@@ -125,12 +131,16 @@ fn render_missing_row(
     let marker = if selected { glyphs::FOCUS } else { " " };
     let missing_list: Vec<&str> = fields.iter().map(|f| missing_field_label(*f)).collect();
     let suffix = format!(" [{}]", missing_list.join(", "));
+    let min_name = max_w.min(12);
+    let suffix_trunc = truncate_end_graphemes(&suffix, max_w.saturating_sub(min_name + 2));
     let name = sanitize_terminal_text(filename);
-    let name_trunc =
-        truncate_middle_graphemes(&name, max_w.saturating_sub(display_width(&suffix) + 2));
+    let name_trunc = truncate_middle_graphemes(
+        &name,
+        max_w.saturating_sub(display_width(&suffix_trunc) + 2),
+    );
 
     if selected {
-        let line = format!("{marker} {name_trunc}{suffix}");
+        let line = format!("{marker} {name_trunc}{suffix_trunc}");
         Line::from(Span::styled(
             truncate_end_graphemes(&line, max_w),
             theme.focused_row,
@@ -139,7 +149,7 @@ fn render_missing_row(
         Line::from(vec![
             Span::raw(format!("{marker} ")),
             Span::styled(name_trunc, theme.ink_primary),
-            Span::styled(suffix, theme.ink_muted),
+            Span::styled(suffix_trunc, theme.ink_muted),
         ])
     }
 }

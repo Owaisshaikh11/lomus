@@ -470,7 +470,7 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &ShellRenderState<'_>
                 "? Help",
             ),
             ActiveView::DevicesAndTrash => (
-                "Tab/[] Pane · j/k Nav · p Pair QR · x Revoke · R Seed Reconcile · r Restore · D Purge · q Quit",
+                "Tab/[] Pane · j/k Nav · p Pair QR · x Revoke · f Refresh · R Seed · r Restore · D Purge · q Quit",
                 "? Help",
             ),
             ActiveView::Hygiene => {

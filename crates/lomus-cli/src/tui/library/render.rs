@@ -183,11 +183,16 @@ pub(super) fn render_playlists_pane(
 ) {
     let (border_type, border_style) = env.theme.pane_border(is_focused);
 
+    let title_style = if is_focused {
+        env.theme.accent
+    } else {
+        env.theme.ink_secondary
+    };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type)
         .border_style(border_style)
-        .title(Line::from(Span::styled(" PLAYLISTS ", env.theme.accent)));
+        .title(Line::from(Span::styled(" PLAYLISTS ", title_style)));
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -283,6 +288,10 @@ fn render_tracks_pane(
         && matches!(*env.mode, InputMode::Browse | InputMode::Filter);
     let (border_type, border_style) = env.theme.pane_border(is_focused);
 
+    let title_name_budget = area
+        .width
+        .saturating_sub(if show_playlist_pill { 34 } else { 20 })
+        .max(6) as usize;
     let active_playlist_label = match env.data.playlists.get(env.workflow.playlist_cursor) {
         Some(PlaylistFilterItem::AllTracks { track_count }) => {
             format!("◆ All Tracks ({track_count})")
@@ -292,14 +301,19 @@ fn render_tracks_pane(
             track_count,
         }) => format!(
             "{} ({track_count})",
-            truncate_end_graphemes(&playlist.name, 22)
+            truncate_end_graphemes(&playlist.name, title_name_budget)
         ),
         None => "Tracks".to_string(),
     };
 
+    let title_style = if is_focused {
+        env.theme.accent
+    } else {
+        env.theme.ink_secondary
+    };
     let mut title_spans = vec![Span::styled(
         format!(" TRACKS — {active_playlist_label} "),
-        env.theme.accent,
+        title_style,
     )];
     if show_playlist_pill {
         title_spans.push(Span::styled("[p Playlists] ", env.theme.info));
@@ -372,7 +386,7 @@ fn render_tracks_pane(
     let artist_col = if show_artist { 16 } else { 0 };
     let filename_budget = (list_area.width as usize)
         .saturating_sub(focus_col + check_col + dur_col + artist_col + badge_col + 2)
-        .max(10);
+        .max(1);
     let in_all_tracks = matches!(
         env.data.playlists.get(env.workflow.playlist_cursor),
         Some(PlaylistFilterItem::AllTracks { .. })
@@ -451,19 +465,23 @@ fn render_tracks_pane(
 
 fn render_filter_bar(frame: &mut Frame<'_>, area: Rect, env: &RenderEnv<'_>) {
     let active_typing = *env.mode == InputMode::Filter;
-    let cursor = if active_typing { "_" } else { "" };
-    let hint = if active_typing {
-        format!(
-            " · {} match · Enter keep · Esc clear",
-            env.workflow.filtered_track_indices.len()
-        )
+    let cursor = if active_typing { "▏" } else { "" };
+    let count = env.workflow.filtered_track_indices.len();
+    let full_hint = if active_typing {
+        format!(" · {count} match · Enter keep · Esc clear")
     } else {
-        format!(
-            " · {} match · / edit · Esc clear",
-            env.workflow.filtered_track_indices.len()
-        )
+        format!(" · {count} match · / edit · Esc clear")
     };
-    let query_budget = (area.width as usize).saturating_sub(12 + hint.len()).max(6);
+    let short_hint = format!(" · {count} match");
+    let avail = area.width as usize;
+    let hint = if avail >= display_width(" Filter: ") + display_width(&full_hint) + 8 {
+        full_hint
+    } else {
+        truncate_end_graphemes(&short_hint, avail.saturating_sub(14))
+    };
+    let query_budget = avail
+        .saturating_sub(display_width(" Filter: ") + display_width(&hint) + 1)
+        .max(4);
     let q = truncate_end_graphemes(&env.workflow.filter_input.value, query_budget);
     let line = Line::from(vec![
         Span::styled(" Filter: ", env.theme.info),

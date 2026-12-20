@@ -71,11 +71,14 @@ pub(in crate::tui::hygiene_view) fn render_conflicts_queue(
             " {badge} · {} · {age}",
             sanitize_terminal_text(&c.field_name)
         );
-        let subject_budget = max_w.saturating_sub(display_width(&meta) + 2);
+        let min_subject = max_w.min(12);
+        let meta_budget = max_w.saturating_sub(min_subject + 2);
+        let meta_trunc = truncate_end_graphemes(&meta, meta_budget);
+        let subject_budget = max_w.saturating_sub(display_width(&meta_trunc) + 2);
         let subject_trunc = truncate_middle_graphemes(&subject, subject_budget);
 
         if selected {
-            let line = format!("{marker} {subject_trunc}{meta}");
+            let line = format!("{marker} {subject_trunc}{meta_trunc}");
             lines.push(Line::from(Span::styled(
                 truncate_end_graphemes(&line, max_w),
                 theme.focused_row,
@@ -86,15 +89,20 @@ pub(in crate::tui::hygiene_view) fn render_conflicts_queue(
                 ConflictKind::LwwCollision => theme.accent_soft,
                 ConflictKind::Resurrection => theme.status_error,
             };
+            let used = 2 + display_width(&subject_trunc);
+            let tail_budget = max_w.saturating_sub(used + 1);
+            let badge_shown = truncate_end_graphemes(badge, tail_budget);
+            let field_budget = tail_budget.saturating_sub(display_width(&badge_shown));
+            let field_age = truncate_end_graphemes(
+                &format!(" · {} · {age}", sanitize_terminal_text(&c.field_name)),
+                field_budget,
+            );
             lines.push(Line::from(vec![
                 Span::raw(format!("{marker} ")),
                 Span::styled(subject_trunc, theme.ink_primary),
                 Span::raw(" "),
-                Span::styled(badge, badge_style),
-                Span::styled(
-                    format!(" · {} · {age}", sanitize_terminal_text(&c.field_name)),
-                    theme.ink_muted,
-                ),
+                Span::styled(badge_shown, badge_style),
+                Span::styled(field_age, theme.ink_muted),
             ]));
         }
     }
@@ -151,11 +159,14 @@ pub(in crate::tui::hygiene_view) fn render_conflicts_detail(
             ),
         ]),
         Line::from(Span::styled(
-            format!(
-                "Field: {} · Kind: {} · Seen {}",
-                sanitize_terminal_text(&conflict.field_name),
-                conflict.conflict_kind.as_str(),
-                format_relative_age(conflict.created_at, now),
+            truncate_end_graphemes(
+                &format!(
+                    "Field: {} · Kind: {} · Seen {}",
+                    sanitize_terminal_text(&conflict.field_name),
+                    conflict.conflict_kind.as_str(),
+                    format_relative_age(conflict.created_at, now),
+                ),
+                inner.width as usize,
             ),
             theme.ink_muted,
         )),
@@ -202,8 +213,14 @@ pub(in crate::tui::hygiene_view) fn render_conflicts_detail(
     let action_line = if conflict.conflict_kind == ConflictKind::Resurrection {
         Line::from(vec![
             Span::styled("[a] Accept Winner", theme.accent_soft),
-            Span::raw("   "),
-            Span::styled("(Resurrection cannot revert — use Trash)", theme.ink_muted),
+            Span::raw("  "),
+            Span::styled("(cannot revert — use Trash)", theme.ink_muted),
+        ])
+    } else if chunks[2].width < 52 {
+        Line::from(vec![
+            Span::styled("[a] Accept", theme.status_synced),
+            Span::raw("  "),
+            Span::styled("[r] Revert", theme.status_warning),
         ])
     } else {
         Line::from(vec![
@@ -213,7 +230,10 @@ pub(in crate::tui::hygiene_view) fn render_conflicts_detail(
         ])
     };
     let footer = vec![Line::default(), action_line];
-    frame.render_widget(Paragraph::new(footer), chunks[2]);
+    frame.render_widget(
+        Paragraph::new(footer).wrap(ratatui::widgets::Wrap { trim: false }),
+        chunks[2],
+    );
 }
 
 struct ConflictSideCtx<'a> {
@@ -239,9 +259,11 @@ fn render_conflict_side(frame: &mut Frame<'_>, area: Rect, ctx: &ConflictSideCtx
     } else {
         theme.status_warning
     };
+    let (border_type, quiet_border) = theme.pane_border(false);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(accent)
+        .border_type(border_type)
+        .border_style(quiet_border)
         .padding(Padding::horizontal(1))
         .title(Line::from(Span::styled(title, accent)));
     let inner = block.inner(area);

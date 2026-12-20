@@ -189,8 +189,8 @@ async fn view4_revokes_remote_device_with_cancel_default_and_blocks_self_revoke(
     let modal_text = driver.render_text(120, 40);
     assert!(modal_text.contains("Revoke Paired Device"));
     assert!(modal_text.contains("Old Laptop"));
-    assert!(modal_text.contains("device_sync_state"));
-    assert!(modal_text.contains("blob_deliveries"));
+    assert!(modal_text.contains("sync state"));
+    assert!(modal_text.contains("pending deliveries"));
 
     // Enter on default [Cancel] keeps the device paired.
     driver.press_and_drain(press(KeyCode::Enter)).await;

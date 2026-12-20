@@ -53,12 +53,17 @@ pub(in crate::tui::library) fn render_single_track_inspector(
     } else {
         " TRACK INSPECTOR ".to_string()
     };
+    let title_style = if is_focused {
+        env.theme.accent
+    } else {
+        env.theme.ink_secondary
+    };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type)
         .border_style(border_style)
         .padding(Padding::horizontal(1))
-        .title(Line::from(Span::styled(title, env.theme.accent)));
+        .title(Line::from(Span::styled(title, title_style)));
 
     let inner = block.inner(area);
     frame.render_widget(block, area);

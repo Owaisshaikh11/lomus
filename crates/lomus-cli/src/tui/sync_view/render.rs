@@ -5,7 +5,7 @@ use super::{
 };
 use crate::tui::state::{Breakpoint, LibraryData};
 use crate::tui::sync_progress::SyncLiveState;
-use crate::tui::text::{sanitize_terminal_text, truncate_end_graphemes};
+use crate::tui::text::{display_width, sanitize_terminal_text, truncate_end_graphemes};
 use crate::tui::theme::{Theme, glyphs};
 use chrono::Utc;
 use lomus_core::SyncMode;
@@ -62,8 +62,11 @@ pub fn render_sync_view(frame: &mut Frame<'_>, area: Rect, ctx: &SyncViewRenderC
 
     let banner_h = banner_line_count(workflow, data) as u16;
     let device_count = workflow.fleet.as_ref().map_or(0, |f| f.devices.len());
-    let cards_h = cards_section_height(device_count, bp, compact);
     let controls_h: u16 = if compact { 6 } else { 5 };
+    let cards_cap = inner
+        .height
+        .saturating_sub(banner_h.min(3) + controls_h + 6);
+    let cards_h = cards_section_height(device_count, bp, compact).min(cards_cap);
 
     // Precompute live transfer lines so the card fits the full checklist without clipping when space allows.
     let sync_card_inner_w = inner.width.saturating_sub(4) as usize;
@@ -214,7 +217,15 @@ fn render_fleet_banner(
             parts.push(format!("{} Sync Conflicts", summary.conflicts_count));
         }
         if summary.pending_fs_ops_count > 0 {
-            parts.push(format!("{} pending_fs_ops", summary.pending_fs_ops_count));
+            let suffix = if summary.pending_fs_ops_count == 1 {
+                "op"
+            } else {
+                "ops"
+            };
+            parts.push(format!(
+                "{} deferred file {suffix}",
+                summary.pending_fs_ops_count
+            ));
         }
         let text = parts.join(" · ");
         lines.push(Line::from(vec![
@@ -246,11 +257,16 @@ fn render_fleet_banner(
                 let msg = if workflow.fleet.is_some() {
                     "Control plane unreachable (using cached state)".to_string()
                 } else {
+                    let prefix = if max_w < 50 {
+                        "Unreachable: "
+                    } else {
+                        "Control plane unreachable: "
+                    };
                     format!(
-                        "Control plane unreachable: {}",
+                        "{prefix}{}",
                         truncate_end_graphemes(
                             &sanitize_terminal_text(err),
-                            max_w.saturating_sub(30)
+                            max_w.saturating_sub(display_width(prefix) + 2)
                         )
                     )
                 };
@@ -302,24 +318,34 @@ fn render_controls_strip(
     }
 
     let max_w = inner.width as usize;
-    let mut mode_spans = vec![Span::styled("Sync Mode (m/←→): ", theme.ink_muted)];
+    let mode_prefix = if max_w < 52 {
+        "Mode: "
+    } else {
+        "Sync Mode (m/←→): "
+    };
+    let mut mode_spans = vec![Span::styled(mode_prefix, theme.ink_muted)];
     for (idx, mode) in [SyncMode::Auto, SyncMode::LocalOnly, SyncMode::CloudOnly]
         .into_iter()
         .enumerate()
     {
         if idx > 0 {
-            mode_spans.push(Span::styled(" │ ", theme.ink_muted));
+            mode_spans.push(Span::styled(
+                if max_w < 52 { "│" } else { " │ " },
+                theme.ink_muted,
+            ));
         }
         let active = mode == data.sync_mode;
         let label = if active {
-            format!("{} [{}]", glyphs::FOCUS, sync_mode_label(mode))
+            if max_w < 44 {
+                format!("[{}]", sync_mode_label(mode))
+            } else {
+                format!("{} [{}]", glyphs::FOCUS, sync_mode_label(mode))
+            }
         } else {
             sync_mode_label(mode).to_string()
         };
         let style = if active {
-            theme
-                .accent
-                .add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            theme.focused_row
         } else {
             theme.ink_secondary
         };
@@ -344,12 +370,17 @@ fn render_controls_strip(
         ),
         LanServeStatus::Active(meta) => {
             let fp = workflow.serve_status.short_fingerprint().unwrap_or("");
-            Span::styled(
+            let text = if compact {
+                format!("{} [L] Stop · {}", glyphs::SYNCED, meta.local_addr)
+            } else {
                 format!(
                     "{} [L] Stop LAN · {} · tls:{fp}",
                     glyphs::SYNCED,
                     meta.local_addr
-                ),
+                )
+            };
+            Span::styled(
+                truncate_end_graphemes(&text, max_w),
                 theme.status_synced.add_modifier(Modifier::BOLD),
             )
         }
@@ -360,8 +391,11 @@ fn render_controls_strip(
         truncate_end_graphemes(sync_mode_consequence(data.sync_mode), max_w),
         theme.ink_muted,
     )));
-    if compact {
-        lines.push(Line::from(sync_btn));
+    if compact || max_w < 86 {
+        lines.push(Line::from(vec![
+            sync_btn,
+            Span::styled("   [r] Refresh", theme.ink_muted),
+        ]));
         lines.push(Line::from(serve_span));
     } else {
         lines.push(Line::from(vec![
@@ -397,10 +431,11 @@ fn render_sync_progress_box(
     lines: Vec<Line<'static>>,
     theme: Theme,
 ) {
+    let (border_type, border_style) = theme.pane_border(false);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_type(theme.pane_border(false).0)
-        .border_style(theme.info)
+        .border_type(border_type)
+        .border_style(border_style)
         .padding(Padding::horizontal(1))
         .title(Line::from(Span::styled(" LIVE TRANSFER ", theme.info)));
     let inner = block.inner(area);

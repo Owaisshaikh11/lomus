@@ -376,7 +376,7 @@ pub fn render_trash_pane(frame: &mut Frame<'_>, area: Rect, ctx: &TrashPaneCtx<'
             " "
         };
         let suffix = if is_busy { " ◐" } else { "" };
-        let name_budget = max_w.saturating_sub(4 + suffix.len());
+        let name_budget = max_w.saturating_sub(2 + display_width(suffix));
         let name = truncate_middle_graphemes(&entry.canonical_filename, name_budget);
         let style = if is_selected && focused {
             theme.focused_row

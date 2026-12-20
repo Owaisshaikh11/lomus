@@ -48,14 +48,15 @@ pub(super) fn render_stage_post_init(
     let content_x = area.x + area.width.saturating_sub(content_w) / 2;
     let avail_h = (area.y + area.height).saturating_sub(body_y);
 
+    let init_line = format!(
+        "First Device initialized · TLS identity saved to {}",
+        state.credential_storage_label
+    );
     let mut top_lines = vec![
         Line::from(vec![
             Span::styled(format!("{} ", glyphs::SYNCED), theme.status_synced),
             Span::styled(
-                format!(
-                    "First Device initialized · TLS identity saved to {}",
-                    state.credential_storage_label
-                ),
+                truncate_end_graphemes(&init_line, content_w.saturating_sub(2) as usize),
                 theme.ink_primary,
             ),
         ]),
@@ -240,7 +241,14 @@ pub(super) fn render_stage_post_init(
                 theme.ink_secondary,
             )),
             Line::from(vec![
-                Span::styled(copy_label, theme.info),
+                Span::styled(
+                    copy_label,
+                    if qr.copied {
+                        theme.status_synced
+                    } else {
+                        theme.info
+                    },
+                ),
                 Span::raw("  "),
                 Span::styled("[Enter] Continue", theme.accent_soft),
             ]),
@@ -537,7 +545,7 @@ pub(crate) fn render_seed_reconcile_modal(
 ) {
     let popup_w = area.width.saturating_sub(4).clamp(36, 72);
     let popup_h = area.height.saturating_sub(4).clamp(12, 22);
-    let popup = centered_rect(area, popup_w, popup_h);
+    let popup = centered_rect(area, popup_w, popup_h.min(area.height.saturating_sub(2)));
     frame.render_widget(Clear, popup);
 
     let (border_type, border_style) = theme.pane_border(true);
@@ -547,7 +555,7 @@ pub(crate) fn render_seed_reconcile_modal(
         .border_style(border_style)
         .padding(Padding::horizontal(1))
         .title(Span::styled(
-            " Confirm Seed Reconciliation (ADR-0009) ",
+            " Confirm Seed Reconciliation ",
             theme.status_warning,
         ));
     let inner = block.inner(popup);
@@ -606,11 +614,20 @@ pub(crate) fn render_seed_reconcile_modal(
     } else {
         theme.status_warning
     };
+    let hint = if inner.width < 46 {
+        "Tab/←/→ choose · Enter ok · Esc cancel"
+    } else {
+        "Tab/Left/Right choose · Enter confirm · Esc cancel"
+    };
     lines.push(Line::from(vec![
         Span::styled(" [Cancel] ", cancel_style),
         Span::raw("   "),
         Span::styled(" [Apply Reconciliation] ", apply_style),
     ]));
+    lines.push(Line::from(Span::styled(
+        truncate_end_graphemes(hint, inner.width as usize),
+        theme.ink_muted,
+    )));
 
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
@@ -622,8 +639,16 @@ pub(crate) fn render_cancel_sync_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup_w = area.width.saturating_sub(4).clamp(36, 62);
-    let popup_h = area.height.saturating_sub(4).clamp(8, 11);
+    let popup_w = area
+        .width
+        .saturating_sub(4)
+        .min(62)
+        .max(area.width.saturating_sub(2).min(36));
+    let popup_h = area
+        .height
+        .saturating_sub(4)
+        .min(11)
+        .max(area.height.saturating_sub(2).min(8));
     let popup = centered_rect(area, popup_w, popup_h);
     frame.render_widget(Clear, popup);
 
@@ -638,6 +663,11 @@ pub(crate) fn render_cancel_sync_modal(
     frame.render_widget(block, popup);
 
     let phase_text = active_phase.unwrap_or("Synchronizing Catalog & Library Root");
+    let hint = if inner.width < 46 {
+        "Tab/←/→ choose · Enter ok · Esc cancel"
+    } else {
+        "Tab/Left/Right choose · Enter confirm · Esc cancel"
+    };
     let lines = vec![
         Line::from(Span::styled(
             truncate_end_graphemes(&format!("Active phase: {phase_text}"), inner.width as usize),
@@ -667,6 +697,10 @@ pub(crate) fn render_cancel_sync_modal(
                 },
             ),
         ]),
+        Line::from(Span::styled(
+            truncate_end_graphemes(hint, inner.width as usize),
+            theme.ink_muted,
+        )),
     ];
 
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);

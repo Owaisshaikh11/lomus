@@ -575,7 +575,7 @@ async fn stage2_pair_and_stage4_seed_reconcile_cancel_default_and_apply(pool: Pg
     driver.dispatch_until_idle(plan_eff).await;
 
     let (t_modal, _) = driver.render_frame(120, 40);
-    assert!(t_modal.contains("Confirm Seed Reconciliation (ADR-0009)"));
+    assert!(t_modal.contains("Confirm Seed Reconciliation"));
     assert!(t_modal.contains("Matched Tracks (zero download):  1"));
     assert!(t_modal.contains("Tombstoned -> .lomus/trash/:     1"));
     assert!(t_modal.contains("[Cancel]"));

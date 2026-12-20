@@ -22,15 +22,18 @@ pub(super) fn render_pair_qr_modal(
     bp: Breakpoint,
     theme: Theme,
 ) {
-    let popup_w = area.width.saturating_sub(4).clamp(36, 92);
+    let popup_w = area
+        .width
+        .saturating_sub(4)
+        .min(92)
+        .max(area.width.saturating_sub(2).min(36));
+    let max_h = area.height.saturating_sub(2);
     let popup_h = match state {
         Some(PairQrModalState::Ready(qr)) if bp != Breakpoint::Narrow => {
-            (qr.qr_lines.len() as u16 + 8).clamp(16, area.height.saturating_sub(2))
+            (qr.qr_lines.len() as u16 + 8).min(max_h)
         }
-        Some(PairQrModalState::Ready(qr)) => {
-            (qr.qr_lines.len() as u16 + 12).clamp(14, area.height.saturating_sub(2))
-        }
-        _ => 11.min(area.height.saturating_sub(2)),
+        Some(PairQrModalState::Ready(qr)) => (qr.qr_lines.len() as u16 + 12).min(max_h),
+        _ => 11.min(max_h),
     };
     let popup = centered_rect(area, popup_w, popup_h);
     frame.render_widget(Clear, popup);
@@ -177,7 +180,14 @@ pub(super) fn render_pair_qr_modal(
                     Line::from(Span::styled(url_text, theme.ink_secondary)),
                     Line::from(Span::styled(clean_uri, theme.ink_secondary)),
                     Line::from(vec![
-                        Span::styled(copy_label, theme.info),
+                        Span::styled(
+                            copy_label,
+                            if qr.copied {
+                                theme.status_synced
+                            } else {
+                                theme.info
+                            },
+                        ),
                         Span::raw("   "),
                         Span::styled("[Esc] Close", theme.ink_secondary),
                     ]),
@@ -220,7 +230,11 @@ pub(super) fn render_confirm_revoke_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup_w = area.width.saturating_sub(6).clamp(38, 66);
+    let popup_w = area
+        .width
+        .saturating_sub(6)
+        .max(area.width.saturating_sub(2).min(38))
+        .min(66);
     let clean_name = sanitize_terminal_text(device_name);
     let clean_platform = sanitize_terminal_text(platform);
     let icon = DevicePlatform::from_platform_str(platform).icon(theme.nerd_fonts);
@@ -237,7 +251,7 @@ pub(super) fn render_confirm_revoke_modal(
         Line::from(Span::styled(format!("ID: {device_id}"), theme.ink_muted)),
         Line::default(),
         Line::from(Span::styled(
-            "This invalidates the Device token and cleans its device_sync_state and blob_deliveries so R2 and Tombstone GC never stall.",
+            "This invalidates the Device token and clears its sync state and pending deliveries so storage and Tombstone cleanup never stall.",
             theme.ink_primary,
         )),
     ];
@@ -266,7 +280,11 @@ pub(super) fn render_confirm_purge_modal(
     confirm_focused: bool,
     theme: Theme,
 ) {
-    let popup_w = area.width.saturating_sub(6).clamp(38, 66);
+    let popup_w = area
+        .width
+        .saturating_sub(6)
+        .max(area.width.saturating_sub(2).min(38))
+        .min(66);
     let budget = popup_w.saturating_sub(14) as usize;
     let body = vec![
         Line::from(vec![
@@ -335,8 +353,13 @@ pub(super) fn render_restore_playlist_picker_modal(
         theme,
     } = *ctx;
     let playlists = active_playlists(data);
-    let popup_w = area.width.saturating_sub(6).clamp(38, 64);
-    let popup_h = (playlists.len() as u16 + 10).clamp(12, area.height.saturating_sub(2));
+    let popup_w = area
+        .width
+        .saturating_sub(6)
+        .max(area.width.saturating_sub(2).min(38))
+        .min(64);
+    let max_h = area.height.saturating_sub(2);
+    let popup_h = (playlists.len() as u16 + 10).max(12.min(max_h)).min(max_h);
     let popup = centered_rect(area, popup_w, popup_h);
     frame.render_widget(Clear, popup);
 
@@ -352,8 +375,16 @@ pub(super) fn render_restore_playlist_picker_modal(
         )));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
     let max_w = inner.width as usize;
+    let [top_rect, footer_rect] = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(2.min(inner.height))])
+        .areas(inner);
+
     let mut lines = vec![
         Line::from(Span::styled(
             truncate_middle_graphemes(filename, max_w),
@@ -371,8 +402,18 @@ pub(super) fn render_restore_playlist_picker_modal(
         Line::default(),
     ];
 
-    let list_budget = inner.height.saturating_sub(6) as usize;
-    for (idx, (pid, name)) in playlists.iter().enumerate().take(list_budget) {
+    let list_budget = top_rect.height.saturating_sub(lines.len() as u16) as usize;
+    let list_start = if list_budget == 0 || cursor < list_budget {
+        0
+    } else {
+        cursor + 1 - list_budget
+    };
+    for (idx, (pid, name)) in playlists
+        .iter()
+        .enumerate()
+        .skip(list_start)
+        .take(list_budget)
+    {
         let checked = selected_playlist_ids.contains(pid);
         let mark = if checked {
             glyphs::CHECK_ON
@@ -392,29 +433,36 @@ pub(super) fn render_restore_playlist_picker_modal(
             style,
         )));
     }
+    frame.render_widget(Paragraph::new(lines), top_rect);
 
-    lines.push(Line::default());
-    let restore_style = if confirm_focused {
-        theme.accent
-    } else {
-        theme.ink_secondary
-    };
     let cancel_style = if !confirm_focused {
         theme.focused_row
     } else {
         theme.ink_secondary
     };
-    lines.push(Line::from(vec![
-        Span::styled(" [ Restore ] ", restore_style),
-        Span::raw("   "),
-        Span::styled(" [ Cancel ] ", cancel_style),
-    ]));
-    lines.push(Line::from(Span::styled(
-        "Space toggle · Tab/h/l Restore/Cancel · Enter confirm · Esc close",
-        theme.ink_muted,
-    )));
-
-    frame.render_widget(Paragraph::new(lines), inner);
+    let restore_style = if confirm_focused {
+        theme.focused_row
+    } else {
+        theme.accent_soft
+    };
+    let hint = if max_w < 50 {
+        "Space toggle · Tab/h/l choose · Enter ok · Esc"
+    } else {
+        "Space toggle · Tab/h/l Cancel/Restore · Enter confirm · Esc close"
+    };
+    let footer_lines = vec![
+        Line::from(vec![
+            Span::raw(" "),
+            Span::styled(" [ Cancel ] ", cancel_style),
+            Span::raw("   "),
+            Span::styled(" [ Restore ] ", restore_style),
+        ]),
+        Line::from(Span::styled(
+            truncate_end_graphemes(hint, max_w),
+            theme.ink_muted,
+        )),
+    ];
+    frame.render_widget(Paragraph::new(footer_lines), footer_rect);
 }
 
 struct ConfirmModalSpec<'a> {
@@ -430,14 +478,15 @@ struct ConfirmModalSpec<'a> {
 fn render_destructive_confirm(frame: &mut Frame<'_>, area: Rect, spec: ConfirmModalSpec<'_>) {
     let ConfirmModalSpec {
         title,
-        mut body,
+        body,
         confirm_label,
         confirm_focused,
         width,
         height,
         theme,
     } = spec;
-    let popup = centered_rect(area, width, height);
+    let clamped_h = height.min(area.height.saturating_sub(2));
+    let popup = centered_rect(area, width, clamped_h);
     frame.render_widget(Clear, popup);
 
     let (border_type, border_style) = theme.pane_border(true);
@@ -449,6 +498,9 @@ fn render_destructive_confirm(frame: &mut Frame<'_>, area: Rect, spec: ConfirmMo
         .title(Line::from(Span::styled(title, theme.status_error)));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
     let cancel_style = if !confirm_focused {
         theme.focused_row
@@ -461,16 +513,29 @@ fn render_destructive_confirm(frame: &mut Frame<'_>, area: Rect, spec: ConfirmMo
         theme.status_error
     };
 
-    body.push(Line::default());
-    body.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(" [ Cancel ] ", cancel_style),
-        Span::raw("   "),
-        Span::styled(confirm_label, confirm_style),
-    ]));
-    body.push(Line::from(Span::styled(
-        "Tab/Left/Right choose · Enter confirm · Esc cancel",
-        theme.ink_muted,
-    )));
-    frame.render_widget(Paragraph::new(body).wrap(Wrap { trim: false }), inner);
+    let [body_rect, footer_rect] = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(2.min(inner.height))])
+        .areas(inner);
+    frame.render_widget(Paragraph::new(body).wrap(Wrap { trim: false }), body_rect);
+
+    let max_w = inner.width as usize;
+    let gap = if max_w < 34 { " " } else { "   " };
+    let hint = if max_w < 46 {
+        "Tab/←/→ choose · Enter ok · Esc cancel"
+    } else {
+        "Tab/Left/Right choose · Enter confirm · Esc cancel"
+    };
+    let footer = vec![
+        Line::from(vec![
+            Span::styled(" [ Cancel ] ", cancel_style),
+            Span::raw(gap),
+            Span::styled(confirm_label, confirm_style),
+        ]),
+        Line::from(Span::styled(
+            truncate_end_graphemes(hint, max_w),
+            theme.ink_muted,
+        )),
+    ];
+    frame.render_widget(Paragraph::new(footer), footer_rect);
 }

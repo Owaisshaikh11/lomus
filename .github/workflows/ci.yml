@@ -148,3 +148,51 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Verify container image metadata
         run: docker image inspect lomus-server:ci --format 'size={{.Size}} user={{.Config.User}} entrypoint={{.Config.Entrypoint}}'
+
+  packaging:
+    name: Static CLI Packaging (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            bin: lomus-cli
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: lomus-cli.exe
+    runs-on: ${{ matrix.os }}
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install musl-tools (Linux static target)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Build single-binary lomus-cli
+        run: cargo build --release --target ${{ matrix.target }} -p lomus-cli --locked
+      - name: Verify static linkage and zero GTK3 dependency (Linux musl)
+        if: runner.os == 'Linux'
+        run: |
+          bin="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          test -f "$bin"
+          if readelf -d "$bin" 2>/dev/null | grep -q 'NEEDED'; then
+            echo "ERROR: expected static musl binary with no dynamic NEEDED entries" >&2
+            readelf -d "$bin" >&2
+            exit 1
+          fi
+          ! cargo tree -p lomus-cli --target ${{ matrix.target }} | grep -E '(^| )(gtk-sys|gtk3|gtk4|glib-sys|gobject-sys) '
+          ls -lh "$bin"
+      - name: Verify Windows binary artifact
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = "target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          if (-not (Test-Path $bin)) { throw "Missing $bin" }
+          Get-Item $bin | Select-Object Name, Length
