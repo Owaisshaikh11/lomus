@@ -45,7 +45,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     let db_path = tmp.path().join("lomus.db");
 
     let store = LocalStore::open(&db_path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 7);
+    assert_eq!(store.schema_version().unwrap(), 8);
     assert_eq!(store.journal_mode().unwrap().to_lowercase(), "wal");
     assert!(store.foreign_keys_enabled().unwrap());
     assert_eq!(store.get_last_pulled_seq().unwrap(), 0);
@@ -57,7 +57,7 @@ fn local_store_applies_migrations_with_wal_and_foreign_keys() {
     // Reopening is idempotent and preserves schema version and persisted sync_mode.
     drop(store);
     let reopened = LocalStore::open(&db_path).unwrap();
-    assert_eq!(reopened.schema_version().unwrap(), 7);
+    assert_eq!(reopened.schema_version().unwrap(), 8);
     assert_eq!(reopened.get_sync_mode().unwrap(), SyncMode::LocalOnly);
 
     reopened.set_sync_mode(SyncMode::CloudOnly).unwrap();
@@ -832,4 +832,200 @@ fn scan_library_locked_external_rename_and_non_ascii_playlist_tombstone_safety()
         .map(|lf| lf.relative_path)
         .collect();
     assert_eq!(remaining_local, vec!["Été/kept.flac".to_string()]);
+}
+
+fn minimal_png_with_dimensions(width: u32, height: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    png.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&width.to_be_bytes());
+    png.extend_from_slice(&height.to_be_bytes());
+    png.extend_from_slice(&[8, 2, 0, 0, 0]);
+    png.extend_from_slice(&0u32.to_be_bytes()); // CRC placeholder
+    png.extend_from_slice(&0u32.to_be_bytes());
+    png.extend_from_slice(b"IEND");
+    png.extend_from_slice(&0u32.to_be_bytes());
+    png
+}
+
+#[test]
+fn on_demand_cover_art_scan_skips_cache_records_dims_and_gc_prunes_redundant_files() {
+    use chrono::Utc;
+    use lomus_core::{
+        ConflictKind, EmbeddedTags, PendingFsOpPayload, SyncConflict, Track, TrackTag,
+        cover_art_from_bytes, inspect_audio_file, write_tags_to_temp_and_verify,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let lib = tmp.path().join("Music");
+    let db = tmp.path().join("lomus.db");
+    let store = LocalStore::open(&db).unwrap();
+    let device_id = Uuid::new_v4();
+    store
+        .set_device_registration(device_id, "http://127.0.0.1:0", &lib)
+        .unwrap();
+
+    let png_bytes = minimal_png_with_dimensions(640, 480);
+    let art = cover_art_from_bytes(png_bytes).unwrap();
+    let flac_path = lib.join("Chill").join("embedded.flac");
+    write_minimal_flac(&flac_path, [0x44; 16], 44_100, 2, 16, 44_100);
+    let initial = inspect_audio_file(&flac_path).unwrap();
+    let tags = EmbeddedTags {
+        title: Some("Embedded".to_string()),
+        cover_art: Some(art.clone()),
+        ..EmbeddedTags::default()
+    };
+    let tmp_tagged = write_tags_to_temp_and_verify(
+        &lib,
+        &flac_path,
+        &initial.codec,
+        &initial.stream_hash,
+        &tags,
+    )
+    .unwrap();
+    fs::rename(&tmp_tagged, &flac_path).unwrap();
+
+    // 1. Normal scan indexes metadata + dimensions without writing `.lomus/art/<hash>`.
+    let _ = scan_library(&store, &lib).unwrap();
+    let art_cache_path = lib.join(".lomus").join("art").join(&art.art_hash);
+    assert!(
+        !art_cache_path.exists(),
+        "untouched embedded art must not be copied into .lomus/art/"
+    );
+    let blobs = store.list_cover_art_blobs().unwrap();
+    assert_eq!(blobs.len(), 1);
+    assert_eq!(blobs[0].0.art_hash, art.art_hash);
+    assert!(blobs[0].1.is_none());
+    assert_eq!(
+        store
+            .list_cover_art_dimensions()
+            .unwrap()
+            .get(&art.art_hash),
+        Some(&(640, 480))
+    );
+    assert!(store.has_local_cover_art(&lib, &art.art_hash).unwrap());
+    let extracted = store
+        .load_local_cover_art(&lib, &art.art_hash)
+        .unwrap()
+        .expect("on-demand extraction must return verified embedded art");
+    assert_eq!(extracted.bytes, art.bytes);
+
+    // Promote outbox rows into local catalog tables so GC sees live track_tags.
+    let now = Utc::now();
+    let mut track_id = None;
+    let outbox = store.pending_outbox().unwrap();
+    let deltas: Vec<CatalogDeltaEntry> = outbox
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            if item.entity_type == CatalogEntityType::Track {
+                let t: Track = serde_json::from_value(item.payload.clone()).unwrap();
+                track_id = Some(t.track_id);
+            }
+            CatalogDeltaEntry {
+                seq: (i + 1) as i64,
+                entity_type: item.entity_type,
+                entity_id: item.entity_id.clone(),
+                op: MutationOp::Upsert,
+                payload: item.payload.clone(),
+                origin_device_id: device_id,
+                created_at: now,
+            }
+        })
+        .collect();
+    store
+        .apply_deltas_and_advance_seq(&deltas, deltas.len() as i64)
+        .unwrap();
+    let ids: Vec<i64> = outbox.iter().map(|i| i.outbox_id).collect();
+    store.remove_outbox_items(&ids).unwrap();
+    let track_id = track_id.unwrap();
+
+    // 2. Simulate an upgrade from v7 with a pre-existing `.lomus/art/<hash>` file and NULL width/height.
+    fs::create_dir_all(art_cache_path.parent().unwrap()).unwrap();
+    fs::write(&art_cache_path, &art.bytes).unwrap();
+    store
+        .record_cover_art_cached_path(
+            &art.art_hash,
+            &art.mime_type,
+            art.bytes.len() as i64,
+            &art_cache_path,
+        )
+        .unwrap();
+    let raw_conn = rusqlite::Connection::open(&db).unwrap();
+    raw_conn
+        .execute(
+            "UPDATE cover_art_blobs SET width = NULL, height = NULL WHERE art_hash = ?1",
+            rusqlite::params![art.art_hash],
+        )
+        .unwrap();
+    drop(raw_conn);
+    assert!(store.list_cover_art_dimensions().unwrap().is_empty());
+
+    // 3. A pending WriteTags op on the track protects its cache copy from Tier 2 pruning.
+    let op_id = store
+        .enqueue_pending_fs_op(
+            &PendingFsOpPayload::WriteTags {
+                relative_path: "Chill/embedded.flac".to_string(),
+                track_id,
+            },
+            1,
+            "locked",
+        )
+        .unwrap();
+    let pruned_locked = store.gc_local_cover_art(&lib).unwrap();
+    assert!(pruned_locked.is_empty());
+    assert!(art_cache_path.exists());
+    store.remove_pending_fs_op(op_id).unwrap();
+
+    // 4. An unresolved sync_conflict protects the art from Tier 2 pruning.
+    let conflict = SyncConflict {
+        conflict_id: Uuid::new_v4(),
+        conflict_kind: ConflictKind::InitialDivergence,
+        entity_type: CatalogEntityType::TrackTag,
+        entity_id: format!("{track_id}:cover_art_hash"),
+        track_id: Some(track_id),
+        playlist_id: None,
+        field_name: "cover_art_hash".to_string(),
+        winning_value: Some(art.art_hash.clone()),
+        winning_device_id: Some(device_id),
+        winning_edited_at: Some(now),
+        losing_value: Some("deadbeef".repeat(8)),
+        losing_device_id: Some(Uuid::new_v4()),
+        losing_edited_at: Some(now),
+        resolved_at: None,
+        resolution: None,
+        resolved_by: None,
+        created_at: now,
+    };
+    store.record_sync_conflict(&conflict).unwrap();
+    assert!(store.gc_local_cover_art(&lib).unwrap().is_empty());
+    assert!(art_cache_path.exists());
+    let mut resolved = conflict;
+    resolved.resolved_at = Some(now);
+    store.record_sync_conflict(&resolved).unwrap();
+
+    // 5. Once unpinned and verified embedded, GC backfills (width, height), unlinks `.lomus/art/<hash>`,
+    //    clears local_cached_path, AND keeps the cover_art_blobs row intact.
+    let pruned = store.gc_local_cover_art(&lib).unwrap();
+    assert_eq!(pruned, vec![art.art_hash.clone()]);
+    assert!(!art_cache_path.exists());
+    let blobs_after = store.list_cover_art_blobs().unwrap();
+    assert_eq!(blobs_after.len(), 1);
+    assert!(blobs_after[0].1.is_none());
+    assert_eq!(
+        store
+            .list_cover_art_dimensions()
+            .unwrap()
+            .get(&art.art_hash),
+        Some(&(640, 480))
+    );
+    let _ = TrackTag {
+        track_id,
+        field_name: "cover_art_hash".to_string(),
+        field_value: Some(art.art_hash),
+        edited_at: now,
+        edited_by: device_id,
+        version: 1,
+    };
 }

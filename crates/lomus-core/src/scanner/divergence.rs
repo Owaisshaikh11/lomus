@@ -1,12 +1,15 @@
 use super::enqueue_outbox;
 use super::state::{KnownCatalogState, TrackTagState};
-use crate::audio::{EMBEDDED_TAG_FIELDS, EmbeddedTags};
+use crate::audio::{EMBEDDED_TAG_FIELDS, EmbeddedTags, extract_embedded_cover_art};
 use crate::domain::{
     CatalogEntityType, ConflictKind, CoverArtBlob, DivergenceWinner, MutationOp, ScanSummary,
     SyncConflict, TrackTag, truncate_utc_micros,
 };
 use crate::error::CoreError;
-use crate::store::{cache_cover_art_tx, upsert_local_sync_conflict, upsert_local_track_tag};
+use crate::store::{
+    cache_cover_art_tx, upsert_cover_art_metadata_tx, upsert_local_sync_conflict,
+    upsert_local_track_tag,
+};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use std::path::Path;
@@ -142,31 +145,37 @@ pub(crate) fn coalesce_track_tag_outbox(
     Ok(())
 }
 
-fn cache_and_enqueue_cover_art(
+fn record_and_enqueue_cover_art(
     ctx: &mut TagDiffContext<'_>,
     tags: &EmbeddedTags,
+    cache_bytes: bool,
 ) -> Result<(), CoreError> {
-    if let Some(art) = &tags.cover_art
-        && ctx.known.cover_arts.insert(art.art_hash.clone())
-    {
-        cache_cover_art_tx(ctx.conn, ctx.library_root, art)?;
-        let art_blob = CoverArtBlob {
-            art_hash: art.art_hash.clone(),
-            mime_type: art.mime_type.clone(),
-            byte_size: art.bytes.len() as i64,
-            r2_key: None,
-            created_at: ctx.now,
-        };
-        enqueue_outbox(
-            ctx.conn,
-            CatalogEntityType::CoverArt,
-            &art.art_hash,
-            MutationOp::Upsert,
-            0,
-            serde_json::to_value(&art_blob)?,
-            ctx.now,
-        )?;
-        ctx.summary.enqueued_mutations += 1;
+    if let Some(art) = &tags.cover_art {
+        if cache_bytes {
+            cache_cover_art_tx(ctx.conn, ctx.library_root, art)?;
+        }
+        if ctx.known.cover_arts.insert(art.art_hash.clone()) {
+            if !cache_bytes {
+                upsert_cover_art_metadata_tx(ctx.conn, art)?;
+            }
+            let art_blob = CoverArtBlob {
+                art_hash: art.art_hash.clone(),
+                mime_type: art.mime_type.clone(),
+                byte_size: art.bytes.len() as i64,
+                r2_key: None,
+                created_at: ctx.now,
+            };
+            enqueue_outbox(
+                ctx.conn,
+                CatalogEntityType::CoverArt,
+                &art.art_hash,
+                MutationOp::Upsert,
+                0,
+                serde_json::to_value(&art_blob)?,
+                ctx.now,
+            )?;
+            ctx.summary.enqueued_mutations += 1;
+        }
     }
     Ok(())
 }
@@ -179,7 +188,7 @@ pub(super) fn enqueue_tag_diffs(
     adopt_clears: bool,
 ) -> Result<usize, CoreError> {
     let mut enqueued = 0usize;
-    cache_and_enqueue_cover_art(ctx, tags)?;
+    record_and_enqueue_cover_art(ctx, tags, false)?;
 
     for (field_name, new_val) in tags.to_field_pairs() {
         debug_assert!(EMBEDDED_TAG_FIELDS.contains(&field_name));
@@ -225,11 +234,14 @@ pub(super) fn enqueue_tag_diffs(
 pub(super) fn reconcile_overlapping_track_divergence(
     ctx: &mut TagDiffContext<'_>,
     track_id: Uuid,
+    codec: &str,
+    stream_hash: &str,
     tags: &EmbeddedTags,
     entry_mtime_ns: i64,
 ) -> Result<bool, CoreError> {
-    // Ensure Cover Art from every Playlist entry (even losing) is cached & staged so Revert stays possible.
-    cache_and_enqueue_cover_art(ctx, tags)?;
+    // Index metadata + dimensions without writing `.lomus/art/`; bytes are cached below
+    // only when `cover_art_hash` actually diverges between copies.
+    record_and_enqueue_cover_art(ctx, tags, false)?;
 
     let fallback_ts = ctx
         .known
@@ -262,6 +274,20 @@ pub(super) fn reconcile_overlapping_track_divergence(
         }
 
         any_diverged = true;
+        if field_name == "cover_art_hash" {
+            // Preserve both incoming and existing Cover Art bytes before convergence overwrites the loser.
+            record_and_enqueue_cover_art(ctx, tags, true)?;
+            if let Some(existing_hash) = ex_norm.as_deref() {
+                cache_existing_track_cover_art_tx(
+                    ctx.conn,
+                    ctx.library_root,
+                    track_id,
+                    codec,
+                    stream_hash,
+                    existing_hash,
+                )?;
+            }
+        }
         let existing_cand = DivergenceCandidate {
             value: ex_norm.as_deref(),
             timestamp_ns: existing.timestamp_ns,
@@ -333,4 +359,37 @@ pub(super) fn reconcile_overlapping_track_divergence(
     }
 
     Ok(any_diverged)
+}
+
+fn cache_existing_track_cover_art_tx(
+    conn: &Connection,
+    library_root: &Path,
+    track_id: Uuid,
+    codec: &str,
+    stream_hash: &str,
+    expected_hash: &str,
+) -> Result<(), CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT relative_path FROM local_files
+         WHERE track_id = ?1 OR (codec = ?2 AND stream_hash = ?3)
+         ORDER BY relative_path ASC",
+    )?;
+    let rel_paths: Vec<String> = stmt
+        .query_map(params![track_id.to_string(), codec, stream_hash], |row| {
+            row.get(0)
+        })?
+        .collect::<Result<_, _>>()?;
+    drop(stmt);
+
+    for rel in rel_paths {
+        let full = library_root.join(rel);
+        if !full.is_file() {
+            continue;
+        }
+        if let Ok(Some(art)) = extract_embedded_cover_art(&full, expected_hash) {
+            cache_cover_art_tx(conn, library_root, &art)?;
+            break;
+        }
+    }
+    Ok(())
 }

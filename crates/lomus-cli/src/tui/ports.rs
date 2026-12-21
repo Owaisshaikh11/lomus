@@ -1,7 +1,6 @@
-use lomus_core::{LibrarySnapshot, LocalStore, MAX_COVER_ART_BYTES, parse_image_dimensions};
+use lomus_core::{LibrarySnapshot, LocalStore, read_image_dimensions_from_file};
 use std::collections::HashMap;
 use std::future::Future;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command as StdCommand, Stdio};
@@ -153,40 +152,27 @@ pub fn resolve_track_local_path(
         .or_else(|| local_paths.first().map(|rel| root.join(rel)))
 }
 
-/// Reads Cover Art image dimensions from local cached blobs, starting with a 64 KiB header read
-/// and falling back up to [`MAX_COVER_ART_BYTES`] when metadata blocks precede JPEG SOF markers.
+/// Reads Cover Art image dimensions from SQLite, falling back to local cached files
+/// when dimensions have not yet been backfilled into SQLite.
 pub fn collect_cover_art_dimensions(
     store: &LocalStore,
     library_root: Option<&Path>,
     snapshot: &LibrarySnapshot,
 ) -> HashMap<String, (u32, u32)> {
-    let mut dims = HashMap::new();
+    let mut dims = store.list_cover_art_dimensions().unwrap_or_default();
     let Some(root) = library_root else {
         return dims;
     };
-    const FAST_HEADER_BYTES: u64 = 64 * 1024;
     for blob in &snapshot.cover_art_blobs {
+        if dims.contains_key(&blob.art_hash) {
+            continue;
+        }
         let Ok(Some((path, _))) = store.resolve_local_cover_art_path(root, &blob.art_hash) else {
             continue;
         };
-        if let Some(d) = read_cover_art_dimensions(&path, FAST_HEADER_BYTES) {
+        if let Some(d) = read_image_dimensions_from_file(&path) {
             dims.insert(blob.art_hash.clone(), (d.width, d.height));
         }
     }
     dims
-}
-
-fn read_cover_art_dimensions(path: &Path, fast_limit: u64) -> Option<lomus_core::ImageDimensions> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut buf = Vec::new();
-    file.by_ref().take(fast_limit).read_to_end(&mut buf).ok()?;
-    if let Some(d) = parse_image_dimensions(&buf) {
-        return Some(d);
-    }
-    let remaining = (MAX_COVER_ART_BYTES as u64).saturating_sub(buf.len() as u64);
-    if remaining == 0 || (buf.len() as u64) < fast_limit {
-        return None;
-    }
-    file.take(remaining).read_to_end(&mut buf).ok()?;
-    parse_image_dimensions(&buf)
 }

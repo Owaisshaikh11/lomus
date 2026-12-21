@@ -8,10 +8,7 @@ use super::onboarding::{
     handle_cancel_sync_modal_key, handle_seed_reconcile_modal_key, is_reduced_motion_env,
     render_onboarding,
 };
-use super::ports::{
-    ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher,
-    collect_cover_art_dimensions,
-};
+use super::ports::{ExternalLauncher, ImageFilePicker, RfdImageFilePicker, SystemExternalLauncher};
 use super::shell::{ShellRenderState, render_app_frame};
 use super::state::{
     ActiveView, Breakpoint, HygieneTab, InputMode, LibraryData, LibraryPane, ModalKind, Notice,
@@ -183,8 +180,7 @@ impl TuiBackend {
         let hygiene_summary = self.store.query_hygiene_summary().unwrap_or_default();
         let snapshot = self.store.effective_library_snapshot()?;
         let local_files = self.store.list_local_files()?;
-        let cover_art_dimensions =
-            collect_cover_art_dimensions(&self.store, library_root.as_deref(), &snapshot);
+        let cover_art_dimensions = self.store.list_cover_art_dimensions().unwrap_or_default();
 
         Ok(LibraryData::from_parts(super::state::LibraryDataParts {
             initialized,

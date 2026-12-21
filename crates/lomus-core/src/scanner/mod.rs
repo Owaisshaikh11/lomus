@@ -357,6 +357,8 @@ pub(crate) fn scan_library_internal_with_progress(
                 let diverged = reconcile_overlapping_track_divergence(
                     &mut ctx,
                     track_id,
+                    &info.codec,
+                    &info.stream_hash,
                     &info.tags,
                     entry.mtime_ns,
                 )?;

@@ -897,8 +897,8 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
         })
         .await
         .unwrap();
-    assert_eq!(sum_b.downloaded_cover_arts, 1);
     assert_eq!(sum_b.downloaded_tracks, 1);
+    assert_eq!(sum_b.downloaded_cover_arts, 0);
     assert_eq!(sum_b.resumed_downloads, 1);
     assert_eq!(sum_b.acked_blobs, 2);
 
@@ -1470,8 +1470,9 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
     // and sends POST /blobs/ack. Device C is still pending, so R2 retains objects until Device C also acks.
     let sum_b2 = dev_b.sync().await.unwrap();
     assert_eq!(sum_b2.downloaded_tracks, 1);
+    assert_eq!(sum_b2.downloaded_cover_arts, 1);
     assert_eq!(sum_b2.resumed_downloads, 1);
-    assert_eq!(sum_b2.acked_blobs, 1);
+    assert_eq!(sum_b2.acked_blobs, 2);
     assert_eq!(h.s3.inner.lock().unwrap().get_count, r2_gets_before_lan);
     assert_eq!(h.s3.total_objects(), 2);
 
@@ -1490,8 +1491,8 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
         .unwrap();
 
     let sum_c = dev_c.sync().await.unwrap();
-    assert_eq!(sum_c.downloaded_cover_arts, 1);
     assert_eq!(sum_c.downloaded_tracks, 1);
+    assert_eq!(sum_c.downloaded_cover_arts, 0);
     assert_eq!(sum_c.acked_blobs, 2);
     assert_eq!(h.s3.inner.lock().unwrap().get_count, r2_gets_before_lan);
     assert_eq!(h.s3.total_objects(), 0);

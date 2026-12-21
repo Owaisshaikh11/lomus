@@ -179,19 +179,23 @@ pub(super) fn materialize_pulled_deltas_filtering(
         }
     }
 
-    for track_id in touched_tracks {
-        let Some(track) = tracks_by_id.get(&track_id) else {
-            continue;
-        };
-        if track.deleted_at.is_some() {
-            trash_or_delete_track_files(ctx, track)?;
-        } else {
-            let restored = restore_track_from_trash_if_needed(ctx, track_id)?;
-            align_local_track_filenames(ctx, track_id)?;
-            if tagged_tracks.contains(&track_id) || restored {
-                materialize_track_tags_on_disk(ctx, track_id)?;
-            }
+    // Materialize live Tracks BEFORE trashing tombstoned Tracks so duplicate consolidation
+    // can extract embedded Cover Art from a dropped copy before it moves to `.lomus/trash/`.
+    let (live_tracks, deleted_tracks): (Vec<Uuid>, Vec<Uuid>) = touched_tracks
+        .into_iter()
+        .filter(|tid| tracks_by_id.contains_key(tid))
+        .partition(|tid| tracks_by_id[tid].deleted_at.is_none());
+
+    for track_id in live_tracks {
+        let restored = restore_track_from_trash_if_needed(ctx, track_id)?;
+        align_local_track_filenames(ctx, track_id)?;
+        if tagged_tracks.contains(&track_id) || restored {
+            materialize_track_tags_on_disk(ctx, track_id)?;
         }
+    }
+
+    for track_id in deleted_tracks {
+        trash_or_delete_track_files(ctx, &tracks_by_id[&track_id])?;
     }
 
     Ok((deferred_tracks, deferred_playlists))

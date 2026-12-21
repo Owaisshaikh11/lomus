@@ -183,3 +183,126 @@ fn mdns_peer_discovery_registers_and_discovers_on_local_network() {
         Some("ab".repeat(32).as_str())
     );
 }
+
+#[tokio::test]
+async fn p2p_https_server_serves_uncached_embedded_cover_art_with_ranges() {
+    use lomus_core::{
+        EmbeddedTags, cover_art_from_bytes, inspect_audio_file, scan_library,
+        write_tags_to_temp_and_verify,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let lib_root = tmp.path().join("lib");
+    fs::create_dir_all(lib_root.join("Favorites")).unwrap();
+
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("sample.flac");
+    let flac_path = lib_root.join("Favorites").join("art.flac");
+    fs::copy(&fixture, &flac_path).unwrap();
+
+    let mut png = Vec::new();
+    png.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&32u32.to_be_bytes());
+    png.extend_from_slice(&24u32.to_be_bytes());
+    png.extend_from_slice(&[8, 2, 0, 0, 0]);
+    png.extend_from_slice(&0u32.to_be_bytes());
+    png.extend_from_slice(&0u32.to_be_bytes());
+    png.extend_from_slice(b"IEND");
+    png.extend_from_slice(&0u32.to_be_bytes());
+
+    let art = cover_art_from_bytes(png).unwrap();
+    let initial = inspect_audio_file(&flac_path).unwrap();
+    let tmp_tagged = write_tags_to_temp_and_verify(
+        &lib_root,
+        &flac_path,
+        &initial.codec,
+        &initial.stream_hash,
+        &EmbeddedTags {
+            title: Some("Art Test".to_string()),
+            cover_art: Some(art.clone()),
+            ..EmbeddedTags::default()
+        },
+    )
+    .unwrap();
+    fs::rename(&tmp_tagged, &flac_path).unwrap();
+
+    let store = LocalStore::open(tmp.path().join("lomus.db")).unwrap();
+    let device_id = Uuid::new_v4();
+    store
+        .set_device_registration(device_id, "http://127.0.0.1:0", &lib_root)
+        .unwrap();
+    let _ = scan_library(&store, &lib_root).unwrap();
+    assert!(
+        !lib_root
+            .join(".lomus")
+            .join("art")
+            .join(&art.art_hash)
+            .exists()
+    );
+
+    let identity = generate_tls_identity(&device_id.to_string()).unwrap();
+    let server = start_p2p_server(
+        store,
+        P2pServerConfig {
+            bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+            device_id,
+            library_root: lib_root.clone(),
+            identity: identity.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let client = build_pinned_https_client(&identity.fingerprint).unwrap();
+    let url = format!(
+        "{}/p2p/v1/blobs/cover_art/{}",
+        device_https_base_url(server.local_addr()),
+        art.art_hash
+    );
+
+    let full_resp = client.get(&url).send().await.unwrap();
+    assert_eq!(full_resp.status(), StatusCode::OK);
+    assert_eq!(
+        full_resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("image/png")
+    );
+    assert_eq!(
+        full_resp.bytes().await.unwrap().as_ref(),
+        art.bytes.as_slice()
+    );
+
+    let range_resp = client
+        .get(&url)
+        .header(reqwest::header::RANGE, "bytes=0-7")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(range_resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(range_resp.bytes().await.unwrap().as_ref(), &art.bytes[0..8]);
+
+    let oob_resp = client
+        .get(&url)
+        .header(reqwest::header::RANGE, "bytes=99999-")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(oob_resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    // Serving on demand must not materialize a duplicate file in `.lomus/art/`.
+    assert!(
+        !lib_root
+            .join(".lomus")
+            .join("art")
+            .join(&art.art_hash)
+            .exists()
+    );
+
+    server.shutdown().await;
+}

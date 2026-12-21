@@ -225,9 +225,37 @@ async fn serve_blob(
         BlobKind::Track => state
             .store
             .resolve_local_track_path(&state.library_root, blob_id),
-        BlobKind::CoverArt => state
+        BlobKind::CoverArt => match state
             .store
-            .resolve_local_cover_art_path(&state.library_root, blob_id),
+            .resolve_local_cover_art_path(&state.library_root, blob_id)
+        {
+            Ok(Some(res)) => Ok(Some(res)),
+            Ok(None) => {
+                let store = state.store.clone();
+                let root = state.library_root.clone();
+                let art_hash = blob_id.to_string();
+                let extracted = tokio::task::spawn_blocking(move || {
+                    store.load_local_cover_art(&root, &art_hash)
+                })
+                .await
+                .map_err(|e| io::Error::other(e.to_string()));
+                return match extracted {
+                    Ok(Ok(Some(art))) => {
+                        serve_bytes_response(Bytes::from(art.bytes), &art.mime_type, headers)
+                    }
+                    Ok(Ok(None)) => text_response(StatusCode::NOT_FOUND, "blob not found"),
+                    Ok(Err(err)) => {
+                        tracing::warn!(error = %err, blob_id, "failed extracting embedded cover art");
+                        text_response(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, blob_id, "cover art extraction task failed");
+                        text_response(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+                    }
+                };
+            }
+            Err(err) => Err(err),
+        },
     };
 
     let (file_path, content_type) = match resolved {
@@ -328,6 +356,57 @@ async fn serve_blob(
     builder
         .body(ChannelBody { rx })
         .expect("valid blob response")
+}
+
+fn serve_bytes_response(
+    bytes: Bytes,
+    content_type: &str,
+    headers: &HeaderMap,
+) -> Response<ChannelBody> {
+    let total_len = bytes.len() as u64;
+    let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let (status, start, end) = match range_header {
+        None => {
+            if total_len == 0 {
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::ACCEPT_RANGES, "bytes")
+                    .header(header::CONTENT_TYPE, content_type)
+                    .header(header::CONTENT_LENGTH, 0)
+                    .body(ChannelBody::empty())
+                    .expect("valid empty response");
+            }
+            (StatusCode::OK, 0, total_len - 1)
+        }
+        Some(raw) => match parse_http_range(raw, total_len) {
+            Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
+            None => {
+                return Response::builder()
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(header::ACCEPT_RANGES, "bytes")
+                    .header(header::CONTENT_RANGE, format!("bytes */{total_len}"))
+                    .header(header::CONTENT_LENGTH, 0)
+                    .body(ChannelBody::empty())
+                    .expect("valid 416 response");
+            }
+        },
+    };
+    let slice = bytes.slice(start as usize..=end as usize);
+    let content_len = slice.len() as u64;
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, content_len);
+    if status == StatusCode::PARTIAL_CONTENT {
+        builder = builder.header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total_len}"),
+        );
+    }
+    builder
+        .body(ChannelBody::from_bytes(slice))
+        .expect("valid cover art response")
 }
 
 fn track_content_type(codec: &str) -> String {
