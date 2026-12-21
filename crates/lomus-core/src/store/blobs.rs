@@ -1,6 +1,6 @@
 use super::{LocalStore, parse_dt};
 use crate::audio::{CoverArtData, extract_embedded_cover_art};
-use crate::cover_art::{parse_image_dimensions, read_image_dimensions_from_file};
+use crate::cover_art::{ImageDimensions, parse_image_dimensions, read_image_dimensions_from_file};
 use crate::domain::{BlobKind, CoverArtBlob, PendingDownload, PendingFsOpPayload, Track, TrackTag};
 use crate::error::CoreError;
 use chrono::Utc;
@@ -126,6 +126,33 @@ impl LocalStore {
     pub fn gc_local_cover_art(&self, library_root: &Path) -> Result<Vec<String>, CoreError> {
         let art_dir = library_root.join(".lomus").join("art");
         let (unreferenced, redundant_candidates) = self.with_tx(|conn| {
+            let pending_write_tracks = collect_pending_write_tag_track_ids(conn)?;
+            let outbox_art_tags = collect_outbox_cover_art_tags(conn)?;
+            let mut protected_hashes: HashSet<String> = HashSet::new();
+            let mut outbox_referenced_hashes: HashSet<String> = HashSet::new();
+
+            for (track_id, art_hash) in outbox_art_tags {
+                if pending_write_tracks.contains(&track_id) {
+                    protected_hashes.insert(art_hash.clone());
+                }
+                outbox_referenced_hashes.insert(art_hash);
+            }
+            if !pending_write_tracks.is_empty() {
+                let mut tag_stmt = conn.prepare(
+                    "SELECT track_id, field_value FROM track_tags
+                     WHERE field_name = 'cover_art_hash' AND field_value IS NOT NULL",
+                )?;
+                let tag_rows = tag_stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                for row in tag_rows {
+                    let (track_id, art_hash) = row?;
+                    if pending_write_tracks.contains(&track_id) {
+                        protected_hashes.insert(art_hash);
+                    }
+                }
+            }
+
             let mut stmt = conn.prepare(
                 "SELECT c.art_hash, c.local_cached_path
                  FROM cover_art_blobs c
@@ -149,7 +176,13 @@ impl LocalStore {
             })?;
             let mut to_delete = Vec::new();
             for row in rows {
-                to_delete.push(row?);
+                let (art_hash, cached_path) = row?;
+                if protected_hashes.contains(&art_hash)
+                    || outbox_referenced_hashes.contains(&art_hash)
+                {
+                    continue;
+                }
+                to_delete.push((art_hash, cached_path));
             }
             drop(stmt);
             for (art_hash, _) in &to_delete {
@@ -157,39 +190,6 @@ impl LocalStore {
                     "DELETE FROM cover_art_blobs WHERE art_hash = ?1",
                     params![art_hash],
                 )?;
-            }
-
-            let pending_write_tracks = collect_pending_write_tag_track_ids(conn)?;
-            let mut protected_hashes: HashSet<String> = HashSet::new();
-            if !pending_write_tracks.is_empty() {
-                let mut tag_stmt = conn.prepare(
-                    "SELECT track_id, field_value FROM track_tags
-                     WHERE field_name = 'cover_art_hash' AND field_value IS NOT NULL",
-                )?;
-                let tag_rows = tag_stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                })?;
-                for row in tag_rows {
-                    let (track_id, art_hash) = row?;
-                    if pending_write_tracks.contains(&track_id) {
-                        protected_hashes.insert(art_hash);
-                    }
-                }
-                drop(tag_stmt);
-                let mut outbox_stmt = conn.prepare(
-                    "SELECT payload_json FROM sync_outbox WHERE entity_type = 'track_tag'",
-                )?;
-                let outbox_rows = outbox_stmt.query_map([], |row| row.get::<_, String>(0))?;
-                for row in outbox_rows {
-                    let json_str = row?;
-                    if let Ok(tag) = serde_json::from_str::<TrackTag>(&json_str)
-                        && tag.field_name == "cover_art_hash"
-                        && pending_write_tracks.contains(&tag.track_id.to_string())
-                        && let Some(art_hash) = tag.field_value
-                    {
-                        protected_hashes.insert(art_hash);
-                    }
-                }
             }
 
             let mut cand_stmt = conn.prepare(
@@ -232,7 +232,8 @@ impl LocalStore {
         }
 
         for (art_hash, cached_path, width, height) in redundant_candidates {
-            let Some(extracted) = self.extract_cover_art_from_sources(library_root, &art_hash)?
+            let Some(extracted) =
+                self.extract_cover_art_from_sources(library_root, &art_hash, false)?
             else {
                 continue;
             };
@@ -484,17 +485,32 @@ impl LocalStore {
         library_root: &Path,
         art_hash: &str,
     ) -> Result<Vec<(PathBuf, String)>, CoreError> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mime_type: String = conn
-            .query_row(
+        let mime_type: String = {
+            let conn = self.conn.lock().expect("sqlite mutex poisoned");
+            conn.query_row(
                 "SELECT mime_type FROM cover_art_blobs WHERE art_hash = ?1",
                 params![art_hash],
                 |row| row.get(0),
             )
             .optional()?
-            .unwrap_or_else(|| "application/octet-stream".to_string());
+            .unwrap_or_else(|| "application/octet-stream".to_string())
+        };
+        let paths = self.list_local_cover_art_source_paths(library_root, art_hash, false)?;
+        Ok(paths
+            .into_iter()
+            .map(|full| (full, mime_type.clone()))
+            .collect())
+    }
 
+    fn list_local_cover_art_source_paths(
+        &self,
+        library_root: &Path,
+        art_hash: &str,
+        include_tombstoned: bool,
+    ) -> Result<Vec<PathBuf>, CoreError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut rel_paths = BTreeSet::new();
+        let include_flag = i32::from(include_tombstoned);
         let mut stmt = conn.prepare(
             "SELECT lf.relative_path
              FROM track_tags tt
@@ -504,29 +520,22 @@ impl LocalStore {
                OR (lf.codec = t.codec AND lf.stream_hash = t.stream_hash)
              WHERE tt.field_name = 'cover_art_hash'
                AND tt.field_value = ?1
+               AND (?2 = 1 OR t.deleted_at IS NULL)
              ORDER BY lf.relative_path ASC",
         )?;
-        let rows = stmt.query_map(params![art_hash], |row| row.get::<_, String>(0))?;
+        let rows = stmt.query_map(params![art_hash, include_flag], |row| {
+            row.get::<_, String>(0)
+        })?;
         for row in rows {
             rel_paths.insert(row?);
         }
         drop(stmt);
 
         // Include locally scanned/edited tracks still queued in `sync_outbox`.
-        let mut outbox_track_ids: HashSet<String> = HashSet::new();
-        let mut outbox_tag_stmt =
-            conn.prepare("SELECT payload_json FROM sync_outbox WHERE entity_type = 'track_tag'")?;
-        let outbox_tag_rows = outbox_tag_stmt.query_map([], |row| row.get::<_, String>(0))?;
-        for row in outbox_tag_rows {
-            let json_str = row?;
-            if let Ok(tag) = serde_json::from_str::<TrackTag>(&json_str)
-                && tag.field_name == "cover_art_hash"
-                && tag.field_value.as_deref() == Some(art_hash)
-            {
-                outbox_track_ids.insert(tag.track_id.to_string());
-            }
-        }
-        drop(outbox_tag_stmt);
+        let outbox_track_ids: HashSet<String> = collect_outbox_cover_art_tags(&conn)?
+            .into_iter()
+            .filter_map(|(tid, hash)| (hash == art_hash).then_some(tid))
+            .collect();
 
         for track_id_str in outbox_track_ids {
             let mut stmt = conn.prepare(
@@ -536,9 +545,12 @@ impl LocalStore {
                    ON t.track_id = lf.track_id
                    OR (t.codec = lf.codec AND t.stream_hash = lf.stream_hash)
                  WHERE (lf.track_id = ?1 OR t.track_id = ?1)
+                   AND (?2 = 1 OR t.track_id IS NULL OR t.deleted_at IS NULL)
                  ORDER BY lf.relative_path ASC",
             )?;
-            let rows = stmt.query_map(params![track_id_str], |row| row.get::<_, String>(0))?;
+            let rows = stmt.query_map(params![track_id_str, include_flag], |row| {
+                row.get::<_, String>(0)
+            })?;
             for row in rows {
                 rel_paths.insert(row?);
             }
@@ -555,7 +567,7 @@ impl LocalStore {
                 .optional()?;
             if let Some(json_str) = track_payload
                 && let Ok(track) = serde_json::from_str::<Track>(&json_str)
-                && track.deleted_at.is_none()
+                && (include_tombstoned || track.deleted_at.is_none())
             {
                 let mut stmt = conn.prepare(
                     "SELECT relative_path FROM local_files
@@ -571,13 +583,11 @@ impl LocalStore {
             }
         }
 
-        let out = rel_paths
+        Ok(rel_paths
             .into_iter()
             .map(|rel| library_root.join(rel))
             .filter(|full| full.is_file())
-            .map(|full| (full, mime_type.clone()))
-            .collect();
-        Ok(out)
+            .collect())
     }
 
     /// Returns `true` if `art_hash` is cached in `.lomus/art/` or SHA-256-verified inside a
@@ -594,12 +604,13 @@ impl LocalStore {
             return Ok(true);
         }
         Ok(self
-            .extract_cover_art_from_sources(library_root, art_hash)?
+            .extract_cover_art_from_sources(library_root, art_hash, false)?
             .is_some())
     }
 
     /// Loads **Cover Art** bytes from `.lomus/art/` if cached, otherwise extracts and
-    /// SHA-256-verifies embedded picture bytes from candidate live local audio files.
+    /// SHA-256-verifies embedded picture bytes from candidate local audio files (including
+    /// just-tombstoned files not yet moved to `.lomus/trash/` during duplicate consolidation).
     pub fn load_local_cover_art(
         &self,
         library_root: &Path,
@@ -608,15 +619,18 @@ impl LocalStore {
         if let Some(cached) = self.load_cached_cover_art(art_hash)? {
             return Ok(Some(cached));
         }
-        self.extract_cover_art_from_sources(library_root, art_hash)
+        self.extract_cover_art_from_sources(library_root, art_hash, true)
     }
 
     fn extract_cover_art_from_sources(
         &self,
         library_root: &Path,
         art_hash: &str,
+        include_tombstoned: bool,
     ) -> Result<Option<CoverArtData>, CoreError> {
-        for (path, _) in self.list_local_cover_art_sources(library_root, art_hash)? {
+        for path in
+            self.list_local_cover_art_source_paths(library_root, art_hash, include_tombstoned)?
+        {
             match extract_embedded_cover_art(&path, art_hash) {
                 Ok(Some(art)) => return Ok(Some(art)),
                 Ok(None) | Err(_) => continue,
@@ -634,22 +648,16 @@ impl LocalStore {
     ) -> Result<(), CoreError> {
         let path_str = cached_path.to_string_lossy().to_string();
         let dims = read_image_dimensions_from_file(cached_path);
-        let (width, height) = dims
-            .map(|d| (Some(i64::from(d.width)), Some(i64::from(d.height))))
-            .unwrap_or((None, None));
         self.with_tx(|conn| {
-            conn.execute(
-                "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path, width, height)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(art_hash) DO UPDATE SET
-                    mime_type = excluded.mime_type,
-                    byte_size = excluded.byte_size,
-                    local_cached_path = excluded.local_cached_path,
-                    width = COALESCE(excluded.width, cover_art_blobs.width),
-                    height = COALESCE(excluded.height, cover_art_blobs.height)",
-                params![art_hash, mime_type, byte_size, path_str, width, height],
-            )?;
-            Ok(())
+            upsert_cover_art_row_tx(
+                conn,
+                art_hash,
+                mime_type,
+                byte_size,
+                Some(&path_str),
+                true,
+                dims,
+            )
         })
     }
 }
@@ -668,6 +676,64 @@ fn collect_pending_write_tag_track_ids(conn: &Connection) -> Result<HashSet<Stri
         }
     }
     Ok(ids)
+}
+
+fn collect_outbox_cover_art_tags(conn: &Connection) -> Result<Vec<(String, String)>, CoreError> {
+    let mut stmt =
+        conn.prepare("SELECT payload_json FROM sync_outbox WHERE entity_type = 'track_tag'")?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let json_str = row?;
+        if let Ok(tag) = serde_json::from_str::<TrackTag>(&json_str)
+            && tag.field_name == "cover_art_hash"
+            && let Some(art_hash) = tag.field_value
+        {
+            out.push((tag.track_id.to_string(), art_hash));
+        }
+    }
+    Ok(out)
+}
+
+fn dims_to_sql(dims: Option<ImageDimensions>) -> (Option<i64>, Option<i64>) {
+    dims.map(|d| (Some(i64::from(d.width)), Some(i64::from(d.height))))
+        .unwrap_or((None, None))
+}
+
+fn upsert_cover_art_row_tx(
+    conn: &Connection,
+    art_hash: &str,
+    mime_type: &str,
+    byte_size: i64,
+    cached_path: Option<&str>,
+    overwrite_cached_path: bool,
+    dims: Option<ImageDimensions>,
+) -> Result<(), CoreError> {
+    let (width, height) = dims_to_sql(dims);
+    let sql = if overwrite_cached_path {
+        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path, width, height)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(art_hash) DO UPDATE SET
+            mime_type = excluded.mime_type,
+            byte_size = excluded.byte_size,
+            local_cached_path = excluded.local_cached_path,
+            width = COALESCE(excluded.width, cover_art_blobs.width),
+            height = COALESCE(excluded.height, cover_art_blobs.height)"
+    } else {
+        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path, width, height)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(art_hash) DO UPDATE SET
+            mime_type = excluded.mime_type,
+            byte_size = excluded.byte_size,
+            local_cached_path = COALESCE(cover_art_blobs.local_cached_path, excluded.local_cached_path),
+            width = COALESCE(excluded.width, cover_art_blobs.width),
+            height = COALESCE(excluded.height, cover_art_blobs.height)"
+    };
+    conn.execute(
+        sql,
+        params![art_hash, mime_type, byte_size, cached_path, width, height],
+    )?;
+    Ok(())
 }
 
 fn remove_cache_paths(
@@ -697,26 +763,15 @@ pub(crate) fn upsert_cover_art_metadata_tx(
     conn: &Connection,
     art: &CoverArtData,
 ) -> Result<(), CoreError> {
-    let (width, height) = parse_image_dimensions(&art.bytes)
-        .map(|d| (Some(i64::from(d.width)), Some(i64::from(d.height))))
-        .unwrap_or((None, None));
-    conn.execute(
-        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path, width, height)
-         VALUES (?1, ?2, ?3, NULL, ?4, ?5)
-         ON CONFLICT(art_hash) DO UPDATE SET
-            mime_type = excluded.mime_type,
-            byte_size = excluded.byte_size,
-            width = COALESCE(excluded.width, cover_art_blobs.width),
-            height = COALESCE(excluded.height, cover_art_blobs.height)",
-        params![
-            art.art_hash,
-            art.mime_type,
-            art.bytes.len() as i64,
-            width,
-            height,
-        ],
-    )?;
-    Ok(())
+    upsert_cover_art_row_tx(
+        conn,
+        &art.art_hash,
+        &art.mime_type,
+        art.bytes.len() as i64,
+        None,
+        false,
+        parse_image_dimensions(&art.bytes),
+    )
 }
 
 pub(crate) fn cache_cover_art_tx(
@@ -733,26 +788,14 @@ pub(crate) fn cache_cover_art_tx(
         fs::rename(&tmp_path, &cache_path)?;
     }
     let cache_path_str = cache_path.to_string_lossy().to_string();
-    let (width, height) = parse_image_dimensions(&art.bytes)
-        .map(|d| (Some(i64::from(d.width)), Some(i64::from(d.height))))
-        .unwrap_or((None, None));
-    conn.execute(
-        "INSERT INTO cover_art_blobs (art_hash, mime_type, byte_size, local_cached_path, width, height)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(art_hash) DO UPDATE SET
-            mime_type = excluded.mime_type,
-            byte_size = excluded.byte_size,
-            local_cached_path = COALESCE(cover_art_blobs.local_cached_path, excluded.local_cached_path),
-            width = COALESCE(excluded.width, cover_art_blobs.width),
-            height = COALESCE(excluded.height, cover_art_blobs.height)",
-        params![
-            art.art_hash,
-            art.mime_type,
-            art.bytes.len() as i64,
-            cache_path_str,
-            width,
-            height,
-        ],
+    upsert_cover_art_row_tx(
+        conn,
+        &art.art_hash,
+        &art.mime_type,
+        art.bytes.len() as i64,
+        Some(&cache_path_str),
+        false,
+        parse_image_dimensions(&art.bytes),
     )?;
     Ok(cache_path)
 }

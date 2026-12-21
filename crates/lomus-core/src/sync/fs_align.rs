@@ -715,9 +715,10 @@ fn build_desired_embedded_tags(
             {
                 Some(embedded)
             } else if let Some(library_root) = store.get_library_root()?
-                && let Some(from_peer_file) = store.load_local_cover_art(&library_root, art_hash)?
+                && let Some(from_other_local_file) =
+                    store.load_local_cover_art(&library_root, art_hash)?
             {
-                Some(from_peer_file)
+                Some(from_other_local_file)
             } else {
                 // Preserve any existing embedded cover art on disk until Phase 5 downloads the new art bytes.
                 inspect_audio_file(existing_file_path)

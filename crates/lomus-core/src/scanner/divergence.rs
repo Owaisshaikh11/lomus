@@ -240,7 +240,7 @@ pub(super) fn reconcile_overlapping_track_divergence(
     entry_mtime_ns: i64,
 ) -> Result<bool, CoreError> {
     // Index metadata + dimensions without writing `.lomus/art/`; bytes are cached below
-    // only when `cover_art_hash` actually diverges between copies.
+    // only when `cover_art_hash` actually diverges between duplicate files.
     record_and_enqueue_cover_art(ctx, tags, false)?;
 
     let fallback_ts = ctx

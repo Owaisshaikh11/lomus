@@ -622,41 +622,34 @@ pub fn extract_embedded_cover_art(
 }
 
 fn find_matching_picture(pictures: &[Picture], expected_hash: &str) -> Option<CoverArtData> {
-    let ordered = pictures
+    pictures
         .iter()
         .filter(|p| p.pic_type() == PictureType::CoverFront)
         .chain(
             pictures
                 .iter()
                 .filter(|p| p.pic_type() != PictureType::CoverFront),
-        );
-    for pic in ordered {
-        let digest = hex::encode(Sha256::digest(pic.data()));
-        if digest == expected_hash {
-            return Some(CoverArtData {
-                art_hash: digest,
-                mime_type: picture_mime_type(pic),
-                bytes: pic.data().to_vec(),
-            });
-        }
-    }
-    None
+        )
+        .find_map(|pic| {
+            let digest = hex::encode(Sha256::digest(pic.data()));
+            (digest == expected_hash).then(|| picture_to_cover_art_with_hash(pic, digest))
+        })
 }
 
 fn picture_to_cover_art(pic: &Picture) -> CoverArtData {
-    let bytes = pic.data().to_vec();
-    let art_hash = hex::encode(Sha256::digest(&bytes));
-    CoverArtData {
-        art_hash,
-        mime_type: picture_mime_type(pic),
-        bytes,
-    }
+    let art_hash = hex::encode(Sha256::digest(pic.data()));
+    picture_to_cover_art_with_hash(pic, art_hash)
 }
 
-fn picture_mime_type(pic: &Picture) -> String {
-    pic.mime_type()
-        .map(|m| m.as_str().to_string())
-        .unwrap_or_else(|| "application/octet-stream".to_string())
+fn picture_to_cover_art_with_hash(pic: &Picture, art_hash: String) -> CoverArtData {
+    CoverArtData {
+        art_hash,
+        mime_type: pic
+            .mime_type()
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_else(|| "application/octet-stream".to_string()),
+        bytes: pic.data().to_vec(),
+    }
 }
 
 fn select_primary_picture(pictures: &[Picture]) -> Option<&Picture> {

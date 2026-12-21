@@ -1,5 +1,3 @@
-use lomus_core::{LibrarySnapshot, LocalStore, read_image_dimensions_from_file};
-use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -150,29 +148,4 @@ pub fn resolve_track_local_path(
         .map(|rel| root.join(rel))
         .find(|p| p.is_file())
         .or_else(|| local_paths.first().map(|rel| root.join(rel)))
-}
-
-/// Reads Cover Art image dimensions from SQLite, falling back to local cached files
-/// when dimensions have not yet been backfilled into SQLite.
-pub fn collect_cover_art_dimensions(
-    store: &LocalStore,
-    library_root: Option<&Path>,
-    snapshot: &LibrarySnapshot,
-) -> HashMap<String, (u32, u32)> {
-    let mut dims = store.list_cover_art_dimensions().unwrap_or_default();
-    let Some(root) = library_root else {
-        return dims;
-    };
-    for blob in &snapshot.cover_art_blobs {
-        if dims.contains_key(&blob.art_hash) {
-            continue;
-        }
-        let Ok(Some((path, _))) = store.resolve_local_cover_art_path(root, &blob.art_hash) else {
-            continue;
-        };
-        if let Some(d) = read_image_dimensions_from_file(&path) {
-            dims.insert(blob.art_hash.clone(), (d.width, d.height));
-        }
-    }
-    dims
 }

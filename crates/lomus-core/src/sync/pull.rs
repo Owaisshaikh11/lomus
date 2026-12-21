@@ -180,7 +180,7 @@ pub(super) fn materialize_pulled_deltas_filtering(
     }
 
     // Materialize live Tracks BEFORE trashing tombstoned Tracks so duplicate consolidation
-    // can extract embedded Cover Art from a dropped copy before it moves to `.lomus/trash/`.
+    // can extract embedded Cover Art from a dropped duplicate file before it moves to `.lomus/trash/`.
     let (live_tracks, deleted_tracks): (Vec<Uuid>, Vec<Uuid>) = touched_tracks
         .into_iter()
         .filter(|tid| tracks_by_id.contains_key(tid))

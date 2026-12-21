@@ -853,8 +853,8 @@ fn minimal_png_with_dimensions(width: u32, height: u32) -> Vec<u8> {
 fn on_demand_cover_art_scan_skips_cache_records_dims_and_gc_prunes_redundant_files() {
     use chrono::Utc;
     use lomus_core::{
-        ConflictKind, EmbeddedTags, PendingFsOpPayload, SyncConflict, Track, TrackTag,
-        cover_art_from_bytes, inspect_audio_file, write_tags_to_temp_and_verify,
+        ConflictKind, EmbeddedTags, PendingFsOpPayload, SyncConflict, Track, cover_art_from_bytes,
+        inspect_audio_file, write_tags_to_temp_and_verify,
     };
 
     let tmp = TempDir::new().unwrap();
@@ -1020,12 +1020,174 @@ fn on_demand_cover_art_scan_skips_cache_records_dims_and_gc_prunes_redundant_fil
             .get(&art.art_hash),
         Some(&(640, 480))
     );
-    let _ = TrackTag {
-        track_id,
+}
+
+#[test]
+fn gc_protects_pending_outbox_cover_art_and_ignores_tombstoned_sources() {
+    use chrono::Utc;
+    use lomus_core::{
+        ConflictKind, EmbeddedTags, PendingFsOpPayload, SyncConflict, Track, TrackTag,
+        cover_art_from_bytes, inspect_audio_file, write_tags_to_temp_and_verify,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let lib = tmp.path().join("lib");
+    let db = tmp.path().join("lomus.db");
+    fs::create_dir_all(lib.join("Chill")).unwrap();
+
+    let store = LocalStore::open(&db).unwrap();
+    let device_id = Uuid::new_v4();
+    store
+        .set_device_registration(device_id, "http://127.0.0.1:8080", &lib)
+        .unwrap();
+
+    let art = cover_art_from_bytes(minimal_png_with_dimensions(320, 240)).unwrap();
+    let track_path = lib.join("Chill").join("tombstoned.flac");
+    write_minimal_flac(&track_path, [0x55; 16], 44_100, 2, 16, 44_100);
+    let initial = inspect_audio_file(&track_path).unwrap();
+    let tags = EmbeddedTags {
+        title: Some("Tombstoned".to_string()),
+        cover_art: Some(art.clone()),
+        ..EmbeddedTags::default()
+    };
+    let temp_flac = write_tags_to_temp_and_verify(
+        &lib,
+        &track_path,
+        &initial.codec,
+        &initial.stream_hash,
+        &tags,
+    )
+    .unwrap();
+    fs::rename(&temp_flac, &track_path).unwrap();
+
+    // Case 1: Tombstoned track still on disk must NOT let Tier 2 GC prune `.lomus/art/<hash>`.
+    lomus_core::scan_library(&store, &lib).unwrap();
+    let now = Utc::now();
+    let outbox = store.pending_outbox().unwrap();
+    let mut track_opt = None;
+    let deltas: Vec<CatalogDeltaEntry> = outbox
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let mut payload = item.payload.clone();
+            if item.entity_type == CatalogEntityType::Track {
+                let mut t: Track = serde_json::from_value(payload).unwrap();
+                t.deleted_at = Some(now);
+                track_opt = Some(t.clone());
+                payload = serde_json::to_value(&t).unwrap();
+            }
+            CatalogDeltaEntry {
+                seq: (i + 1) as i64,
+                entity_type: item.entity_type,
+                entity_id: item.entity_id.clone(),
+                op: MutationOp::Upsert,
+                payload,
+                origin_device_id: device_id,
+                created_at: now,
+            }
+        })
+        .collect();
+    store
+        .apply_deltas_and_advance_seq(&deltas, deltas.len() as i64)
+        .unwrap();
+    let outbox_ids: Vec<i64> = outbox.iter().map(|i| i.outbox_id).collect();
+    store.remove_outbox_items(&outbox_ids).unwrap();
+    let track = track_opt.unwrap();
+
+    // Before caching: live source queries ignore the tombstoned track, while load_local_cover_art
+    // can still extract it for duplicate consolidation before `.lomus/trash/` move completes.
+    assert!(
+        store
+            .list_local_cover_art_sources(&lib, &art.art_hash)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!store.has_local_cover_art(&lib, &art.art_hash).unwrap());
+    assert!(
+        store
+            .load_local_cover_art(&lib, &art.art_hash)
+            .unwrap()
+            .is_some()
+    );
+
+    let cache_path = store.cache_cover_art(&lib, &art).unwrap();
+    assert!(cache_path.is_file());
+    // Protect from Tier 1 via an unresolved conflict; combined with empty live source queries above,
+    // Tier 2 never treats a tombstoned track as a live source that authorizes pruning `.lomus/art/`.
+    let conflict = SyncConflict {
+        conflict_id: Uuid::new_v4(),
+        conflict_kind: ConflictKind::InitialDivergence,
+        entity_type: CatalogEntityType::TrackTag,
+        entity_id: format!("{}:cover_art_hash", track.track_id),
+        track_id: Some(track.track_id),
+        playlist_id: None,
         field_name: "cover_art_hash".to_string(),
-        field_value: Some(art.art_hash),
+        winning_value: None,
+        winning_device_id: Some(device_id),
+        winning_edited_at: Some(now),
+        losing_value: Some(art.art_hash.clone()),
+        losing_device_id: Some(Uuid::new_v4()),
+        losing_edited_at: Some(now),
+        resolved_at: None,
+        resolution: None,
+        resolved_by: None,
+        created_at: now,
+    };
+    store.record_sync_conflict(&conflict).unwrap();
+    assert!(store.gc_local_cover_art(&lib).unwrap().is_empty());
+    assert!(cache_path.is_file());
+
+    // Case 2: Tier 1 GC must NOT delete a cached art blob referenced only by `sync_outbox` + pending `WriteTags`.
+    let outbox_art =
+        lomus_core::cover_art_from_bytes(minimal_png_with_dimensions(128, 128)).unwrap();
+    let outbox_cache_path = store.cache_cover_art(&lib, &outbox_art).unwrap();
+    let outbox_tag = TrackTag {
+        track_id: track.track_id,
+        field_name: "cover_art_hash".to_string(),
+        field_value: Some(outbox_art.art_hash.clone()),
         edited_at: now,
         edited_by: device_id,
         version: 1,
     };
+    let raw_conn = rusqlite::Connection::open(&db).unwrap();
+    raw_conn
+        .execute(
+            "INSERT INTO sync_outbox (idempotency_key, entity_type, entity_id, op, base_version, payload_json, created_at)
+             VALUES (?1, 'track_tag', ?2, 'upsert', 0, ?3, ?4)",
+            rusqlite::params![
+                Uuid::new_v4().to_string(),
+                format!("{}:cover_art_hash", track.track_id),
+                serde_json::to_string(&outbox_tag).unwrap(),
+                now.to_rfc3339(),
+            ],
+        )
+        .unwrap();
+    drop(raw_conn);
+    let op_id = store
+        .enqueue_pending_fs_op(
+            &PendingFsOpPayload::WriteTags {
+                relative_path: "Chill/tombstoned.flac".to_string(),
+                track_id: track.track_id,
+            },
+            1,
+            "locked",
+        )
+        .unwrap();
+
+    let pruned = store.gc_local_cover_art(&lib).unwrap();
+    assert!(!pruned.contains(&outbox_art.art_hash));
+    assert!(outbox_cache_path.is_file());
+
+    // Once pending outbox + WriteTags are cleared, Tier 1 removes the unreferenced blob cleanly.
+    let new_outbox_ids: Vec<i64> = store
+        .pending_outbox()
+        .unwrap()
+        .into_iter()
+        .map(|i| i.outbox_id)
+        .collect();
+    store.remove_outbox_items(&new_outbox_ids).unwrap();
+    store.remove_pending_fs_op(op_id).unwrap();
+    let pruned_after = store.gc_local_cover_art(&lib).unwrap();
+    assert!(pruned_after.contains(&outbox_art.art_hash));
+    assert!(!outbox_cache_path.exists());
 }

@@ -501,16 +501,31 @@ pub(crate) async fn transfer_missing_blobs(
         ctx.store
             .remove_pending_download(BlobKind::Track, &track_id_str)?;
 
-        let satisfied_other_tracks = if let Some(embedded_art) = inspected.tags.cover_art
+        if let Some(embedded_art) = inspected.tags.cover_art
             && let Some((_, ref_tracks)) = missing_cover_arts.remove(&embedded_art.art_hash)
         {
-            if conflict_art_hashes.contains(&embedded_art.art_hash) {
+            let mut cached = conflict_art_hashes.contains(&embedded_art.art_hash);
+            if cached {
                 ctx.store.cache_cover_art(ctx.library_root, &embedded_art)?;
             } else {
                 ctx.store.record_cover_art_metadata(&embedded_art)?;
             }
             ctx.store
                 .remove_pending_download(BlobKind::CoverArt, &embedded_art.art_hash)?;
+            // Materialize other Tracks needing this art BEFORE rewriting `track` in case
+            // `track`'s own Catalog tag cleared or changed `cover_art_hash` after staging.
+            for tid in ref_tracks {
+                if tid == track.track_id {
+                    continue;
+                }
+                let deferred_before = ctx.deferred_count;
+                materialize_track_tags_on_disk(ctx, tid)?;
+                if ctx.deferred_count > deferred_before && !cached {
+                    ctx.store.cache_cover_art(ctx.library_root, &embedded_art)?;
+                    cached = true;
+                }
+            }
+            materialize_track_tags_on_disk(ctx, track.track_id)?;
             queue_ack(
                 &mut acks_to_send,
                 &mut acked_keys,
@@ -518,16 +533,8 @@ pub(crate) async fn transfer_missing_blobs(
                 embedded_art.art_hash,
                 BlobDeliveryState::Delivered,
             );
-            ref_tracks
         } else {
-            Vec::new()
-        };
-
-        materialize_track_tags_on_disk(ctx, track.track_id)?;
-        for tid in satisfied_other_tracks {
-            if tid != track.track_id {
-                materialize_track_tags_on_disk(ctx, tid)?;
-            }
+            materialize_track_tags_on_disk(ctx, track.track_id)?;
         }
 
         stats.downloaded_tracks += 1;
@@ -731,12 +738,11 @@ async fn stage_needed_blobs_to_r2(
                     (UploadSource::File(p), label)
                 }),
             BlobKind::CoverArt => {
+                let label = cover_art_short_label(&item.blob_id);
                 if let Some((p, _)) = ctx
                     .store
                     .resolve_local_cover_art_path(ctx.library_root, &item.blob_id)?
                 {
-                    let label =
-                        format!("Cover Art {}", &item.blob_id[..item.blob_id.len().min(12)]);
                     Some((UploadSource::File(p), label))
                 } else {
                     let store = ctx.store.clone();
@@ -747,11 +753,7 @@ async fn stage_needed_blobs_to_r2(
                     })
                     .await
                     .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))??;
-                    extracted.map(|art| {
-                        let label =
-                            format!("Cover Art {}", &item.blob_id[..item.blob_id.len().min(12)]);
-                        (UploadSource::Bytes(art.bytes), label)
-                    })
+                    extracted.map(|art| (UploadSource::Bytes(art.bytes), label))
                 }
             }
         };
@@ -874,26 +876,22 @@ enum UploadSource {
     Bytes(Vec<u8>),
 }
 
+fn cover_art_short_label(blob_id: &str) -> String {
+    format!("Cover Art {}", &blob_id[..blob_id.len().min(12)])
+}
+
 async fn upload_bytes_to_presigned_url(
     client: &reqwest::Client,
     upload_url: &str,
     bytes: &[u8],
 ) -> Result<(), CoreError> {
-    let resp = client
-        .put(upload_url)
-        .header(CONTENT_LENGTH, bytes.len())
-        .body(reqwest::Body::from(bytes.to_vec()))
-        .send()
-        .await?;
-    let status = resp.status();
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        return Err(CoreError::R2Transfer(format!(
-            "presigned PUT returned HTTP {}: {body}",
-            status.as_u16()
-        )));
-    }
-    Ok(())
+    upload_to_presigned_url(
+        client,
+        upload_url,
+        bytes.len() as u64,
+        reqwest::Body::from(bytes.to_vec()),
+    )
+    .await
 }
 
 async fn upload_file_to_presigned_url(
@@ -903,10 +901,19 @@ async fn upload_file_to_presigned_url(
 ) -> Result<(), CoreError> {
     let file = tokio::fs::File::open(local_path).await?;
     let file_len = file.metadata().await?.len();
+    upload_to_presigned_url(client, upload_url, file_len, reqwest::Body::from(file)).await
+}
+
+async fn upload_to_presigned_url(
+    client: &reqwest::Client,
+    upload_url: &str,
+    content_length: u64,
+    body: reqwest::Body,
+) -> Result<(), CoreError> {
     let resp = client
         .put(upload_url)
-        .header(CONTENT_LENGTH, file_len)
-        .body(reqwest::Body::from(file))
+        .header(CONTENT_LENGTH, content_length)
+        .body(body)
         .send()
         .await?;
     let status = resp.status();
