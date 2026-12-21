@@ -487,12 +487,7 @@ pub(super) async fn apply_seed_reconciliation_with_progress(
             state: BlobDeliveryState::Delivered,
         });
 
-        cache_matching_cover_art_if_present(
-            store,
-            library_root,
-            track.track_id,
-            &matched.local_entries,
-        )?;
+        record_matching_cover_art_metadata(store, track.track_id, &matched.local_entries)?;
 
         let target_by_ci: HashMap<String, &Playlist> = matched
             .target_playlists
@@ -642,9 +637,8 @@ fn remove_empty_ancestor_dirs(library_root: &Path, touched_dirs: &BTreeSet<PathB
     }
 }
 
-fn cache_matching_cover_art_if_present(
+fn record_matching_cover_art_metadata(
     store: &LocalStore,
-    library_root: &Path,
     track_id: Uuid,
     entries: &[LocalAudioEntry],
 ) -> Result<(), CoreError> {
@@ -656,14 +650,11 @@ fn cache_matching_cover_art_if_present(
     let Some(expected_hash) = desired_hash else {
         return Ok(());
     };
-    if store.load_cached_cover_art(&expected_hash)?.is_some() {
-        return Ok(());
-    }
     for entry in entries {
         if let Some(art) = &entry.tags.cover_art
             && art.art_hash == expected_hash
         {
-            store.cache_cover_art(library_root, art)?;
+            store.record_cover_art_metadata(art)?;
             break;
         }
     }

@@ -580,19 +580,7 @@ fn read_embedded_tags(
         .map(|n| n.to_string())
         .or_else(|| normalize_opt_tag(tag.get_string(ItemKey::DiscNumber)));
 
-    let cover_art = select_primary_picture(tag.pictures()).map(|pic| {
-        let bytes = pic.data().to_vec();
-        let art_hash = hex::encode(Sha256::digest(&bytes));
-        let mime_type = pic
-            .mime_type()
-            .map(|m| m.as_str().to_string())
-            .unwrap_or_else(|| "application/octet-stream".to_string());
-        CoverArtData {
-            art_hash,
-            mime_type,
-            bytes,
-        }
-    });
+    let cover_art = select_primary_picture(tag.pictures()).map(picture_to_cover_art);
 
     Ok(EmbeddedTags {
         title: normalize_opt_tag(tag.title().as_deref()),
@@ -606,6 +594,62 @@ fn read_embedded_tags(
         isrc: normalize_opt_tag(tag.get_string(ItemKey::Isrc)),
         cover_art,
     })
+}
+
+/// Extracts an embedded **Cover Art** picture from `path` whose SHA-256 matches `expected_hash`.
+/// Checks the primary tag's `CoverFront` picture first, then all remaining pictures and tags.
+pub fn extract_embedded_cover_art(
+    path: &Path,
+    expected_hash: &str,
+) -> Result<Option<CoverArtData>, CoreError> {
+    let tagged_file = open_lofty_tagged_file(path, None)?;
+    let primary_type = tagged_file.primary_tag().map(Tag::tag_type);
+
+    if let Some(tag) = tagged_file.primary_tag()
+        && let Some(found) = find_matching_picture(tag.pictures(), expected_hash)
+    {
+        return Ok(Some(found));
+    }
+    for tag in tagged_file.tags() {
+        if primary_type == Some(tag.tag_type()) {
+            continue;
+        }
+        if let Some(found) = find_matching_picture(tag.pictures(), expected_hash) {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+fn find_matching_picture(pictures: &[Picture], expected_hash: &str) -> Option<CoverArtData> {
+    pictures
+        .iter()
+        .filter(|p| p.pic_type() == PictureType::CoverFront)
+        .chain(
+            pictures
+                .iter()
+                .filter(|p| p.pic_type() != PictureType::CoverFront),
+        )
+        .find_map(|pic| {
+            let digest = hex::encode(Sha256::digest(pic.data()));
+            (digest == expected_hash).then(|| picture_to_cover_art_with_hash(pic, digest))
+        })
+}
+
+fn picture_to_cover_art(pic: &Picture) -> CoverArtData {
+    let art_hash = hex::encode(Sha256::digest(pic.data()));
+    picture_to_cover_art_with_hash(pic, art_hash)
+}
+
+fn picture_to_cover_art_with_hash(pic: &Picture, art_hash: String) -> CoverArtData {
+    CoverArtData {
+        art_hash,
+        mime_type: pic
+            .mime_type()
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_else(|| "application/octet-stream".to_string()),
+        bytes: pic.data().to_vec(),
+    }
 }
 
 fn select_primary_picture(pictures: &[Picture]) -> Option<&Picture> {

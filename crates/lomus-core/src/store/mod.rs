@@ -7,7 +7,7 @@ mod library;
 mod migrations;
 mod trash;
 
-pub(crate) use blobs::cache_cover_art_tx;
+pub(crate) use blobs::{cache_cover_art_tx, upsert_cover_art_metadata_tx};
 pub(crate) use catalog::{
     extract_outbox_entity_sets, list_all_track_tags_conn, list_playlist_memberships_conn,
     list_playlists_conn, list_tracks_conn, read_pending_outbox, upsert_local_cover_art,

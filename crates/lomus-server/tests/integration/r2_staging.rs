@@ -897,8 +897,8 @@ async fn core_phase5_stages_resumes_range_and_cleans_r2_after_delivery(pool: PgP
         })
         .await
         .unwrap();
-    assert_eq!(sum_b.downloaded_cover_arts, 1);
     assert_eq!(sum_b.downloaded_tracks, 1);
+    assert_eq!(sum_b.downloaded_cover_arts, 0);
     assert_eq!(sum_b.resumed_downloads, 1);
     assert_eq!(sum_b.acked_blobs, 2);
 
@@ -1432,7 +1432,9 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
     assert_eq!(sum_a.staged_blobs, 1);
     assert_eq!(h.s3.total_objects(), 2);
 
-    // Let 67-byte Cover Art complete from R2, then interrupt the Track GET at 128 bytes.
+    // Tracks download before Cover Art, so interrupting the Track GET at 128 bytes leaves Cover Art
+    // unfetched in R2. Device B keeps the pre-art 128-byte header from R2 and later resumes the audio
+    // frames from Device A's post-art FLAC over LAN, so Device B then pulls the new Cover Art over LAN.
     {
         let mut st = h.s3.inner.lock().unwrap();
         st.drop_after_bytes = Some(128);
@@ -1466,12 +1468,14 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
         .await
         .unwrap();
 
-    // Device B syncs in Auto mode: switches to LAN P2P (Range resume from byte 128), makes ZERO R2 GETs,
-    // and sends POST /blobs/ack. Device C is still pending, so R2 retains objects until Device C also acks.
+    // Device B syncs in Auto mode: switches to LAN P2P (Range resume from byte 128, then fetches Cover
+    // Art over LAN because bytes 0..128 came from the pre-art R2 object), makes ZERO R2 GETs, and sends
+    // POST /blobs/ack. Device C is still pending, so R2 retains objects until Device C also acks.
     let sum_b2 = dev_b.sync().await.unwrap();
     assert_eq!(sum_b2.downloaded_tracks, 1);
+    assert_eq!(sum_b2.downloaded_cover_arts, 1);
     assert_eq!(sum_b2.resumed_downloads, 1);
-    assert_eq!(sum_b2.acked_blobs, 1);
+    assert_eq!(sum_b2.acked_blobs, 2);
     assert_eq!(h.s3.inner.lock().unwrap().get_count, r2_gets_before_lan);
     assert_eq!(h.s3.total_objects(), 2);
 
@@ -1490,8 +1494,8 @@ async fn auto_mode_prefers_lan_p2p_and_cleans_r2_on_lan_meet_before_cloud_downlo
         .unwrap();
 
     let sum_c = dev_c.sync().await.unwrap();
-    assert_eq!(sum_c.downloaded_cover_arts, 1);
     assert_eq!(sum_c.downloaded_tracks, 1);
+    assert_eq!(sum_c.downloaded_cover_arts, 0);
     assert_eq!(sum_c.acked_blobs, 2);
     assert_eq!(h.s3.inner.lock().unwrap().get_count, r2_gets_before_lan);
     assert_eq!(h.s3.total_objects(), 0);

@@ -708,6 +708,17 @@ fn build_desired_embedded_tags(
         Some(art_hash) => {
             if let Some(cached) = store.load_cached_cover_art(art_hash)? {
                 Some(cached)
+            } else if let Some(embedded) =
+                crate::audio::extract_embedded_cover_art(existing_file_path, art_hash)
+                    .ok()
+                    .flatten()
+            {
+                Some(embedded)
+            } else if let Some(library_root) = store.get_library_root()?
+                && let Some(from_other_local_file) =
+                    store.load_local_cover_art(&library_root, art_hash)?
+            {
+                Some(from_other_local_file)
             } else {
                 // Preserve any existing embedded cover art on disk until Phase 5 downloads the new art bytes.
                 inspect_audio_file(existing_file_path)

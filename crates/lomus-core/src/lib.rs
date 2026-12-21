@@ -17,13 +17,13 @@ pub mod sync;
 
 pub use audio::{
     AudioInspection, CoverArtData, EMBEDDED_TAG_FIELDS, EmbeddedTags, SUPPORTED_AUDIO_EXTENSIONS,
-    inspect_audio_file, inspect_audio_file_with_ext, is_supported_audio_file,
-    write_tags_to_temp_and_verify, write_tags_to_temp_and_verify_with_fs,
+    extract_embedded_cover_art, inspect_audio_file, inspect_audio_file_with_ext,
+    is_supported_audio_file, write_tags_to_temp_and_verify, write_tags_to_temp_and_verify_with_fs,
 };
 
 pub use cover_art::{
     ImageDimensions, MAX_COVER_ART_BYTES, cover_art_from_bytes, cover_art_from_file,
-    parse_image_dimensions, sniff_image_mime,
+    parse_image_dimensions, read_image_dimensions_from_file, sniff_image_mime,
 };
 pub use credentials::{CredentialStore, MemoryCredentialStore, TlsIdentity};
 pub use domain::{

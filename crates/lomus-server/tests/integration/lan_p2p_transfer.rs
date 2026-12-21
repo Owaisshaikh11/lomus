@@ -176,8 +176,8 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
     // places into BOTH Playlists atomically, and acks delivery via POST /blobs/ack.
     let summary_b = dev_b.sync().await.unwrap();
 
-    assert_eq!(summary_b.downloaded_cover_arts, 1);
     assert_eq!(summary_b.downloaded_tracks, 1);
+    assert_eq!(summary_b.downloaded_cover_arts, 0);
     assert_eq!(summary_b.acked_blobs, 2);
     assert!(store_b.list_pending_downloads().unwrap().is_empty());
 
@@ -199,7 +199,7 @@ async fn p2p_transfers_real_audio_and_cover_art_across_playlists_with_tls_pinnin
             .map(|c| c.art_hash.as_str()),
         Some(art_hash.as_str())
     );
-    assert!(lib_b.join(".lomus").join("art").join(&art_hash).is_file());
+    assert!(!lib_b.join(".lomus").join("art").join(&art_hash).is_file());
 
     // Postgres blob_deliveries and tracks.blob_state must now reflect 'delivered'.
     let delivered_for_b: Vec<(String, String)> = sqlx::query_as(

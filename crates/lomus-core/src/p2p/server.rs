@@ -225,9 +225,37 @@ async fn serve_blob(
         BlobKind::Track => state
             .store
             .resolve_local_track_path(&state.library_root, blob_id),
-        BlobKind::CoverArt => state
+        BlobKind::CoverArt => match state
             .store
-            .resolve_local_cover_art_path(&state.library_root, blob_id),
+            .resolve_local_cover_art_path(&state.library_root, blob_id)
+        {
+            Ok(Some(res)) => Ok(Some(res)),
+            Ok(None) => {
+                let store = state.store.clone();
+                let root = state.library_root.clone();
+                let art_hash = blob_id.to_string();
+                let extracted = tokio::task::spawn_blocking(move || {
+                    store.load_local_cover_art(&root, &art_hash)
+                })
+                .await
+                .map_err(|e| io::Error::other(e.to_string()));
+                return match extracted {
+                    Ok(Ok(Some(art))) => {
+                        serve_bytes_response(Bytes::from(art.bytes), &art.mime_type, headers)
+                    }
+                    Ok(Ok(None)) => text_response(StatusCode::NOT_FOUND, "blob not found"),
+                    Ok(Err(err)) => {
+                        tracing::warn!(error = %err, blob_id, "failed extracting embedded cover art");
+                        text_response(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, blob_id, "cover art extraction task failed");
+                        text_response(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+                    }
+                };
+            }
+            Err(err) => Err(err),
+        },
     };
 
     let (file_path, content_type) = match resolved {
@@ -254,33 +282,19 @@ async fn serve_blob(
         Err(_) => return text_response(StatusCode::INTERNAL_SERVER_ERROR, "stat failed"),
     };
 
-    let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-
-    let (status, start, end) = match range_header {
-        None => {
-            if total_len == 0 {
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::ACCEPT_RANGES, "bytes")
-                    .header(header::CONTENT_TYPE, &content_type)
-                    .header(header::CONTENT_LENGTH, 0)
-                    .body(ChannelBody::empty())
-                    .expect("valid empty response");
-            }
-            (StatusCode::OK, 0, total_len - 1)
+    let (status, start, end) = match negotiate_blob_range(headers, total_len) {
+        Ok(Some(range)) => range,
+        Ok(None) => {
+            return build_blob_response(
+                StatusCode::OK,
+                &content_type,
+                0,
+                0,
+                0,
+                ChannelBody::empty(),
+            );
         }
-        Some(raw) => match parse_http_range(raw, total_len) {
-            Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
-            None => {
-                return Response::builder()
-                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
-                    .header(header::ACCEPT_RANGES, "bytes")
-                    .header(header::CONTENT_RANGE, format!("bytes */{total_len}"))
-                    .header(header::CONTENT_LENGTH, 0)
-                    .body(ChannelBody::empty())
-                    .expect("valid 416 response");
-            }
-        },
+        Err(resp) => return resp,
     };
 
     if start > 0 && file.seek(io::SeekFrom::Start(start)).await.is_err() {
@@ -314,10 +328,80 @@ async fn serve_blob(
         }
     });
 
+    build_blob_response(
+        status,
+        &content_type,
+        start,
+        end,
+        total_len,
+        ChannelBody { rx },
+    )
+}
+
+fn serve_bytes_response(
+    bytes: Bytes,
+    content_type: &str,
+    headers: &HeaderMap,
+) -> Response<ChannelBody> {
+    let total_len = bytes.len() as u64;
+    let (status, start, end) = match negotiate_blob_range(headers, total_len) {
+        Ok(Some(range)) => range,
+        Ok(None) => {
+            return build_blob_response(
+                StatusCode::OK,
+                content_type,
+                0,
+                0,
+                0,
+                ChannelBody::empty(),
+            );
+        }
+        Err(resp) => return resp,
+    };
+    let slice = bytes.slice(start as usize..=end as usize);
+    build_blob_response(
+        status,
+        content_type,
+        start,
+        end,
+        total_len,
+        ChannelBody::from_bytes(slice),
+    )
+}
+
+fn negotiate_blob_range(
+    headers: &HeaderMap,
+    total_len: u64,
+) -> Result<Option<(StatusCode, u64, u64)>, Response<ChannelBody>> {
+    match headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        None if total_len == 0 => Ok(None),
+        None => Ok(Some((StatusCode::OK, 0, total_len - 1))),
+        Some(raw) => match parse_http_range(raw, total_len) {
+            Some((s, e)) => Ok(Some((StatusCode::PARTIAL_CONTENT, s, e))),
+            None => Err(Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_RANGE, format!("bytes */{total_len}"))
+                .header(header::CONTENT_LENGTH, 0)
+                .body(ChannelBody::empty())
+                .expect("valid 416 response")),
+        },
+    }
+}
+
+fn build_blob_response(
+    status: StatusCode,
+    content_type: &str,
+    start: u64,
+    end: u64,
+    total_len: u64,
+    body: ChannelBody,
+) -> Response<ChannelBody> {
+    let content_len = if total_len == 0 { 0 } else { end - start + 1 };
     let mut builder = Response::builder()
         .status(status)
         .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CONTENT_TYPE, &content_type)
+        .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_LENGTH, content_len);
     if status == StatusCode::PARTIAL_CONTENT {
         builder = builder.header(
@@ -325,9 +409,7 @@ async fn serve_blob(
             format!("bytes {start}-{end}/{total_len}"),
         );
     }
-    builder
-        .body(ChannelBody { rx })
-        .expect("valid blob response")
+    builder.body(body).expect("valid blob response")
 }
 
 fn track_content_type(codec: &str) -> String {

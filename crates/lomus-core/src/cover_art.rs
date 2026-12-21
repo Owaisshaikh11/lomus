@@ -1,6 +1,7 @@
 use crate::audio::CoverArtData;
 use crate::error::CoreError;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::Path;
 
 /// Maximum accepted cover art file size (25 MiB).
@@ -37,6 +38,27 @@ pub fn parse_image_dimensions(bytes: &[u8]) -> Option<ImageDimensions> {
         "image/webp" => parse_webp_dimensions(bytes),
         _ => None,
     }
+}
+
+/// Parses pixel `(width, height)` from an image file on disk using a 64 KiB fast header read
+/// and falling back up to [`MAX_COVER_ART_BYTES`] when metadata blocks precede JPEG SOF markers.
+pub fn read_image_dimensions_from_file(path: &Path) -> Option<ImageDimensions> {
+    const FAST_HEADER_BYTES: u64 = 64 * 1024;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::new();
+    file.by_ref()
+        .take(FAST_HEADER_BYTES)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if let Some(d) = parse_image_dimensions(&buf) {
+        return Some(d);
+    }
+    let remaining = (MAX_COVER_ART_BYTES as u64).saturating_sub(buf.len() as u64);
+    if remaining == 0 || (buf.len() as u64) < FAST_HEADER_BYTES {
+        return None;
+    }
+    file.take(remaining).read_to_end(&mut buf).ok()?;
+    parse_image_dimensions(&buf)
 }
 
 /// Validates raw image bytes and constructs a content-addressed [`CoverArtData`].

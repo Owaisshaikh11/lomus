@@ -31,6 +31,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         7,
         include_str!("../../migrations/sqlite/0007_duplicate_ignores.sql"),
     ),
+    (
+        8,
+        include_str!("../../migrations/sqlite/0008_cover_art_dimensions.sql"),
+    ),
 ];
 
 pub(super) fn run_migrations(conn: &Connection) -> Result<(), CoreError> {

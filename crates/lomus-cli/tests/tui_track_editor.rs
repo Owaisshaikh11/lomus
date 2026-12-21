@@ -3,7 +3,6 @@ mod common;
 use common::{TuiTestDriver, press, render_text, type_str, write_minimal_flac};
 use crossterm::event::KeyCode;
 use lomus_cli::tui::library::track_editor::{TrackInspectorRow, track_inspector_rows};
-use lomus_cli::tui::ports::collect_cover_art_dimensions;
 use lomus_cli::tui::state::{ActiveView, InputMode, ModalKind, NoticeSeverity, TrackEditField};
 use lomus_cli::tui::theme::Theme;
 use lomus_cli::tui::{
@@ -670,6 +669,14 @@ fn jpeg_cover_art_dimensions_parsed_past_64kib_exif_metadata() {
     jpeg.extend_from_slice(&[0x03, 0x01, 0x11, 0x00, 0xFF, 0xD9]);
     assert!(jpeg.len() > 70_000);
 
+    let img_path = h.tmp.path().join("exif_heavy.jpg");
+    fs::write(&img_path, &jpeg).unwrap();
+    let parsed_from_file = lomus_core::read_image_dimensions_from_file(&img_path).unwrap();
+    assert_eq!(
+        (parsed_from_file.width, parsed_from_file.height),
+        (800, 600)
+    );
+
     let art = lomus_core::cover_art_from_bytes(jpeg).unwrap();
     let session = h.backend.open_session().unwrap();
     session
@@ -680,7 +687,20 @@ fn jpeg_cover_art_dimensions_parsed_past_64kib_exif_metadata() {
         )
         .unwrap();
 
-    let snap = h.store.effective_library_snapshot().unwrap();
-    let dims = collect_cover_art_dimensions(&h.store, Some(h.lib_root.as_path()), &snap);
-    assert_eq!(dims.get(&art.art_hash), Some(&(800, 600)));
+    // Remove any cached `.lomus/art/` file and verify the TUI reads `800x600` directly from SQLite.
+    let cache_dir = h.lib_root.join(".lomus").join("art");
+    if cache_dir.is_dir() {
+        fs::remove_dir_all(&cache_dir).unwrap();
+    }
+    let data = h.backend.load_library_data().unwrap();
+    assert_eq!(
+        data.tracks[0].cover_art.as_ref().and_then(|c| c.dimensions),
+        Some((800, 600))
+    );
+    let app = TuiApp::new(h.backend, Theme::new(false), 120, 40).unwrap();
+    let rendered = render_text(&app, 120, 40);
+    assert!(
+        rendered.contains("800x600"),
+        "expected SQLite-backed 800x600 cover art dimensions in rendered TUI:\n{rendered}"
+    );
 }

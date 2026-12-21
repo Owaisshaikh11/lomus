@@ -221,6 +221,16 @@ pub(crate) async fn transfer_missing_blobs(
         .collect();
     let mut missing_cover_arts: BTreeMap<String, (String, Vec<Uuid>)> = BTreeMap::new();
     let mut referenced_art_hashes: HashSet<String> = HashSet::new();
+    let mut conflict_art_hashes: HashSet<String> = HashSet::new();
+    let mut local_art_cache: HashMap<String, bool> = HashMap::new();
+    let mut check_local_art = |art_hash: &str| -> Result<bool, CoreError> {
+        if let Some(&present) = local_art_cache.get(art_hash) {
+            return Ok(present);
+        }
+        let present = ctx.store.has_local_cover_art(ctx.library_root, art_hash)?;
+        local_art_cache.insert(art_hash.to_string(), present);
+        Ok(present)
+    };
 
     for tag in ctx.store.list_all_track_tags()? {
         if tag.field_name == "cover_art_hash"
@@ -228,11 +238,7 @@ pub(crate) async fn transfer_missing_blobs(
             && needed_track_ids.contains(&tag.track_id.to_string())
         {
             referenced_art_hashes.insert(art_hash.clone());
-            if ctx
-                .store
-                .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
-                .is_some()
-            {
+            if check_local_art(&art_hash)? {
                 if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
                     queue_ack(
                         &mut acks_to_send,
@@ -265,11 +271,8 @@ pub(crate) async fn transfer_missing_blobs(
             .flatten()
         {
             referenced_art_hashes.insert(art_hash.clone());
-            if ctx
-                .store
-                .resolve_local_cover_art_path(ctx.library_root, &art_hash)?
-                .is_some()
-            {
+            conflict_art_hashes.insert(art_hash.clone());
+            if check_local_art(&art_hash)? {
                 if pending_sources.contains_key(&(BlobKind::CoverArt, art_hash.clone())) {
                     queue_ack(
                         &mut acks_to_send,
@@ -304,11 +307,7 @@ pub(crate) async fn transfer_missing_blobs(
                 );
             }
             BlobKind::CoverArt if !referenced_art_hashes.contains(blob_id) => {
-                if ctx
-                    .store
-                    .resolve_local_cover_art_path(ctx.library_root, blob_id)?
-                    .is_some()
-                {
+                if check_local_art(blob_id)? {
                     queue_ack(
                         &mut acks_to_send,
                         &mut acked_keys,
@@ -374,6 +373,190 @@ pub(crate) async fn transfer_missing_blobs(
     } else {
         Vec::new()
     };
+
+    // Download Tracks BEFORE standalone Cover Art: new Tracks usually already carry their
+    // embedded Cover Art, avoiding redundant network transfers and `.lomus/art/` cache writes.
+    let track_total = tracks_needing_download.len();
+    let track_bytes_total: u64 = tracks_needing_download
+        .iter()
+        .map(|(t, _)| t.byte_size.max(0) as u64)
+        .sum();
+    let mut track_done = 0usize;
+    let mut track_bytes_done = 0u64;
+    if track_total > 0 {
+        progress.phase_start(
+            SyncPhase::DownloadingTracks,
+            Some(track_total),
+            Some(track_bytes_total),
+            None,
+        );
+    }
+
+    for (track, target_playlists) in tracks_needing_download {
+        if let Err(err) = progress.check_cancelled() {
+            flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
+            return Err(err);
+        }
+        let track_id_str = track.track_id.to_string();
+        progress.phase_progress(
+            SyncPhase::DownloadingTracks,
+            track_done,
+            Some(track_total),
+            track_bytes_done,
+            Some(track_bytes_total),
+            Some(track.canonical_filename.clone()),
+        );
+        let dl_prog = DownloadProgressCtx {
+            reporter: progress,
+            phase: SyncPhase::DownloadingTracks,
+            item_index: track_done,
+            item_total: track_total,
+            bytes_before: track_bytes_done,
+            bytes_total: Some(track_bytes_total),
+            label: &track.canonical_filename,
+        };
+        let (candidates, staged_in_r2) = resolve_download_sources(
+            &pending_sources,
+            BlobKind::Track,
+            &track_id_str,
+            r2_enabled,
+            sync_mode,
+            &remote_devices,
+            &discovered_devices,
+        );
+
+        let part_path = ctx
+            .library_root
+            .join(".lomus")
+            .join("tmp")
+            .join(format!("{}.part", track.stream_hash));
+        let spec = BlobDownloadSpec {
+            kind: BlobKind::Track,
+            id: &track_id_str,
+            expected_hash: &track.stream_hash,
+            codec: Some(&track.codec),
+            part_path: &part_path,
+            candidates: &candidates,
+            staged_in_r2,
+            sync_mode,
+            progress,
+        };
+
+        let ext_hint = Path::new(&track.canonical_filename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| track.codec.clone());
+        let expected_codec = track.codec.clone();
+        let expected_stream_hash = track.stream_hash.clone();
+        let tid_err = track_id_str.clone();
+
+        let outcome = download_p2p_or_r2_verified(
+            ctx,
+            session,
+            &spec,
+            Some(dl_prog),
+            |path| -> Result<AudioInspection, CoreError> {
+                let inspected = inspect_audio_file_with_ext(path, Some(&ext_hint))?;
+                if inspected.codec != expected_codec
+                    || inspected.stream_hash != expected_stream_hash
+                {
+                    return Err(CoreError::BlobHashMismatch {
+                        blob_kind: BlobKind::Track,
+                        blob_id: tid_err.clone(),
+                        expected: format!("{expected_codec}:{expected_stream_hash}"),
+                        actual: format!("{}:{}", inspected.codec, inspected.stream_hash),
+                    });
+                }
+                Ok(inspected)
+            },
+        )
+        .await;
+
+        let (resumed, inspected) = match outcome {
+            Ok(Some(res)) => res,
+            Ok(None) => {
+                ctx.warnings.push(format!(
+                    "No reachable Device or R2 staging for Track {} ({})",
+                    track.canonical_filename, track.track_id
+                ));
+                continue;
+            }
+            Err(err) => {
+                flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
+                return Err(err);
+            }
+        };
+        if resumed {
+            stats.resumed_downloads += 1;
+        }
+
+        place_downloaded_track_into_playlists(
+            ctx,
+            &track,
+            &part_path,
+            &target_playlists,
+            &inspected.tags_digest,
+        )?;
+        ctx.store
+            .remove_pending_download(BlobKind::Track, &track_id_str)?;
+
+        if let Some(embedded_art) = inspected.tags.cover_art
+            && let Some((_, ref_tracks)) = missing_cover_arts.remove(&embedded_art.art_hash)
+        {
+            let mut cached = conflict_art_hashes.contains(&embedded_art.art_hash);
+            if cached {
+                ctx.store.cache_cover_art(ctx.library_root, &embedded_art)?;
+            } else {
+                ctx.store.record_cover_art_metadata(&embedded_art)?;
+            }
+            ctx.store
+                .remove_pending_download(BlobKind::CoverArt, &embedded_art.art_hash)?;
+            // Materialize other Tracks needing this art BEFORE rewriting `track` in case
+            // `track`'s own Catalog tag cleared or changed `cover_art_hash` after staging.
+            for tid in ref_tracks {
+                if tid == track.track_id {
+                    continue;
+                }
+                let deferred_before = ctx.deferred_count;
+                materialize_track_tags_on_disk(ctx, tid)?;
+                if ctx.deferred_count > deferred_before && !cached {
+                    ctx.store.cache_cover_art(ctx.library_root, &embedded_art)?;
+                    cached = true;
+                }
+            }
+            materialize_track_tags_on_disk(ctx, track.track_id)?;
+            queue_ack(
+                &mut acks_to_send,
+                &mut acked_keys,
+                BlobKind::CoverArt,
+                embedded_art.art_hash,
+                BlobDeliveryState::Delivered,
+            );
+        } else {
+            materialize_track_tags_on_disk(ctx, track.track_id)?;
+        }
+
+        stats.downloaded_tracks += 1;
+        track_done += 1;
+        track_bytes_done += track.byte_size.max(0) as u64;
+        queue_ack(
+            &mut acks_to_send,
+            &mut acked_keys,
+            BlobKind::Track,
+            track_id_str,
+            BlobDeliveryState::Delivered,
+        );
+    }
+    if track_total > 0 {
+        progress.phase_done(
+            SyncPhase::DownloadingTracks,
+            track_done,
+            Some(track_total),
+            track_bytes_done,
+            Some(track_bytes_total),
+        );
+    }
 
     let cover_total = missing_cover_arts.len();
     let mut cover_done = 0usize;
@@ -508,153 +691,6 @@ pub(crate) async fn transfer_missing_blobs(
         );
     }
 
-    let track_total = tracks_needing_download.len();
-    let track_bytes_total: u64 = tracks_needing_download
-        .iter()
-        .map(|(t, _)| t.byte_size.max(0) as u64)
-        .sum();
-    let mut track_done = 0usize;
-    let mut track_bytes_done = 0u64;
-    if track_total > 0 {
-        progress.phase_start(
-            SyncPhase::DownloadingTracks,
-            Some(track_total),
-            Some(track_bytes_total),
-            None,
-        );
-    }
-
-    for (track, target_playlists) in tracks_needing_download {
-        if let Err(err) = progress.check_cancelled() {
-            flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
-            return Err(err);
-        }
-        let track_id_str = track.track_id.to_string();
-        progress.phase_progress(
-            SyncPhase::DownloadingTracks,
-            track_done,
-            Some(track_total),
-            track_bytes_done,
-            Some(track_bytes_total),
-            Some(track.canonical_filename.clone()),
-        );
-        let dl_prog = DownloadProgressCtx {
-            reporter: progress,
-            phase: SyncPhase::DownloadingTracks,
-            item_index: track_done,
-            item_total: track_total,
-            bytes_before: track_bytes_done,
-            bytes_total: Some(track_bytes_total),
-            label: &track.canonical_filename,
-        };
-        let (candidates, staged_in_r2) = resolve_download_sources(
-            &pending_sources,
-            BlobKind::Track,
-            &track_id_str,
-            r2_enabled,
-            sync_mode,
-            &remote_devices,
-            &discovered_devices,
-        );
-
-        let part_path = ctx
-            .library_root
-            .join(".lomus")
-            .join("tmp")
-            .join(format!("{}.part", track.stream_hash));
-        let spec = BlobDownloadSpec {
-            kind: BlobKind::Track,
-            id: &track_id_str,
-            expected_hash: &track.stream_hash,
-            codec: Some(&track.codec),
-            part_path: &part_path,
-            candidates: &candidates,
-            staged_in_r2,
-            sync_mode,
-            progress,
-        };
-
-        let ext_hint = Path::new(&track.canonical_filename)
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| track.codec.clone());
-        let expected_codec = track.codec.clone();
-        let expected_stream_hash = track.stream_hash.clone();
-        let tid_err = track_id_str.clone();
-
-        let outcome = download_p2p_or_r2_verified(
-            ctx,
-            session,
-            &spec,
-            Some(dl_prog),
-            |path| -> Result<AudioInspection, CoreError> {
-                let inspected = inspect_audio_file_with_ext(path, Some(&ext_hint))?;
-                if inspected.codec != expected_codec
-                    || inspected.stream_hash != expected_stream_hash
-                {
-                    return Err(CoreError::BlobHashMismatch {
-                        blob_kind: BlobKind::Track,
-                        blob_id: tid_err.clone(),
-                        expected: format!("{expected_codec}:{expected_stream_hash}"),
-                        actual: format!("{}:{}", inspected.codec, inspected.stream_hash),
-                    });
-                }
-                Ok(inspected)
-            },
-        )
-        .await;
-
-        let (resumed, inspected) = match outcome {
-            Ok(Some(res)) => res,
-            Ok(None) => {
-                ctx.warnings.push(format!(
-                    "No reachable Device or R2 staging for Track {} ({})",
-                    track.canonical_filename, track.track_id
-                ));
-                continue;
-            }
-            Err(err) => {
-                flush_pending_acks(remote, &mut acks_to_send, &mut stats).await;
-                return Err(err);
-            }
-        };
-        if resumed {
-            stats.resumed_downloads += 1;
-        }
-
-        place_downloaded_track_into_playlists(
-            ctx,
-            &track,
-            &part_path,
-            &target_playlists,
-            &inspected.tags_digest,
-        )?;
-        ctx.store
-            .remove_pending_download(BlobKind::Track, &track_id_str)?;
-        materialize_track_tags_on_disk(ctx, track.track_id)?;
-
-        stats.downloaded_tracks += 1;
-        track_done += 1;
-        track_bytes_done += track.byte_size.max(0) as u64;
-        queue_ack(
-            &mut acks_to_send,
-            &mut acked_keys,
-            BlobKind::Track,
-            track_id_str,
-            BlobDeliveryState::Delivered,
-        );
-    }
-    if track_total > 0 {
-        progress.phase_done(
-            SyncPhase::DownloadingTracks,
-            track_done,
-            Some(track_total),
-            track_bytes_done,
-            Some(track_bytes_total),
-        );
-    }
-
     if !acks_to_send.is_empty() {
         let resp = remote
             .ack_blobs(&BlobsAckRequest { acks: acks_to_send })
@@ -689,17 +725,39 @@ async fn stage_needed_blobs_to_r2(
 
     for (idx, item) in uploads_needed.iter().enumerate() {
         progress.check_cancelled()?;
-        let local_path = match item.blob_kind {
+        let upload_source = match item.blob_kind {
             BlobKind::Track => ctx
                 .store
                 .resolve_local_track_path(ctx.library_root, &item.blob_id)?
-                .map(|(p, _)| p),
-            BlobKind::CoverArt => ctx
-                .store
-                .resolve_local_cover_art_path(ctx.library_root, &item.blob_id)?
-                .map(|(p, _)| p),
+                .map(|(p, _)| {
+                    let label = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&item.blob_id)
+                        .to_string();
+                    (UploadSource::File(p), label)
+                }),
+            BlobKind::CoverArt => {
+                let label = cover_art_short_label(&item.blob_id);
+                if let Some((p, _)) = ctx
+                    .store
+                    .resolve_local_cover_art_path(ctx.library_root, &item.blob_id)?
+                {
+                    Some((UploadSource::File(p), label))
+                } else {
+                    let store = ctx.store.clone();
+                    let root = ctx.library_root.to_path_buf();
+                    let art_hash = item.blob_id.clone();
+                    let extracted = tokio::task::spawn_blocking(move || {
+                        store.load_local_cover_art(&root, &art_hash)
+                    })
+                    .await
+                    .map_err(|e| CoreError::Io(std::io::Error::other(e.to_string())))??;
+                    extracted.map(|art| (UploadSource::Bytes(art.bytes), label))
+                }
+            }
         };
-        let Some(local_path) = local_path else {
+        let Some((upload_source, item_label)) = upload_source else {
             ctx.warnings.push(format!(
                 "Skipping R2 staging for {} {}: local file missing",
                 item.blob_kind.as_str(),
@@ -707,11 +765,6 @@ async fn stage_needed_blobs_to_r2(
             ));
             continue;
         };
-        let item_label = local_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(&item.blob_id)
-            .to_string();
         progress.phase_progress(
             SyncPhase::StagingBlobs,
             idx,
@@ -762,7 +815,15 @@ async fn stage_needed_blobs_to_r2(
                 ));
             };
 
-            match upload_file_to_presigned_url(&session.r2_http, &upload_url, &local_path).await {
+            let upload_res = match &upload_source {
+                UploadSource::File(local_path) => {
+                    upload_file_to_presigned_url(&session.r2_http, &upload_url, local_path).await
+                }
+                UploadSource::Bytes(bytes) => {
+                    upload_bytes_to_presigned_url(&session.r2_http, &upload_url, bytes).await
+                }
+            };
+            match upload_res {
                 Ok(()) => {
                     let complete: StageCompleteResponse = session
                         .remote
@@ -810,6 +871,29 @@ async fn stage_needed_blobs_to_r2(
     Ok(())
 }
 
+enum UploadSource {
+    File(std::path::PathBuf),
+    Bytes(Vec<u8>),
+}
+
+fn cover_art_short_label(blob_id: &str) -> String {
+    format!("Cover Art {}", &blob_id[..blob_id.len().min(12)])
+}
+
+async fn upload_bytes_to_presigned_url(
+    client: &reqwest::Client,
+    upload_url: &str,
+    bytes: &[u8],
+) -> Result<(), CoreError> {
+    upload_to_presigned_url(
+        client,
+        upload_url,
+        bytes.len() as u64,
+        reqwest::Body::from(bytes.to_vec()),
+    )
+    .await
+}
+
 async fn upload_file_to_presigned_url(
     client: &reqwest::Client,
     upload_url: &str,
@@ -817,10 +901,19 @@ async fn upload_file_to_presigned_url(
 ) -> Result<(), CoreError> {
     let file = tokio::fs::File::open(local_path).await?;
     let file_len = file.metadata().await?.len();
+    upload_to_presigned_url(client, upload_url, file_len, reqwest::Body::from(file)).await
+}
+
+async fn upload_to_presigned_url(
+    client: &reqwest::Client,
+    upload_url: &str,
+    content_length: u64,
+    body: reqwest::Body,
+) -> Result<(), CoreError> {
     let resp = client
         .put(upload_url)
-        .header(CONTENT_LENGTH, file_len)
-        .body(reqwest::Body::from(file))
+        .header(CONTENT_LENGTH, content_length)
+        .body(body)
         .send()
         .await?;
     let status = resp.status();
