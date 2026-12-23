@@ -47,8 +47,30 @@ die() {
 
 is_localhost_http() {
     case "$1" in
-        http://127.0.0.1/*|http://127.0.0.1:*|http://127.0.0.1|http://localhost/*|http://localhost:*|http://localhost)
-            return 0
+        http://*)
+            _rest="${1#http://}"
+            _authority="${_rest%%/*}"
+            _authority="${_authority%%\?*}"
+            _authority="${_authority%%\#*}"
+            case "$_authority" in
+                127.0.0.1|localhost)
+                    return 0
+                    ;;
+                127.0.0.1:*|localhost:*)
+                    _port="${_authority#*:}"
+                    case "$_port" in
+                        ''|*[!0-9]*)
+                            return 1
+                            ;;
+                        *)
+                            return 0
+                            ;;
+                    esac
+                    ;;
+                *)
+                    return 1
+                    ;;
+            esac
             ;;
         *)
             return 1
@@ -103,8 +125,22 @@ download_file() {
             fi
         fi
     else
-        if wget -qO "$dl_out" "$dl_url"; then
-            return 0
+        if is_localhost_http "$dl_url"; then
+            if wget -qO "$dl_out" "$dl_url"; then
+                return 0
+            fi
+        else
+            wget_help="$(wget --help 2>&1 || true)"
+            if printf '%s\n' "$wget_help" | grep -q -- '--https-only' && \
+               printf '%s\n' "$wget_help" | grep -q -- '--secure-protocol'; then
+                if wget --https-only --secure-protocol=TLSv1_2 -qO "$dl_out" "$dl_url"; then
+                    return 0
+                fi
+            else
+                if wget -qO "$dl_out" "$dl_url"; then
+                    return 0
+                fi
+            fi
         fi
     fi
 
@@ -225,7 +261,7 @@ detect_terminal_cols() {
                 return 0
                 ;;
         esac
-        s_cols="$(stty size </dev/tty 2>/dev/null | awk '{print $2}' || true)"
+        s_cols="$({ stty size </dev/tty; } 2>/dev/null | awk '{print $2}' || true)"
         case "$s_cols" in
             ''|*[!0-9]*|0)
                 ;;
@@ -234,7 +270,6 @@ detect_terminal_cols() {
                 return 0
                 ;;
         esac
-        return 0
     fi
     if [ -t 0 ] && command -v tput >/dev/null 2>&1; then
         t_cols="$(tput cols 2>/dev/null || true)"
@@ -268,9 +303,9 @@ setup_colors() {
                 c1="$(printf '\033[38;2;94;168;255m')"
                 c2="$(printf '\033[38;2;110;123;242m')"
                 c_accent="$(printf '\033[38;2;94;168;255m')"
-                c_ok="$(printf '\033[38;2;100;210;255m')"
-                c_warn="$(printf '\033[38;2;245;189;88m')"
-                c_dim="$(printf '\033[38;2;148;163;184m')"
+                c_ok="$(printf '\033[38;2;78;154;101m')"
+                c_warn="$(printf '\033[38;2;224;165;38m')"
+                c_dim="$(printf '\033[38;2;110;119;135m')"
                 ;;
             *)
                 # 16-color ANSI fallback (theme.rs slots)
@@ -278,7 +313,7 @@ setup_colors() {
                 c1="$(printf '\033[94m')"
                 c2="$(printf '\033[36m')"
                 c_accent="$(printf '\033[94m')"
-                c_ok="$(printf '\033[36m')"
+                c_ok="$(printf '\033[32m')"
                 c_warn="$(printf '\033[33m')"
                 c_dim="$(printf '\033[2m')"
                 ;;
@@ -343,13 +378,72 @@ print_status() {
     esac
 }
 
-update_path_profile() {
-    dir_to_add="$1"
-    case ":${PATH:-}:" in
-        *":$dir_to_add:"*)
+escape_dquote() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g; s/`/\\`/g'
+}
+
+normalize_dir() {
+    _d="$1"
+    while [ "$_d" != "/" ] && [ "${_d%/}" != "$_d" ]; do
+        _d="${_d%/}"
+    done
+    printf '%s' "$_d"
+}
+
+path_contains_dir() {
+    _needle="$1"
+    _old_ifs="${IFS-}"
+    IFS=:
+    for _entry in ${PATH:-}; do
+        if [ "$(normalize_dir "$_entry")" = "$_needle" ]; then
+            IFS="$_old_ifs"
             return 0
-            ;;
-    esac
+        fi
+    done
+    IFS="$_old_ifs"
+    return 1
+}
+
+profile_contains_dir() {
+    _file="$1"
+    _needle="$2"
+    _escaped="$3"
+    LOMUS_RAW="$_needle" LOMUS_ESC="$_escaped" awk '
+    function has_token(line, needle,    idx, before, after) {
+        if (needle == "") return 0
+        while ((idx = index(line, needle)) > 0) {
+            before = (idx == 1) ? "" : substr(line, idx - 1, 1)
+            after = substr(line, idx + length(needle), 1)
+            if ((before == "" || before ~ /[ \t"'\'':=]/) &&
+                (after == "" || after ~ /[ \t"'\'':\/]/)) {
+                if (after == "/" && substr(line, idx + length(needle) + 1, 1) !~ /[ \t"'\'':]/) {
+                    line = substr(line, idx + length(needle))
+                    continue
+                }
+                return 1
+            }
+            line = substr(line, idx + length(needle))
+        }
+        return 0
+    }
+    BEGIN {
+        raw = ENVIRON["LOMUS_RAW"]
+        esc = ENVIRON["LOMUS_ESC"]
+    }
+    {
+        if ($0 ~ /^[[:space:]]*#/) next
+        if ($0 !~ /PATH|fish_add_path/) next
+        if (has_token($0, raw) || has_token($0, esc)) found = 1
+    }
+    END { exit (found ? 0 : 1) }
+    ' "$_file"
+}
+
+update_path_profile() {
+    dir_to_add="$(normalize_dir "$1")"
+    if path_contains_dir "$dir_to_add"; then
+        return 0
+    fi
 
     if [ "${LOMUS_NO_MODIFY_PATH:-0}" = "1" ]; then
         print_status warn "PATH" "$dir_to_add is not on PATH (skipped profile edit: LOMUS_NO_MODIFY_PATH=1)"
@@ -361,15 +455,16 @@ update_path_profile() {
         return 0
     fi
 
+    escaped_dir="$(escape_dquote "$dir_to_add")"
     shell_name="$(basename "${SHELL:-sh}")"
     case "$shell_name" in
         fish)
             profile_file="$HOME/.config/fish/config.fish"
-            path_line="fish_add_path -- \"$dir_to_add\""
+            path_line="fish_add_path -- \"$escaped_dir\""
             ;;
         zsh)
             profile_file="${ZDOTDIR:-$HOME}/.zshrc"
-            path_line="export PATH=\"$dir_to_add:\$PATH\""
+            path_line="export PATH=\"$escaped_dir:\$PATH\""
             ;;
         bash)
             if [ -f "$HOME/.bashrc" ]; then
@@ -379,15 +474,15 @@ update_path_profile() {
             else
                 profile_file="$HOME/.profile"
             fi
-            path_line="export PATH=\"$dir_to_add:\$PATH\""
+            path_line="export PATH=\"$escaped_dir:\$PATH\""
             ;;
         *)
             profile_file="$HOME/.profile"
-            path_line="export PATH=\"$dir_to_add:\$PATH\""
+            path_line="export PATH=\"$escaped_dir:\$PATH\""
             ;;
     esac
 
-    if [ -f "$profile_file" ] && grep -F "$dir_to_add" "$profile_file" >/dev/null 2>&1; then
+    if [ -f "$profile_file" ] && profile_contains_dir "$profile_file" "$dir_to_add" "$escaped_dir"; then
         print_status warn "PATH" "$dir_to_add already configured in $profile_file (restart shell to reload)"
         return 0
     fi
@@ -440,13 +535,9 @@ main() {
     archive_name="$(printf '%s\n' "$manifest_row" | awk -F '\t' '{print $2}')"
     expected_sha="$(printf '%s\n' "$manifest_row" | awk -F '\t' '{print $3}')"
 
-    case "$version" in
-        [0-9]*.[0-9]*.[0-9]*)
-            ;;
-        *)
-            die "invalid version in release-manifest.json: $version"
-            ;;
-    esac
+    if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+        die "invalid version in release-manifest.json: $version"
+    fi
     case "$archive_name" in
         */*|*..*|"")
             die "unsafe archive filename in release-manifest.json: $archive_name"
@@ -505,7 +596,9 @@ main() {
     fi
     chmod 0755 "$extracted_bin"
 
-    reported_version="$("$extracted_bin" --version 2>/dev/null || true)"
+    if ! reported_version="$("$extracted_bin" --version 2>/dev/null)"; then
+        die "smoke check failed: '$extracted_bin --version' exited non-zero."
+    fi
     expected_version="lomus $version"
     if [ "$reported_version" != "$expected_version" ]; then
         die "smoke check failed: expected '$expected_version' from '--version', got '$reported_version'."

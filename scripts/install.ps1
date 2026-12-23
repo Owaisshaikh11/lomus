@@ -168,10 +168,10 @@ function Get-ColorPalette {
             c2 = "${Esc}[38;2;110;123;242m"
             cr = "${Esc}[0m"
             accent = "${Esc}[38;2;94;168;255m"
-            ok = "${Esc}[38;2;100;210;255m"
-            warn = "${Esc}[38;2;245;189;88m"
-            err = "${Esc}[38;2;255;107;107m"
-            dim = "${Esc}[38;2;148;163;184m"
+            ok = "${Esc}[38;2;78;154;101m"
+            warn = "${Esc}[38;2;224;165;38m"
+            err = "${Esc}[38;2;201;79;79m"
+            dim = "${Esc}[38;2;110;119;135m"
         }
     }
     # 16-color ANSI fallback (theme.rs slots)
@@ -181,7 +181,7 @@ function Get-ColorPalette {
         c2 = "${Esc}[36m"
         cr = "${Esc}[0m"
         accent = "${Esc}[94m"
-        ok = "${Esc}[36m"
+        ok = "${Esc}[32m"
         warn = "${Esc}[33m"
         err = "${Esc}[31m"
         dim = "${Esc}[2m"
@@ -268,7 +268,7 @@ function Write-Status {
         }
     } else {
         switch ($Kind) {
-            'step' { $marker = '[+]' }
+            'step' { $marker = '[>]' }
             'ok'   { $marker = '[+]' }
             'warn' { $marker = '[!]' }
             'err'  { $marker = '[x]' }
@@ -286,44 +286,59 @@ function Update-UserPath {
         [hashtable]$Palette
     )
     $normalizedTarget = $DirToAdd.TrimEnd('\')
-    $currentUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if ($null -eq $currentUserPath) {
-        $currentUserPath = ''
-    }
-    $userEntries = @($currentUserPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    $alreadyInUserPath = $false
-    foreach ($entry in $userEntries) {
-        if ($entry.TrimEnd('\') -ieq $normalizedTarget) {
-            $alreadyInUserPath = $true
-            break
+    $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    try {
+        $rawUserPath = ''
+        if ($null -ne $envKey) {
+            $val = $envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            if ($null -ne $val) {
+                $rawUserPath = [string]$val
+            }
         }
-    }
-
-    if ($alreadyInUserPath) {
-        $sessionHas = $false
-        foreach ($entry in ($env:PATH -split ';')) {
-            if ($entry.TrimEnd('\') -ieq $normalizedTarget) {
-                $sessionHas = $true
+        $userEntries = @($rawUserPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $alreadyInUserPath = $false
+        foreach ($entry in $userEntries) {
+            $expandedEntry = [Environment]::ExpandEnvironmentVariables($entry).TrimEnd('\')
+            if ($expandedEntry -ieq $normalizedTarget) {
+                $alreadyInUserPath = $true
                 break
             }
         }
-        if (-not $sessionHas) {
-            $env:PATH = "$DirToAdd;$env:PATH"
-            Write-Status -Kind warn -Label 'PATH' -Detail "$DirToAdd is already in User PATH (reopen terminal for other sessions)" -UseUtf8 $UseUtf8 -Palette $Palette
+
+        if ($alreadyInUserPath) {
+            $sessionHas = $false
+            foreach ($entry in ($env:PATH -split ';')) {
+                if ($entry.TrimEnd('\') -ieq $normalizedTarget) {
+                    $sessionHas = $true
+                    break
+                }
+            }
+            if (-not $sessionHas) {
+                $env:PATH = "$DirToAdd;$env:PATH"
+                Write-Status -Kind warn -Label 'PATH' -Detail "$DirToAdd is already in User PATH (reopen terminal for other sessions)" -UseUtf8 $UseUtf8 -Palette $Palette
+            }
+            return
         }
-        return
-    }
 
-    if ($SkipModify) {
-        Write-Status -Kind warn -Label 'PATH' -Detail "$DirToAdd is not on User PATH (skipped edit: -NoModifyPath / LOMUS_NO_MODIFY_PATH=1)" -UseUtf8 $UseUtf8 -Palette $Palette
-        return
-    }
+        if ($SkipModify) {
+            Write-Status -Kind warn -Label 'PATH' -Detail "$DirToAdd is not on User PATH (skipped edit: -NoModifyPath / LOMUS_NO_MODIFY_PATH=1)" -UseUtf8 $UseUtf8 -Palette $Palette
+            return
+        }
 
-    $updatedEntries = @($userEntries + $DirToAdd)
-    $newUserPath = $updatedEntries -join ';'
-    [Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
-    $env:PATH = "$DirToAdd;$env:PATH"
-    Write-Status -Kind warn -Label 'PATH' -Detail "added $DirToAdd to User PATH (restart existing terminals to pick it up)" -UseUtf8 $UseUtf8 -Palette $Palette
+        $updatedEntries = @($userEntries + $DirToAdd)
+        $newUserPath = $updatedEntries -join ';'
+        if ($null -ne $envKey) {
+            $envKey.SetValue('Path', $newUserPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        } else {
+            [Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
+        }
+        $env:PATH = "$DirToAdd;$env:PATH"
+        Write-Status -Kind warn -Label 'PATH' -Detail "added $DirToAdd to User PATH (restart existing terminals to pick it up)" -UseUtf8 $UseUtf8 -Palette $Palette
+    } finally {
+        if ($null -ne $envKey) {
+            $envKey.Dispose()
+        }
+    }
 }
 
 $useUtf8 = Test-Utf8Console
@@ -372,7 +387,7 @@ try {
     Invoke-Download -Url "$baseUrl/release-manifest.json" -OutFile $manifestPath | Out-Null
     $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
-    if ($null -eq $manifest.PSObject.Properties['version'] -or $null -eq $manifest.PSObject.Properties['assets']) {
+    if ($null -eq $manifest -or $null -eq $manifest.PSObject.Properties['version'] -or $null -eq $manifest.PSObject.Properties['assets'] -or $null -eq $manifest.assets) {
         throw 'release-manifest.json is missing required fields.'
     }
     $version = [string]$manifest.version
@@ -380,10 +395,13 @@ try {
         throw "Invalid version in release-manifest.json: $version"
     }
     $assetProp = $manifest.assets.PSObject.Properties[$target]
-    if ($null -eq $assetProp) {
+    if ($null -eq $assetProp -or $null -eq $assetProp.Value) {
         throw "release-manifest.json does not contain an asset for target '$target'."
     }
     $asset = $assetProp.Value
+    if ($null -eq $asset.PSObject.Properties['filename'] -or $null -eq $asset.PSObject.Properties['sha256']) {
+        throw "release-manifest.json asset entry for '$target' is missing filename or sha256."
+    }
     $archiveName = [string]$asset.filename
     $expectedSha = ([string]$asset.sha256).ToLowerInvariant()
 
@@ -448,6 +466,9 @@ try {
     }
 
     $reportedVersion = (& $extractedBin --version 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw "Smoke check failed: '$extractedBin --version' exited with code $LASTEXITCODE."
+    }
     $expectedVersion = "lomus $version"
     if ($reportedVersion -ne $expectedVersion) {
         throw "Smoke check failed: expected '$expectedVersion' from '--version', got '$reportedVersion'."
