@@ -15,9 +15,9 @@ Before cutting **`v0.1.0`**, verify the following in GitHub repository settings 
    - Verify `.github/workflows/ci.yml` (lint, `cargo-deny`, workspace tests, Docker build, static CLI packaging) is passing on the target `main` commit.
 2. **Open a release prep PR (`chore(release): vX.Y.Z`)**
    - Update `[workspace.package] version` in [`Cargo.toml`](../Cargo.toml) (and Android `versionName` once `#50` exists).
-   - Regenerate [`CHANGELOG.md`](../CHANGELOG.md) with [`git-cliff`](https://git-cliff.org/) using [`cliff.toml`](../cliff.toml):
+   - Prepend the new release section to [`CHANGELOG.md`](../CHANGELOG.md) with [`git-cliff`](https://git-cliff.org/) using [`cliff.toml`](../cliff.toml) (use `--unreleased --prepend` so previously curated release notes are preserved rather than overwritten):
      ```bash
-     git-cliff --tag vX.Y.Z -o CHANGELOG.md
+     git-cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
      ```
    - Review the generated `## [X.Y.Z] - YYYY-MM-DD` section (it becomes the GitHub Release body verbatim; `release.yml` fails if missing or empty). Internal `refactor`, `chore`, `ci`, `docs`, `test`, `style`, and `build` commits are omitted unless marked breaking (`!` or `BREAKING CHANGE`).
    - Run the local validation helper as a sanity check:
