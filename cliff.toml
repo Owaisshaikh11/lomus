@@ -44,9 +44,10 @@ ignore_tags = "^v.*-"
 topo_order = false
 sort_commits = "newest"
 commit_parsers = [
+  { message = "(?i)^[a-z]+(?:\\([^)]*\\))?!?:\\s*address (?:code[- ])?review findings\\b", skip = true },
+  { message = "^(refactor|chore|ci|docs|test|style|build)(/[a-z]+)*(\\(|:|!)", skip = true },
   { message = "^feat(\\(|:|!)", group = "<!-- 0 -->Added" },
   { message = "^ux(\\(|:|!)", group = "<!-- 1 -->Changed" },
   { message = "^fix(\\(|:|!)", group = "<!-- 2 -->Fixed" },
   { message = "^perf(\\(|:|!)", group = "<!-- 3 -->Performance" },
-  { message = "^(refactor|chore|ci|docs|test|style|build)(\\(|:|!)", skip = true },
 ]
