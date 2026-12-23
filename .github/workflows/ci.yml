@@ -35,6 +35,12 @@ jobs:
         run: ./scripts/check.sh --pre-commit
       - name: Test release helper script
         run: python3 -m unittest discover -s scripts -p 'test_release.py' -v
+      - name: Check POSIX installer syntax
+        run: |
+          sh -n scripts/install.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -s sh scripts/install.sh
+          fi
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 

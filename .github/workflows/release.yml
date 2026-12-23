@@ -217,7 +217,9 @@ jobs:
             "dist/lomus-${TAG}-x86_64-unknown-linux-musl.tar.gz" \
             "dist/lomus-${TAG}-x86_64-pc-windows-msvc.zip" \
             "dist/SHA256SUMS.txt" \
-            "dist/release-manifest.json"
+            "dist/release-manifest.json" \
+            "scripts/install.sh" \
+            "scripts/install.ps1"
       - name: Verify draft release assets
         env:
           GH_TOKEN: ${{ github.token }}

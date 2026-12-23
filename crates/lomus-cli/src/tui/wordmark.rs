@@ -48,6 +48,58 @@ impl WordmarkSpec {
             Breakpoint::TooSmall => None,
         }
     }
+
+    /// Static `48×6` (2-lane) `Monoton` Braille spec used by narrow installer terminals.
+    pub fn compact_braille() -> Self {
+        Self {
+            mode: WordmarkMode::Braille,
+            cols: 48,
+            rows: 6,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct StrokeConfig {
+    sub_w: f32,
+    sub_h: f32,
+    lanes: usize,
+    pitch: f32,
+    is_half_block: bool,
+}
+
+fn stroke_config_for(spec: WordmarkSpec) -> StrokeConfig {
+    let sub_w = match spec.mode {
+        WordmarkMode::Braille => f32::from(spec.cols) * 2.0,
+        WordmarkMode::HalfBlock => f32::from(spec.cols),
+    };
+    let sub_h = match spec.mode {
+        WordmarkMode::Braille => f32::from(spec.rows) * 4.0,
+        WordmarkMode::HalfBlock => f32::from(spec.rows) * 2.0,
+    };
+    let (lanes, pitch, is_half_block) = match spec.mode {
+        WordmarkMode::HalfBlock => (1, 0.0, true),
+        WordmarkMode::Braille if spec.cols >= 80 => (4, 2.15, false),
+        WordmarkMode::Braille if spec.cols >= 60 => (3, 2.05, false),
+        WordmarkMode::Braille => (2, 1.90, false),
+    };
+    StrokeConfig {
+        sub_w,
+        sub_h,
+        lanes,
+        pitch,
+        is_half_block,
+    }
+}
+
+fn tolerance_for(spec: WordmarkSpec, sub_w: usize) -> f32 {
+    if spec.mode == WordmarkMode::HalfBlock {
+        0.56
+    } else if sub_w >= 150 {
+        0.52
+    } else {
+        0.50
+    }
 }
 
 struct Stroke {
@@ -67,6 +119,11 @@ pub struct WordmarkRaster {
 static WIDE_RASTER: OnceLock<WordmarkRaster> = OnceLock::new();
 static MEDIUM_RASTER: OnceLock<WordmarkRaster> = OnceLock::new();
 static NARROW_RASTER: OnceLock<WordmarkRaster> = OnceLock::new();
+static COMPACT_RASTER: OnceLock<WordmarkRaster> = OnceLock::new();
+
+pub fn compact_raster() -> &'static WordmarkRaster {
+    COMPACT_RASTER.get_or_init(|| compute_raster(WordmarkSpec::compact_braille()))
+}
 
 pub fn cached_raster(bp: Breakpoint) -> Option<&'static WordmarkRaster> {
     match bp {
@@ -165,30 +222,12 @@ fn offset_polyline(pts: &[[f32; 2]], d: f32) -> Vec<[f32; 2]> {
     out
 }
 
-fn build_monoton_strokes(sub_w: f32) -> Vec<Stroke> {
-    let sx: f32 = sub_w / 168.0;
-    let sy: f32 = if sub_w <= 60.0 {
-        6.0 / 44.0
-    } else if sub_w >= 150.0 {
-        1.0
-    } else {
-        36.0 / 44.0
-    };
-    let is_narrow = sub_w <= 60.0;
-    let lanes: usize = if is_narrow {
-        1
-    } else if sub_w >= 150.0 {
-        4
-    } else {
-        3
-    };
-    let pitch: f32 = if is_narrow {
-        0.0
-    } else if sub_w >= 150.0 {
-        2.15
-    } else {
-        2.05
-    };
+fn build_monoton_strokes(cfg: StrokeConfig) -> Vec<Stroke> {
+    let sx: f32 = cfg.sub_w / 168.0;
+    let sy: f32 = cfg.sub_h / 44.0;
+    let is_narrow = cfg.is_half_block;
+    let lanes: usize = cfg.lanes;
+    let pitch: f32 = cfg.pitch;
 
     let mut strokes = Vec::new();
 
@@ -322,27 +361,27 @@ fn build_monoton_strokes(sub_w: f32) -> Vec<Stroke> {
         strokes.push(Stroke { lane: k as u8, pts });
     }
 
-    // s: offset S-curve
+    // s: offset S-curve (inset slightly from the right edge so outer lanes + tol stay inside [0, sub_w))
     let mut s_spine = sample_cubic(
-        [164.0 * sx, 16.5 * sy],
-        [158.5 * sx, 14.5 * sy],
-        [150.0 * sx, 15.5 * sy],
-        [150.0 * sx, 20.5 * sy],
+        [161.5 * sx, 16.5 * sy],
+        [156.5 * sx, 14.5 * sy],
+        [149.0 * sx, 15.5 * sy],
+        [149.0 * sx, 20.5 * sy],
         22,
     );
     let c2 = sample_cubic(
-        [150.0 * sx, 20.5 * sy],
-        [149.5 * sx, 26.0 * sy],
-        [164.0 * sx, 26.5 * sy],
-        [164.0 * sx, 32.0 * sy],
+        [149.0 * sx, 20.5 * sy],
+        [148.5 * sx, 26.0 * sy],
+        [161.5 * sx, 26.5 * sy],
+        [161.5 * sx, 32.0 * sy],
         22,
     );
     s_spine.extend_from_slice(&c2[1..]);
     let c3 = sample_cubic(
-        [164.0 * sx, 32.0 * sy],
-        [164.0 * sx, 37.5 * sy],
-        [154.5 * sx, 38.5 * sy],
-        [148.0 * sx, 36.0 * sy],
+        [161.5 * sx, 32.0 * sy],
+        [161.5 * sx, 37.5 * sy],
+        [153.0 * sx, 38.5 * sy],
+        [147.0 * sx, 36.0 * sy],
         22,
     );
     s_spine.extend_from_slice(&c3[1..]);
@@ -358,28 +397,17 @@ fn build_monoton_strokes(sub_w: f32) -> Vec<Stroke> {
 }
 
 fn compute_raster(spec: WordmarkSpec) -> WordmarkRaster {
-    let sub_w = match spec.mode {
-        WordmarkMode::Braille => spec.cols as usize * 2,
-        WordmarkMode::HalfBlock => spec.cols as usize,
-    };
-    let sub_h = match spec.mode {
-        WordmarkMode::Braille => spec.rows as usize * 4,
-        WordmarkMode::HalfBlock => spec.rows as usize * 2,
-    };
+    let cfg = stroke_config_for(spec);
+    let sub_w = cfg.sub_w as usize;
+    let sub_h = cfg.sub_h as usize;
     let total = sub_w * sub_h;
     let mut active = vec![false; total];
     let mut lane = vec![0u8; total];
     let mut progress = vec![0.0f32; total];
 
-    let strokes = build_monoton_strokes(sub_w as f32);
+    let strokes = build_monoton_strokes(cfg);
     let max_lane = strokes.iter().map(|s| s.lane).max().unwrap_or(0);
-    let tol = if spec.mode == WordmarkMode::HalfBlock {
-        0.56
-    } else if sub_w >= 150 {
-        0.52
-    } else {
-        0.50
-    };
+    let tol = tolerance_for(spec, sub_w);
 
     for y in 0..sub_h {
         let py = y as f32 + 0.5;
@@ -410,6 +438,82 @@ fn compute_raster(spec: WordmarkSpec) -> WordmarkRaster {
         active,
         lane,
         progress,
+    }
+}
+
+impl WordmarkRaster {
+    /// Packs the static (`raw_t = 1.0`) Braille raster into rows of Unicode characters
+    /// paired with the highest active lane index for each cell (`None` when blank).
+    pub fn static_braille_rows(&self) -> Vec<(String, Vec<Option<u8>>)> {
+        assert_eq!(self.spec.mode, WordmarkMode::Braille);
+        let rows = self.spec.rows as usize;
+        let cols = self.spec.cols as usize;
+        let mut out = Vec::with_capacity(rows);
+        for r in 0..rows {
+            let mut text = String::with_capacity(cols * 3);
+            let mut lanes = Vec::with_capacity(cols);
+            for c in 0..cols {
+                match self.braille_cell(r, c, 1.0, true) {
+                    Some((ch, top_lane, _)) => {
+                        text.push(ch);
+                        lanes.push(Some(top_lane));
+                    }
+                    None => {
+                        text.push(' ');
+                        lanes.push(None);
+                    }
+                }
+            }
+            out.push((text, lanes));
+        }
+        out
+    }
+
+    fn braille_cell(
+        &self,
+        r: usize,
+        c: usize,
+        raw_t: f32,
+        is_static: bool,
+    ) -> Option<(char, u8, bool)> {
+        let mut bits = 0u8;
+        let mut has_tip = false;
+        let mut top_lane = 0u8;
+        let lane_span = (1.0 - f32::from(self.max_lane) * LANE_PHASE_STEP).max(0.25);
+
+        for (dy, bit_row) in BRAILLE_BITS.iter().enumerate() {
+            let sy = r * 4 + dy;
+            for (dx, &bit) in bit_row.iter().enumerate() {
+                let sx = c * 2 + dx;
+                let idx = sy * self.sub_w + sx;
+                if !self.active[idx] {
+                    continue;
+                }
+                let lane = self.lane[idx];
+                let phase = f32::from(lane) * LANE_PHASE_STEP;
+                let t_lane = if is_static {
+                    1.0
+                } else {
+                    ease_out_cubic(((raw_t - phase) / lane_span).clamp(0.0, 1.0))
+                };
+                let prog = self.progress[idx];
+                if prog <= t_lane {
+                    bits |= bit;
+                    if !is_static && t_lane < 1.0 && prog >= t_lane - 0.08 {
+                        has_tip = true;
+                    }
+                    if lane > top_lane {
+                        top_lane = lane;
+                    }
+                }
+            }
+        }
+
+        if bits == 0 {
+            return None;
+        }
+        let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
+        Some((ch, top_lane, has_tip))
     }
 }
 
@@ -449,44 +553,10 @@ pub fn render_wordmark(
 
             let (ch, style) = match raster.spec.mode {
                 WordmarkMode::Braille => {
-                    let mut bits = 0u8;
-                    let mut has_tip = false;
-                    let mut top_lane = 0u8;
-                    let lane_span = (1.0 - f32::from(raster.max_lane) * LANE_PHASE_STEP).max(0.25);
-
-                    for (dy, bit_row) in BRAILLE_BITS.iter().enumerate() {
-                        let sy = r as usize * 4 + dy;
-                        for (dx, &bit) in bit_row.iter().enumerate() {
-                            let sx = c as usize * 2 + dx;
-                            let idx = sy * raster.sub_w + sx;
-                            if !raster.active[idx] {
-                                continue;
-                            }
-                            let lane = raster.lane[idx];
-                            let phase = f32::from(lane) * LANE_PHASE_STEP;
-                            let t_lane = if is_static {
-                                1.0
-                            } else {
-                                ease_out_cubic(((raw_t - phase) / lane_span).clamp(0.0, 1.0))
-                            };
-                            let prog = raster.progress[idx];
-                            if prog <= t_lane {
-                                bits |= bit;
-                                if !is_static && t_lane < 1.0 && prog >= t_lane - 0.08 {
-                                    has_tip = true;
-                                }
-                                if lane > top_lane {
-                                    top_lane = lane;
-                                }
-                            }
-                        }
+                    match raster.braille_cell(r as usize, c as usize, raw_t, is_static) {
+                        Some((ch, top_lane, has_tip)) => (ch, lane_style(top_lane, has_tip, theme)),
+                        None => continue,
                     }
-
-                    if bits == 0 {
-                        continue;
-                    }
-                    let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
-                    (ch, lane_style(top_lane, has_tip, theme))
                 }
                 WordmarkMode::HalfBlock => {
                     let sy0 = r as usize * 2;
@@ -516,6 +586,107 @@ pub fn render_wordmark(
                 cell.set_symbol(ch.encode_utf8(&mut tmp));
                 cell.set_style(style);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_braille_spec_uses_48x6_two_lanes() {
+        let spec = WordmarkSpec::compact_braille();
+        assert_eq!(spec.mode, WordmarkMode::Braille);
+        assert_eq!(spec.cols, 48);
+        assert_eq!(spec.rows, 6);
+
+        let raster = compact_raster();
+        assert_eq!(raster.sub_w, 96);
+        assert_eq!(raster.max_lane, 1);
+
+        let narrow = WordmarkSpec::for_breakpoint(Breakpoint::Narrow).expect("narrow spec");
+        assert_eq!(narrow.mode, WordmarkMode::HalfBlock);
+        assert_eq!(narrow.cols, 48);
+        assert_eq!(narrow.rows, 3);
+    }
+
+    #[test]
+    fn braille_strokes_stay_inside_bounds_with_tolerance() {
+        let cases = [
+            (
+                "wide",
+                WordmarkSpec::for_breakpoint(Breakpoint::Wide).expect("wide"),
+            ),
+            (
+                "medium",
+                WordmarkSpec::for_breakpoint(Breakpoint::Medium).expect("medium"),
+            ),
+            ("compact", WordmarkSpec::compact_braille()),
+        ];
+
+        for (name, spec) in cases {
+            let cfg = stroke_config_for(spec);
+            let strokes = build_monoton_strokes(cfg);
+            let tol = tolerance_for(spec, cfg.sub_w as usize);
+            let sub_w = cfg.sub_w;
+            let sub_h = cfg.sub_h;
+            assert!(
+                !strokes.is_empty(),
+                "{name}: expected non-empty stroke list"
+            );
+            for (si, stroke) in strokes.iter().enumerate() {
+                for &[x, y] in &stroke.pts {
+                    assert!(
+                        x - tol >= 0.0 && x + tol < sub_w,
+                        "{name} stroke {si} lane {} x={x} tol={tol} out of [0, {sub_w})",
+                        stroke.lane
+                    );
+                    assert!(
+                        y - tol >= 0.0 && y + tol < sub_h,
+                        "{name} stroke {si} lane {} y={y} tol={tol} out of [0, {sub_h})",
+                        stroke.lane
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn static_braille_rows_match_render_wordmark_verbatim() {
+        let cases = [
+            cached_raster(Breakpoint::Wide).expect("wide raster"),
+            cached_raster(Breakpoint::Medium).expect("medium raster"),
+            compact_raster(),
+        ];
+
+        for raster in cases {
+            let rows = raster.static_braille_rows();
+            assert_eq!(rows.len(), raster.spec.rows as usize);
+
+            let area = Rect::new(0, 0, raster.spec.cols, raster.spec.rows);
+            let mut buf = Buffer::empty(area);
+            render_wordmark(raster, area, &mut buf, 1.0, Theme::new(false));
+
+            let mut braille_count = 0usize;
+            for (r, (text, lanes)) in rows.iter().enumerate() {
+                let chars: Vec<char> = text.chars().collect();
+                assert_eq!(chars.len(), raster.spec.cols as usize);
+                assert_eq!(lanes.len(), raster.spec.cols as usize);
+
+                for (c, (&ch, &lane)) in chars.iter().zip(lanes.iter()).enumerate() {
+                    let sym = buf[(c as u16, r as u16)].symbol();
+                    assert_eq!(sym, ch.to_string(), "cell ({c}, {r}) mismatch");
+                    if let Some(l) = lane {
+                        assert!(l <= raster.max_lane);
+                        assert!(('\u{2800}'..='\u{28FF}').contains(&ch));
+                        braille_count += 1;
+                    } else {
+                        assert_eq!(ch, ' ');
+                    }
+                }
+            }
+            assert!(braille_count > 0);
         }
     }
 }

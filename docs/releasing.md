@@ -48,9 +48,50 @@ Before cutting **`v0.1.0`**, verify the following in GitHub repository settings 
      gh release verify-asset vX.Y.Z release-manifest.json --repo Owaisshaikh11/lomus
      gh attestation verify lomus-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz --repo Owaisshaikh11/lomus
      ```
-   - Run a clean installer smoke test once `#136` ships (`install.sh` / `install.ps1`), or extract the archive into a temp directory and verify `lomus --version` and `sha256sum -c SHA256SUMS.txt`.
+   - Run a clean installer smoke test (`install.sh` / `install.ps1`), or extract the archive into a temp directory and verify `lomus --version` and `sha256sum -c SHA256SUMS.txt`.
 7. **Never delete or reuse tags**
    - Immutable Releases locks published tags and assets. If a defect is found after publishing, fix forward with a new patch release (`vX.Y.(Z+1)`).
+
+## Installing `lomus`
+
+Prebuilt binaries are published for `x86_64-unknown-linux-musl` (Linux) and `x86_64-pc-windows-msvc` (Windows). Both installers are non-interactive, install into user space (no `sudo` / UAC), verify SHA-256 checksums unconditionally against `release-manifest.json` (and cross-check `SHA256SUMS.txt` when present), and run a `--version` smoke check before moving the binary into place.
+
+> **Security note on piped installers (`curl | sh` / `irm | iex`):** Piping a remote script directly into a shell executes uninspected code and can behave unpredictably if the HTTP stream is truncated mid-download. Prefer the two-step download-then-inspect commands below when installing on sensitive machines.
+
+### Linux (`x86_64`)
+
+One-liner:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.sh | sh
+```
+
+Download-then-inspect (recommended):
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL -o install.sh https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.sh
+less install.sh && sh install.sh
+```
+
+Overrides: `LOMUS_INSTALL_DIR` (default: `$HOME/.local/bin`) and `LOMUS_NO_MODIFY_PATH=1` (skip deduplicated shell profile edits).
+
+### Windows (`x86_64`, PowerShell 5.1+)
+
+One-liner:
+
+```powershell
+irm https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.ps1 | iex
+```
+
+Download-then-inspect (recommended):
+
+```powershell
+Invoke-WebRequest -UseBasicParsing -Uri https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.ps1 -OutFile install.ps1
+Get-Content install.ps1 | Out-Host
+.\install.ps1
+```
+
+Overrides: `-InstallDir` / `LOMUS_INSTALL_DIR` (default: `%LOCALAPPDATA%\Programs\lomus\bin`) and `-NoModifyPath` / `LOMUS_NO_MODIFY_PATH=1` (skip deduplicated User `PATH` updates).
 
 ## Artifact & Manifest Contract
 
@@ -58,6 +99,7 @@ Shared across the CLI release pipeline (`#77`), installers (`#136`), self-update
 
 - Linux archive: `lomus-v<version>-x86_64-unknown-linux-musl.tar.gz` (contains `lomus` at archive root, mode `0755`)
 - Windows archive: `lomus-v<version>-x86_64-pc-windows-msvc.zip` (contains `lomus.exe` at archive root)
+- Installers: `install.sh` (POSIX `sh`) and `install.ps1` (PowerShell 5.1+), uploaded from `scripts/` in the draft release step before publish
 - `SHA256SUMS.txt`: lowercase `<sha256>  <filename>` entries covering the platform archives
 - `release-manifest.json`: fixed-name manifest served at `releases/latest/download/release-manifest.json`:
   ```json

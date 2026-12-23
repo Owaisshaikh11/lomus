@@ -400,11 +400,27 @@ class ManifestAndVerifyTests(unittest.TestCase):
                     {"name": self.win_name},
                     {"name": "SHA256SUMS.txt"},
                     {"name": "release-manifest.json"},
+                    {"name": "install.sh"},
+                    {"name": "install.ps1"},
                 ]
             }
         )
         res = run_cli("verify-assets", "--tag", "v0.1.0", "--assets-json", good)
         self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+        missing_installer = json.dumps(
+            {
+                "assets": [
+                    {"name": self.linux_name},
+                    {"name": self.win_name},
+                    {"name": "SHA256SUMS.txt"},
+                    {"name": "release-manifest.json"},
+                    {"name": "install.sh"},
+                ]
+            }
+        )
+        res = run_cli("verify-assets", "--tag", "v0.1.0", "--assets-json", missing_installer)
+        self.assertNotEqual(res.returncode, 0)
 
         missing = json.dumps({"assets": [{"name": self.linux_name}]})
         res = run_cli("verify-assets", "--tag", "v0.1.0", "--assets-json", missing)
@@ -417,6 +433,8 @@ class ManifestAndVerifyTests(unittest.TestCase):
                     {"name": self.win_name},
                     {"name": "SHA256SUMS.txt"},
                     {"name": "release-manifest.json"},
+                    {"name": "install.sh"},
+                    {"name": "install.ps1"},
                     {"name": "rogue.bin"},
                 ]
             }
@@ -454,6 +472,8 @@ class ManifestAndVerifyTests(unittest.TestCase):
                     {"name": self.win_name},
                     {"name": "SHA256SUMS.txt"},
                     {"name": "release-manifest.json"},
+                    {"name": "install.sh"},
+                    {"name": "install.ps1"},
                 ]
             }
         )

@@ -46,6 +46,7 @@ TARGETS: dict[str, TargetSpec] = {
 
 CHECKSUMS_FILENAME = "SHA256SUMS.txt"
 MANIFEST_FILENAME = "release-manifest.json"
+INSTALLER_FILENAMES = ("install.sh", "install.ps1")
 
 
 class ReleaseError(ValueError):
@@ -227,6 +228,7 @@ def cmd_verify_assets(args: argparse.Namespace) -> None:
     expected = {spec.archive_name(version) for spec in TARGETS.values()}
     expected.add(CHECKSUMS_FILENAME)
     expected.add(MANIFEST_FILENAME)
+    expected.update(INSTALLER_FILENAMES)
 
     raw_json = sys.stdin.read() if args.assets_json == "-" else args.assets_json
     try:
