@@ -187,26 +187,8 @@ impl FileCredentialStore {
         path: &Path,
         map: &HashMap<String, V>,
     ) -> Result<(), CoreError> {
-        use std::io::Write;
-
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
         let body = serde_json::to_string_pretty(map)?;
-        let tmp_path = path.with_extension("json.tmp");
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut file = opts.open(&tmp_path)?;
-        file.write_all(body.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&tmp_path, path)?;
+        crate::fs_atomic::write_atomic(path, body.as_bytes(), Some(0o600))?;
         Ok(())
     }
 }

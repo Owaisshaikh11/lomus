@@ -8,25 +8,40 @@ license.workspace = true
 name = "lomus"
 path = "src/main.rs"
 
+[features]
+default = []
+no-self-update = []
+
 [dependencies]
 anyhow.workspace = true
+bytes.workspace = true
 chrono.workspace = true
 clap.workspace = true
 crossterm.workspace = true
+flate2.workspace = true
 futures.workspace = true
+hex.workspace = true
 keyring.workspace = true
 lomus-core = { path = "../lomus-core" }
 qrcode.workspace = true
 ratatui.workspace = true
+reqwest.workspace = true
 rfd.workspace = true
+self-replace.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 uuid.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
