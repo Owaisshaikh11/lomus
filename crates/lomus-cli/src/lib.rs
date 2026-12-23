@@ -1,5 +1,7 @@
 mod credentials;
+mod fs_atomic;
 pub mod tui;
+pub mod update;
 
 pub use credentials::{
     DesktopCredentialStore, FileCredentialStore, KeyringError, KeyringPort, OsKeyringPort,
@@ -40,6 +42,11 @@ impl Cli {
     /// Returns `true` when bare `lomus` or `lomus tui` should launch the Desktop TUI.
     pub fn is_tui_command(&self) -> bool {
         matches!(self.command, None | Some(Command::Tui { .. }))
+    }
+
+    /// Returns `true` when `lomus update` was requested (dispatches before data-dir/SQLite init).
+    pub fn is_update_command(&self) -> bool {
+        matches!(self.command, Some(Command::Update { .. }))
     }
 
     /// Returns `true` when `lomus tui --welcome` was requested to replay onboarding.
@@ -143,6 +150,17 @@ pub enum Command {
         #[arg(long)]
         no_tailscale_fallback: bool,
     },
+    /// Check for or install the latest stable `lomus` release.
+    Update {
+        /// Check for updates without downloading or replacing the installed binary.
+        /// Exit codes: 0 = up-to-date, 10 = update available, 1 = error.
+        #[arg(long)]
+        check: bool,
+
+        /// Emit machine-readable JSON for `--check`.
+        #[arg(long, requires = "check")]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -231,6 +249,34 @@ where
     run_with_confirm(cli, opts, confirm).await
 }
 
+/// Output and exit code returned by [`run_with_exit`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliOutput {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: u8,
+}
+
+/// Executes a parsed [`Cli`] command and returns stdout, stderr, and an explicit exit code
+/// without invoking `std::process::exit`.
+pub async fn run_with_exit(cli: Cli) -> Result<CliOutput> {
+    if let Some(Command::Update { check, json }) = cli.command {
+        let opts = update::UpdateOptions::for_cli(cli.data_dir, check);
+        let out = update::run_update_command(&opts, check, json).await;
+        return Ok(CliOutput {
+            stdout: out.stdout,
+            stderr: out.stderr,
+            exit_code: out.exit_code,
+        });
+    }
+    let stdout = run_with_options(cli, CliRunOptions::default()).await?;
+    Ok(CliOutput {
+        stdout,
+        stderr: String::new(),
+        exit_code: update::EXIT_OK,
+    })
+}
+
 /// Executes a parsed [`Cli`] command.
 pub async fn run(cli: Cli) -> Result<String> {
     run_with_options(cli, CliRunOptions::default()).await
@@ -255,6 +301,20 @@ async fn run_with_confirm_opt(
     confirm: Option<&(dyn Fn(&SeedReconcileSummary) -> bool + Send + Sync)>,
 ) -> Result<String> {
     let explicit_data_dir = cli.data_dir.is_some();
+    if let Some(Command::Update { check, json }) = cli.command {
+        let update_opts = update::UpdateOptions::for_cli(cli.data_dir, check);
+        let out = update::run_update_command(&update_opts, check, json).await;
+        if out.exit_code == update::EXIT_OK {
+            return Ok(out.stdout);
+        }
+        let detail = if !out.stderr.is_empty() {
+            out.stderr
+        } else {
+            out.stdout
+        };
+        anyhow::bail!("{detail}");
+    }
+
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
     fs::create_dir_all(&data_dir)
         .with_context(|| format!("failed to create data directory {}", data_dir.display()))?;
@@ -573,6 +633,9 @@ async fn run_with_confirm_opt(
                 .context("failed listening for ctrl-c")?;
             session.shutdown().await;
             Ok(format!("Stopped LAN P2P server on {local_addr}"))
+        }
+        Command::Update { .. } => {
+            unreachable!("Command::Update is dispatched before data_dir and SQLite initialization")
         }
     }
 }
