@@ -24,12 +24,17 @@ jobs:
       SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Run static checks (fmt, purity, clippy ban, glossary)
         run: ./scripts/check.sh --pre-commit
+      - name: Test release helper script
+        run: python3 -m unittest discover -s scripts -p 'test_release.py' -v
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -177,7 +182,7 @@ jobs:
           key: ${{ matrix.target }}
       - name: Build single-binary lomus
         run: cargo build --release --target ${{ matrix.target }} -p lomus-cli --locked
-      - name: Verify static linkage and zero GTK3 dependency (Linux musl)
+      - name: Verify static linkage and zero GTK/GLib dependency (Linux musl)
         if: runner.os == 'Linux'
         run: |
           bin="target/${{ matrix.target }}/release/${{ matrix.bin }}"

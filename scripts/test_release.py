@@ -55,9 +55,10 @@ All notable changes to this project will be documented in this file.
 """
 
 
-def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+def run_cli(*args: str, stdin_text: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
+        input=stdin_text,
         text=True,
         capture_output=True,
         check=False,
@@ -422,6 +423,50 @@ class ManifestAndVerifyTests(unittest.TestCase):
         )
         res = run_cli("verify-assets", "--tag", "v0.1.0", "--assets-json", extra)
         self.assertNotEqual(res.returncode, 0)
+
+    def test_manifest_rejects_stray_output_named_files_when_outputs_elsewhere(self) -> None:
+        stray_sums = self.dist / "SHA256SUMS.txt"
+        stray_sums.write_text("rogue\n", encoding="utf-8")
+        res = run_cli(
+            "manifest",
+            "--tag",
+            "v0.1.0",
+            "--repo",
+            "Owaisshaikh11/lomus",
+            "--dist-dir",
+            str(self.dist),
+            "--published-at",
+            "2026-12-23T12:34:56Z",
+            "--sums-out",
+            str(self.dir / "out" / "SHA256SUMS.txt"),
+            "--manifest-out",
+            str(self.dir / "out" / "release-manifest.json"),
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("ERROR:", res.stderr)
+        self.assertIn("SHA256SUMS.txt", res.stderr)
+
+    def test_verify_assets_reads_stdin_and_reports_invalid_json_cleanly(self) -> None:
+        good = json.dumps(
+            {
+                "assets": [
+                    {"name": self.linux_name},
+                    {"name": self.win_name},
+                    {"name": "SHA256SUMS.txt"},
+                    {"name": "release-manifest.json"},
+                ]
+            }
+        )
+        res = run_cli("verify-assets", "--tag", "v0.1.0", "--assets-json", "-", stdin_text=good)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+        for bad in ["{not-json", "[]", json.dumps({"assets": "nope"}), json.dumps({"assets": [{}]})]:
+            with self.subTest(bad=bad):
+                res = run_cli(
+                    "verify-assets", "--tag", "v0.1.0", "--assets-json", "-", stdin_text=bad
+                )
+                self.assertEqual(res.returncode, 1)
+                self.assertIn("ERROR: invalid assets JSON", res.stderr)
 
 
 if __name__ == "__main__":

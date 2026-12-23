@@ -181,10 +181,13 @@ def cmd_manifest(args: argparse.Namespace) -> None:
     published_at = validate_published_at(args.published_at)
 
     expected_archives = {spec.archive_name(version): spec for spec in TARGETS.values()}
+    dist_dir_resolved = args.dist_dir.resolve()
     dist_files = {p.name for p in args.dist_dir.iterdir() if p.is_file()}
-    # Ignore outputs if written into the same dist directory.
-    dist_files.discard(args.sums_out.name)
-    dist_files.discard(args.manifest_out.name)
+    # Ignore outputs only when written directly into the same dist directory.
+    if args.sums_out.parent.resolve() == dist_dir_resolved:
+        dist_files.discard(args.sums_out.name)
+    if args.manifest_out.parent.resolve() == dist_dir_resolved:
+        dist_files.discard(args.manifest_out.name)
 
     missing = sorted(set(expected_archives) - dist_files)
     extra = sorted(dist_files - set(expected_archives))
@@ -225,8 +228,22 @@ def cmd_verify_assets(args: argparse.Namespace) -> None:
     expected.add(CHECKSUMS_FILENAME)
     expected.add(MANIFEST_FILENAME)
 
-    payload = json.loads(args.assets_json)
-    actual_list = [asset["name"] for asset in payload.get("assets", [])]
+    raw_json = sys.stdin.read() if args.assets_json == "-" else args.assets_json
+    try:
+        payload = json.loads(raw_json)
+    except json.JSONDecodeError as exc:
+        raise ReleaseError(f"invalid assets JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ReleaseError("invalid assets JSON: expected top-level object")
+    assets = payload.get("assets", [])
+    if not isinstance(assets, list):
+        raise ReleaseError("invalid assets JSON: expected 'assets' list")
+
+    actual_list: list[str] = []
+    for asset in assets:
+        if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
+            raise ReleaseError("invalid assets JSON: each asset must have a string 'name'")
+        actual_list.append(asset["name"])
     actual = set(actual_list)
     if len(actual) != len(actual_list):
         raise ReleaseError(f"duplicate asset names reported: {actual_list}")

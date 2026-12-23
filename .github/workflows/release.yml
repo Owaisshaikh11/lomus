@@ -126,8 +126,9 @@ jobs:
         run: |
           $bin = "target/${{ matrix.target }}/release/${{ matrix.bin }}"
           if (-not (Test-Path $bin)) { throw "Missing $bin" }
-          $actual = (& $bin --version).Trim()
+          $raw = (& $bin --version)
           if ($LASTEXITCODE -ne 0) { throw "Failed to execute $bin --version (exit $LASTEXITCODE)" }
+          $actual = ($raw | Out-String).Trim()
           if ($actual -ne $env:EXPECTED_VERSION) {
             throw "Expected '--version' output '$env:EXPECTED_VERSION', got '$actual'"
           }
@@ -222,8 +223,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
         run: |
-          assets_json="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets)"
-          python3 scripts/release.py verify-assets --tag "$TAG" --assets-json "$assets_json"
+          gh release view "$TAG" --repo "${{ github.repository }}" --json assets \
+            | python3 scripts/release.py verify-assets --tag "$TAG" --assets-json -
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -36,7 +36,7 @@ Before cutting **`v0.1.0`**, verify the following in GitHub repository settings 
    git push origin vX.Y.Z
    ```
 5. **Wait for `.github/workflows/release.yml` to finish**
-   - `validate`: verifies tag is reachable from `origin/main`, matches `^v[0-9]+\.[0-9]+\.[0-9]+$`, matches `Cargo.toml`, and has a non-empty `## [X.Y.Z]` section in `CHANGELOG.md`.
+   - `validate`: verifies tag is reachable from `origin/main`, matches `^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`, matches `Cargo.toml`, and has a non-empty `## [X.Y.Z]` section in `CHANGELOG.md`.
    - `build-cli`: builds static `x86_64-unknown-linux-musl` (`lomus`, zero `NEEDED`, zero GTK/GLib) and `x86_64-pc-windows-msvc` (`lomus.exe`), verifies `--version` prints `lomus X.Y.Z`, and packages archives with the binary at the archive root.
    - `publish`: downloads archives, generates `SHA256SUMS.txt` and `release-manifest.json`, verifies checksums, runs `actions/attest@v4` over both archives + `SHA256SUMS.txt` + `release-manifest.json`, creates a draft release, uploads all assets, verifies the exact draft asset list, and publishes last (`--draft=false --latest`).
 6. **Verify the published release and run a clean smoke test**

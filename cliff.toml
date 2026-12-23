@@ -19,16 +19,15 @@ body = """
 {% set breaking_commits = commits | filter(attribute="breaking", value=true) -%}
 {% if breaking_commits | length > 0 %}
 ### Breaking Changes
-{% for commit in breaking_commits %}
-- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim }}
-{%- if commit.breaking_description %} ({{ commit.breaking_description }}){% endif -%}
+{% for commit in breaking_commits -%}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim }}{% if commit.breaking_description %} ({{ commit.breaking_description }}){% endif %}
 {% endfor %}
 {% endif -%}
 {% for group, commits in commits | filter(attribute="breaking", value=false) | group_by(attribute="group") %}
 ### {{ group | striptags | trim }}
-{% for commit in commits %}
+{% for commit in commits -%}
 - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim }}
-{%- endfor %}
+{% endfor %}
 {% endfor %}
 """
 footer = ""
@@ -37,16 +36,17 @@ trim = true
 [git]
 conventional_commits = true
 filter_unconventional = true
+filter_commits = true
 split_commits = false
 protect_breaking_commits = true
-tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+tag_pattern = "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
 ignore_tags = "^v.*-"
 topo_order = false
 sort_commits = "newest"
 commit_parsers = [
-  { message = "^feat", group = "<!-- 0 -->Added" },
-  { message = "^ux", group = "<!-- 1 -->Changed" },
-  { message = "^fix", group = "<!-- 2 -->Fixed" },
-  { message = "^perf", group = "<!-- 3 -->Performance" },
-  { message = "^(refactor|chore|ci|docs|test|style|build)", skip = true },
+  { message = "^feat(\\(|:|!)", group = "<!-- 0 -->Added" },
+  { message = "^ux(\\(|:|!)", group = "<!-- 1 -->Changed" },
+  { message = "^fix(\\(|:|!)", group = "<!-- 2 -->Fixed" },
+  { message = "^perf(\\(|:|!)", group = "<!-- 3 -->Performance" },
+  { message = "^(refactor|chore|ci|docs|test|style|build)(\\(|:|!)", skip = true },
 ]
