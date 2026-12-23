@@ -1,0 +1,232 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "android-v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  validate:
+    name: Validate Tag, Version & Changelog
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Verify tag commit is reachable from origin/main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "ERROR: release tag commit $GITHUB_SHA is not reachable from origin/main" >&2
+            exit 1
+          fi
+      - name: Validate SemVer tag, Cargo.toml version, and CHANGELOG.md section
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 scripts/release.py validate \
+            --tag "$TAG" \
+            --cargo-toml Cargo.toml \
+            --changelog CHANGELOG.md \
+            --notes-out release-notes.md >> "$GITHUB_OUTPUT"
+      - name: Upload extracted release notes
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  build-cli:
+    name: Build CLI (${{ matrix.target }})
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            bin: lomus
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: lomus.exe
+    runs-on: ${{ matrix.os }}
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install musl-tools (Linux static target)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Build release lomus binary
+        run: cargo build --release --target ${{ matrix.target }} -p lomus-cli --bin lomus --locked
+      - name: Verify static linkage, zero GTK/GLib, and --version (Linux musl)
+        if: runner.os == 'Linux'
+        env:
+          EXPECTED_VERSION: lomus ${{ needs.validate.outputs.version }}
+        run: |
+          bin="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          test -f "$bin"
+          readelf_out="$(readelf -d "$bin")"
+          if printf '%s\n' "$readelf_out" | grep -q 'NEEDED'; then
+            echo "ERROR: expected static musl binary with no dynamic NEEDED entries" >&2
+            printf '%s\n' "$readelf_out" >&2
+            exit 1
+          fi
+          tree_out="$(cargo tree -p lomus-cli --target ${{ matrix.target }})"
+          if printf '%s\n' "$tree_out" | grep -E '(^| )(gtk(-?[0-9]+)?-sys|gtk3|gtk4|glib-sys|gobject-sys) '; then
+            echo "ERROR: forbidden GTK/GLib dependency found in ${{ matrix.target }}" >&2
+            exit 1
+          fi
+          actual_version="$("./$bin" --version)"
+          if [ "$actual_version" != "$EXPECTED_VERSION" ]; then
+            echo "ERROR: expected '--version' output '$EXPECTED_VERSION', got '$actual_version'" >&2
+            exit 1
+          fi
+          ls -lh "$bin"
+      - name: Package Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/release.py package \
+            --target "${{ matrix.target }}" \
+            --version "${{ needs.validate.outputs.version }}" \
+            --binary "target/${{ matrix.target }}/release/${{ matrix.bin }}" \
+            --out-dir dist
+      - name: Verify Windows binary and --version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          EXPECTED_VERSION: lomus ${{ needs.validate.outputs.version }}
+        run: |
+          $bin = "target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          if (-not (Test-Path $bin)) { throw "Missing $bin" }
+          $actual = (& $bin --version).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Failed to execute $bin --version (exit $LASTEXITCODE)" }
+          if ($actual -ne $env:EXPECTED_VERSION) {
+            throw "Expected '--version' output '$env:EXPECTED_VERSION', got '$actual'"
+          }
+          Get-Item $bin | Select-Object Name, Length
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/release.py package `
+            --target "${{ matrix.target }}" `
+            --version "${{ needs.validate.outputs.version }}" `
+            --binary "target/${{ matrix.target }}/release/${{ matrix.bin }}" `
+            --out-dir dist
+          if ($LASTEXITCODE -ne 0) { throw "Packaging failed (exit $LASTEXITCODE)" }
+      - name: Upload packaged archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # Future #78: add a build-android job here (signing + apksigner verify + versionCode guard),
+  # add it to publish.needs, and extend scripts/release.py manifest/verify-assets with the
+  # optional "android" block in release-manifest.json.
+
+  publish:
+    name: Attest & Publish GitHub Release
+    needs:
+      - validate
+      - build-cli
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Download platform archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: dist
+          merge-multiple: true
+      - name: Download release notes
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: notes
+      - name: Generate SHA256SUMS.txt and release-manifest.json
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          published_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          python3 scripts/release.py manifest \
+            --tag "$TAG" \
+            --repo "${{ github.repository }}" \
+            --dist-dir dist \
+            --published-at "$published_at" \
+            --sums-out dist/SHA256SUMS.txt \
+            --manifest-out dist/release-manifest.json
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          cat dist/release-manifest.json
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/lomus-${{ needs.validate.outputs.tag }}-x86_64-unknown-linux-musl.tar.gz
+            dist/lomus-${{ needs.validate.outputs.tag }}-x86_64-pc-windows-msvc.zip
+            dist/SHA256SUMS.txt
+            dist/release-manifest.json
+      # Immutable Releases ordering: draft -> upload all assets -> verify -> publish last.
+      - name: Create draft release and upload all assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --repo "${{ github.repository }}" \
+            --draft \
+            --verify-tag \
+            --title "$TAG" \
+            --notes-file notes/release-notes.md \
+            "dist/lomus-${TAG}-x86_64-unknown-linux-musl.tar.gz" \
+            "dist/lomus-${TAG}-x86_64-pc-windows-msvc.zip" \
+            "dist/SHA256SUMS.txt" \
+            "dist/release-manifest.json"
+      - name: Verify draft release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          assets_json="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets)"
+          python3 scripts/release.py verify-assets --tag "$TAG" --assets-json "$assets_json"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          gh release edit "$TAG" --repo "${{ github.repository }}" --draft=false --latest

@@ -157,10 +157,10 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            bin: lomus-cli
+            bin: lomus
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bin: lomus-cli.exe
+            bin: lomus.exe
     runs-on: ${{ matrix.os }}
     env:
       SQLX_OFFLINE: "true"
@@ -175,7 +175,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - name: Build single-binary lomus-cli
+      - name: Build single-binary lomus
         run: cargo build --release --target ${{ matrix.target }} -p lomus-cli --locked
       - name: Verify static linkage and zero GTK3 dependency (Linux musl)
         if: runner.os == 'Linux'
