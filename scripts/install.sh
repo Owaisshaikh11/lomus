@@ -379,6 +379,7 @@ print_status() {
 }
 
 escape_dquote() {
+    # shellcheck disable=SC2016 # Literal $ and backtick patterns for sed, not expansion.
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g; s/`/\\`/g'
 }
 
@@ -614,6 +615,7 @@ main() {
 
     print_status ok "Installed" "$dest_bin"
     update_path_profile "$install_dir"
+    # shellcheck disable=SC2016 # Literal backticks around command name, not command substitution.
     printf '\nNext: run `lomus` to set up your first Device.\n'
 }
 
