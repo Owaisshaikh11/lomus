@@ -32,7 +32,10 @@ URL params are shareable & reload-stable:
 
 ## Files
 
-- `index.html` — self-contained interactive comparison studio
+- `brand-board.html` — **Final Brand Mood Board** locking `1A (Pinch L)`, `Funnel Display 700 (-0.036em)`, `Tri-Device Conduit`, `Mono Light` / `Mono Dark` + subtle `Cobalt Peek`, WCAG ratios, lockups, Android adaptive suite, typography specimen, reference lineage & Do/Don't guardrails
+- `BRAND_SHEET.md` — authoritative Markdown identity specification & handoff doc for `/to-spec` and `#152`
+- `build_brand_board.py` — mood board HTML builder reading `assets.json` (computes WCAG contrast ratios directly at build time)
+- `index.html` — self-contained interactive 12-mark comparison studio
 - `wordmark-lab.html` — focused **1A (Pinch L) + Tri-Device Conduit** wordmark & SIL OFL-1.1 font pairing lab (8 live webfonts vs. baseline `Tight Lowercase` SVG)
 - `build_assets.py` — parametric SVG geometry generator (exact arc fillets, concentric offsets, zero clipPaths)
 - `build_html.py` — HTML studio builder reading `assets.json`
