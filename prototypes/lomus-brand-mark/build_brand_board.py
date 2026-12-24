@@ -1068,33 +1068,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     .motif-card-bot strong { display: block; font-family: var(--font-display); font-size: 18px; letter-spacing: -0.02em; }
     .motif-card-bot span { font-size: 12px; opacity: 0.78; }
 
-    /* 07 Reference Lineage */
-    .refs-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-left: 1px solid var(--border);
-      border-top: 1px solid var(--border);
-      background: var(--surface);
-    }
-    .ref-card {
-      border-right: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-    }
-    .ref-img-wrap {
-      aspect-ratio: 4 / 3;
-      background: var(--surface-alt);
-      overflow: hidden;
-      border-bottom: 1px solid var(--border);
-    }
-    .ref-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .ref-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 5px; }
-    .ref-file { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
-    .ref-body strong { font-size: 13px; font-weight: 600; }
-    .ref-body p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.48; }
-
-    /* 08 Do / Don't */
+    /* 07 Do / Don't */
     .dodont-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1186,7 +1160,7 @@ HTML_TEMPLATE = r"""<!doctype html>
       .hero-pair { grid-template-columns: 1fr; }
       .hero-card.light { border-right: 0; border-bottom: 1px solid var(--border); }
       .span-8, .span-4, .span-6 { grid-column: span 12; }
-      .ratio-strip, .refs-grid, .dodont-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ratio-strip, .dodont-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .motif-grid { grid-template-columns: 1fr; }
       .motif-card { border-right: 0; border-bottom: 1px solid var(--border); }
       .motif-card:last-child { border-bottom: 0; }
@@ -1195,7 +1169,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     @media (max-width: 680px) {
       main { padding: 0 14px; }
       .topbar { padding: 10px 14px; }
-      .ratio-strip, .refs-grid, .dodont-grid { grid-template-columns: 1fr; }
+      .ratio-strip, .dodont-grid { grid-template-columns: 1fr; }
       .android-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .geom-specs { grid-template-columns: 1fr; }
     }
@@ -1223,6 +1197,7 @@ HTML_TEMPLATE = r"""<!doctype html>
         <span class="swatch-dot" aria-hidden="true"></span>Cobalt Peek
       </button>
       <button type="button" class="pill-btn" id="safe-toggle" aria-pressed="false">Safe Zones</button>
+      <a class="pill-btn" href="typography-lab.html">Typography Lab</a>
       <a class="pill-btn" href="BRAND_SHEET.md">BRAND_SHEET.md</a>
       <a class="pill-btn" href="wordmark-lab.html">Wordmark Lab</a>
       <a class="pill-btn" href="index.html">12-Mark Studio</a>
@@ -1651,57 +1626,11 @@ HTML_TEMPLATE = r"""<!doctype html>
       </div>
     </section>
 
-    <!-- 07 REFERENCE LINEAGE -->
-    <section class="board-section" aria-labelledby="refs-title">
-      <div class="sec-head">
-        <div>
-          <div class="sec-kicker"><span class="idx">07</span> / Reference Lineage</div>
-          <h2 class="sec-title" id="refs-title">How the 4 References Shaped the Locked System</h2>
-        </div>
-        <p class="sec-desc">Source inspiration images archived in <code>prototypes/lomus-brand-mark/refs/</code> from brief #150.</p>
-      </div>
-
-      <div class="refs-grid">
-        <figure class="ref-card" style="margin:0;">
-          <div class="ref-img-wrap"><img src="refs/01-soundaura.jpg" alt="Soundaura branding reference showing rounded tangent mark and curved parallel lines" /></div>
-          <figcaption class="ref-body">
-            <span class="ref-file">refs/01-soundaura.jpg</span>
-            <strong>Primary DNA → 1A &amp; Conduit</strong>
-            <p>Chunky rounded mass meeting a crisp tangent pinch became 1A (Pinch L); parallel curving streams evolved into Tri-Device Conduit.</p>
-          </figcaption>
-        </figure>
-        <figure class="ref-card" style="margin:0;">
-          <div class="ref-img-wrap"><img src="refs/02-monochrome-grid.png" alt="Six monochrome geometric logo marks grid" /></div>
-          <figcaption class="ref-body">
-            <span class="ref-file">refs/02-monochrome-grid.png</span>
-            <strong>Monochrome Discipline</strong>
-            <p>Validated pure single-ink legibility, generous negative-space channels, and staggered parallel rhythm with zero color crutches.</p>
-          </figcaption>
-        </figure>
-        <figure class="ref-card" style="margin:0;">
-          <div class="ref-img-wrap"><img src="refs/03-luvi-wordmark.jpg" alt="LUVI dark geometric wordmark reference" /></div>
-          <figcaption class="ref-body">
-            <span class="ref-file">refs/03-luvi-wordmark.jpg</span>
-            <strong>Dark Poise &amp; Tight Lockup</strong>
-            <p>Informed our obsidian dark mode and tight tracking — translated into flat Funnel Display 700 (-0.036em) without the green glow.</p>
-          </figcaption>
-        </figure>
-        <figure class="ref-card" style="margin:0;">
-          <div class="ref-img-wrap"><img src="refs/04-folded-l.jpg" alt="Slanted folded L monogram reference" /></div>
-          <figcaption class="ref-body">
-            <span class="ref-file">refs/04-folded-l.jpg</span>
-            <strong>Explored &amp; Compared</strong>
-            <p>Inspired Family 3 (Cantilever / Tonearm Lock / Ribbon Fold); upright 1A won for crisper 16px favicon balance and rounded warmth.</p>
-          </figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <!-- 08 DO / DON'T -->
+    <!-- 07 DO / DON'T -->
     <section class="board-section" style="border-bottom:0;" aria-labelledby="dd-title">
       <div class="sec-head">
         <div>
-          <div class="sec-kicker"><span class="idx">08</span> / Guardrails &amp; Anti-Slop Checklist</div>
+          <div class="sec-kicker"><span class="idx">07</span> / Guardrails &amp; Anti-Slop Checklist</div>
           <h2 class="sec-title" id="dd-title">Do / Don't Visual Rules</h2>
         </div>
         <p class="sec-desc">Zero gradients, shadows, glows, headphones, notes, play triangles, or cloud-sync arrows anywhere in Lomus's identity.</p>

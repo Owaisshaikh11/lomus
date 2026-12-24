@@ -233,18 +233,7 @@ The **Desktop TUI** intentionally **retains its existing baked `Monoton` `2×4` 
 
 ---
 
-## 8. Reference Lineage (`refs/`)
-
-| Reference File | What Was Absorbed into Lomus's Final Identity |
-| :--- | :--- |
-| [`refs/01-soundaura.jpg`](refs/01-soundaura.jpg) | Warm chunky single-ink silhouette meeting a crisp tangent pinch node → **`1A (Pinch L)`**; parallel curved stream graphic language → refined into **`Tri-Device Conduit`**. |
-| [`refs/02-monochrome-grid.png`](refs/02-monochrome-grid.png) | Pure single-ink monochrome discipline, stepped parallel ribbon balance, and generous negative-space channels — validating flat readability without color crutches. |
-| [`refs/03-luvi-wordmark.jpg`](refs/03-luvi-wordmark.jpg) | Tight horizontal editorial lockup poise and architectural dark-surface contrast — translated into **`Funnel Display 700 (-0.036em)`** on warm paper & obsidian (minus the green glow). |
-| [`refs/04-folded-l.jpg`](refs/04-folded-l.jpg) | Reinforced the sculptural `L` monogram silhouette confidence and solid-mass presence, though Lomus chose the upright rounded tangent balance of `1A` over the slanted hollow fold for tiny-size and favicon durability. |
-
----
-
-## 9. Handoff Notes for `/to-spec` & Issue `#152`
+## 8. Handoff Notes for `/to-spec` & Issue `#152`
 
 - **Issue `#152` ("Curate website visual system, motion language & quiet toggle"):**
   - Adopt the exact `Mono Light`, `Mono Dark`, and `Cobalt Peek` tokens in Section 2 directly as CSS custom properties.
