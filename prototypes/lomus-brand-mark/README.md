@@ -33,8 +33,10 @@ URL params are shareable & reload-stable:
 ## Files
 
 - `index.html` — self-contained interactive comparison studio
+- `wordmark-lab.html` — focused **1A (Pinch L) + Tri-Device Conduit** wordmark & SIL OFL-1.1 font pairing lab (8 live webfonts vs. baseline `Tight Lowercase` SVG)
 - `build_assets.py` — parametric SVG geometry generator (exact arc fillets, concentric offsets, zero clipPaths)
 - `build_html.py` — HTML studio builder reading `assets.json`
+- `build_wordmark_lab.py` — font pairing lab builder reading `assets.json`
 - `assets.json` — generated SVG path dataset
 - `svg/` — exported standalone monochrome `.svg` files (`marks/`, `wordmarks/`, `motifs/`)
 - `refs/` — the 4 owner reference images from `#150`
