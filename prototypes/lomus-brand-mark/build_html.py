@@ -300,12 +300,136 @@ HTML = r"""<!doctype html>
       transition: transform 200ms var(--ease);
     }
     .card-stage:hover svg.hero-mark { transform: scale(1.04); }
-    .stage-grid-toggle .card-stage {
+    .stage-grid-toggle .card-stage,
+    .stage-grid-toggle .zoom-box,
+    .stage-grid-toggle .cmp-row.grid-target,
+    .stage-grid-toggle .hero-sim {
       background-image:
-        linear-gradient(to right, rgba(127,127,127,0.13) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(127,127,127,0.13) 1px, transparent 1px);
+        linear-gradient(to right, rgba(127,127,127,0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(127,127,127,0.16) 1px, transparent 1px);
       background-size: 16.5px 16.5px;
       background-position: center;
+    }
+
+    /* Quick How-to-Pick guide & live combo strip */
+    .guide-wrap {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 36px;
+    }
+    .guide-steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid var(--border);
+    }
+    .guide-step {
+      padding: 16px 18px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .guide-step:last-child { border-right: 0; }
+    .guide-step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .guide-step-title {
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.01em;
+    }
+    .guide-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2px 7px;
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .guide-badge.opt {
+      color: var(--muted);
+      border-color: var(--border);
+    }
+    .guide-step p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .guide-jump {
+      align-self: flex-start;
+      margin-top: auto;
+      padding: 3px 0;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+      border: 0;
+      border-bottom: 1px solid var(--border-strong);
+    }
+    .guide-jump:hover { border-bottom-color: var(--accent); color: var(--accent); }
+    .combo-bar {
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--bg);
+    }
+    .combo-summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .combo-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--mark-primary);
+    }
+    .combo-lockup svg.cm { width: 22px; height: 22px; flex-shrink: 0; }
+    .combo-lockup svg.cw { height: 13px; width: auto; flex-shrink: 0; }
+    .combo-kv {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .combo-kv strong { color: var(--ink); font-weight: 600; }
+    .combo-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    #section-marks, #section-wordmarks, #section-motifs {
+      scroll-margin-top: 88px;
+    }
+    .req-pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      margin-left: 8px;
+      vertical-align: middle;
+      border: 1px solid var(--border-strong);
+      letter-spacing: 0.03em;
+    }
+    .req-pill.opt { color: var(--muted); border-color: var(--border); }
+    .section-desc {
+      margin: 6px 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+      max-width: 78ch;
     }
 
     .size-strip {
@@ -390,7 +514,10 @@ HTML = r"""<!doctype html>
       flex-direction: column;
       gap: 14px;
       cursor: pointer;
+      transition: background 140ms var(--ease), box-shadow 140ms var(--ease);
     }
+    .wm-card:hover { background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--border-strong); }
+    .wm-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .wm-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface-alt); }
     .wm-preview-box {
       padding: 28px 18px;
@@ -420,8 +547,11 @@ HTML = r"""<!doctype html>
       cursor: pointer;
       display: flex;
       flex-direction: column;
+      transition: background 140ms var(--ease), box-shadow 140ms var(--ease);
     }
-    .motif-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); }
+    .motif-card:hover { background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--border-strong); }
+    .motif-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .motif-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface-alt); }
     .motif-canvas {
       background: var(--bg);
       color: var(--motif-color);
@@ -809,17 +939,73 @@ HTML = r"""<!doctype html>
     }
     .toast.show { opacity: 1; }
 
+    /* Copy / Share Pick modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(11, 14, 20, 0.62);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 580px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-head h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+    .modal-body { padding: 18px; display: grid; gap: 12px; }
+    .modal-body p { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .modal-textarea {
+      width: 100%;
+      min-height: 92px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      resize: vertical;
+    }
+    .modal-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     .hidden { display: none !important; }
 
     @media (max-width: 1080px) {
-      .mark-grid, .split-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mark-grid, .split-3, .guide-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .guide-step:nth-child(2) { border-right: 0; }
+      .guide-step:nth-child(3) { grid-column: span 2; border-top: 1px solid var(--border); }
       .ref-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .col-8, .col-6, .col-4 { grid-column: span 12; }
       .intro { grid-template-columns: 1fr; }
       .intro-meta { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: 12px; }
     }
     @media (max-width: 680px) {
-      .mark-grid, .split-3, .ref-grid { grid-template-columns: 1fr; }
+      .mark-grid, .split-3, .ref-grid, .guide-steps { grid-template-columns: 1fr; }
+      .guide-step { border-right: 0; border-bottom: 1px solid var(--border); }
+      .guide-step:last-child { border-bottom: 0; grid-column: auto; border-top: 0; }
       .android-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .hero-sim { padding: 24px 20px; }
       .hero-lockup { flex-direction: column; align-items: flex-start; gap: 12px; }
@@ -847,7 +1033,7 @@ HTML = r"""<!doctype html>
         <button data-theme="cobalt-light" aria-pressed="false">Cobalt Light</button>
         <button data-theme="cobalt-dark" aria-pressed="false">Cobalt Dark</button>
       </div>
-      <button class="pill-btn" id="grid-toggle" aria-pressed="false">Grid</button>
+      <button type="button" class="pill-btn" id="grid-toggle" aria-pressed="false" title="Toggle construction grid overlay (G)">Grid</button>
     </div>
   </header>
 
@@ -858,14 +1044,32 @@ HTML = r"""<!doctype html>
   </main>
 
   <nav class="switcher-bar" aria-label="Prototype switcher">
-    <button id="prev-mark" title="Previous concept (←)">←</button>
+    <button type="button" id="prev-mark" title="Previous concept (←)">←</button>
     <span class="sw-label" id="sw-label">1A · Pinch L</span>
-    <button id="next-mark" title="Next concept (→)">→</button>
-    <button id="cycle-wm" title="Cycle wordmark (W)">WM: LUVI</button>
-    <button id="cycle-motif" title="Cycle motif">Motif: Stream</button>
-    <button id="copy-pick" class="copy-pick">Copy Pick (0)</button>
+    <button type="button" id="next-mark" title="Next concept (→)">→</button>
+    <button type="button" id="cycle-wm" title="Cycle custom vector wordmark (W)">WM: LUVI-Cut</button>
+    <button type="button" id="cycle-motif" title="Cycle optional brand motif (M)">Motif: Phase S-Stream</button>
+    <button type="button" id="open-pick-modal" title="View or manually copy your pick text">Summary</button>
+    <button type="button" id="copy-pick" class="copy-pick" title="Copy pick summary to clipboard">Copy Pick (1)</button>
   </nav>
-  <div class="toast" id="toast">Copied decision summary to clipboard</div>
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied pick to clipboard</div>
+
+  <div class="modal-backdrop hidden" id="pick-modal" role="dialog" aria-modal="true" aria-labelledby="pick-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="pick-modal-title">Your Brand Pick Summary</h3>
+        <button type="button" class="pill-btn" id="close-pick-modal" aria-label="Close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p id="pick-modal-hint">Select and copy this line, then paste it back in chat to finalize or refine.</p>
+        <textarea class="modal-textarea" id="pick-textarea" readonly aria-label="Brand pick summary"></textarea>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="pill-btn" id="copy-url-btn">Copy Share URL</button>
+        <button type="button" class="pill-btn primary" id="modal-copy-btn">Copy Pick Text</button>
+      </div>
+    </div>
+  </div>
 
   <script>
     const DATA = __ASSETS_JSON__;
@@ -888,7 +1092,7 @@ HTML = r"""<!doctype html>
       if (["mono-light", "mono-dark", "cobalt-light", "cobalt-dark"].includes(p.get("theme"))) state.theme = p.get("theme");
       if (DATA.marks.some(m => m.id === p.get("mark"))) state.markId = p.get("mark");
       if (DATA.wordmarks.some(w => w.id === p.get("wm"))) state.wmId = p.get("wm");
-      if (DATA.motifs.some(m => m.id === p.get("motif"))) state.motifId = p.get("motif");
+      if (p.get("motif") === "none" || DATA.motifs.some(m => m.id === p.get("motif"))) state.motifId = p.get("motif");
       if (p.get("short")) p.get("short").split(",").filter(id => DATA.marks.some(m => m.id === id)).forEach(id => state.shortlist.add(id));
     }
 
@@ -900,12 +1104,19 @@ HTML = r"""<!doctype html>
       p.set("wm", state.wmId);
       p.set("motif", state.motifId);
       if (state.shortlist.size) p.set("short", [...state.shortlist].join(","));
-      history.replaceState(null, "", `?${p.toString()}`);
+      try {
+        history.replaceState(null, "", `?${p.toString()}`);
+      } catch {
+        // Ignore in sandboxed/srcdoc viewers where replaceState is blocked.
+      }
     }
 
+    const NO_MOTIF = { id: "none", name: "None (clean background)", viewBox: "0 0 600 320", svg: "" };
     const getMark = (id = state.markId) => DATA.marks.find(m => m.id === id) || DATA.marks[0];
     const getWm = (id = state.wmId) => DATA.wordmarks.find(w => w.id === id) || DATA.wordmarks[0];
-    const getMotif = (id = state.motifId) => DATA.motifs.find(m => m.id === id) || DATA.motifs[0];
+    const getMotif = (id = state.motifId) => id === "none" ? NO_MOTIF : (DATA.motifs.find(m => m.id === id) || DATA.motifs[0]);
+    const shortWmName = (wm) => wm.name.split(" ")[0];
+    const shortMotifName = (mt) => mt.id === "none" ? "None" : mt.name;
 
     const markSvg = (mark, cls = "", size = null) =>
       `<svg class="${cls}" viewBox="0 0 100 100" fill="currentColor" ${size ? `width="${size}" height="${size}"` : ""} aria-hidden="true">${mark.svg}</svg>`;
@@ -914,9 +1125,17 @@ HTML = r"""<!doctype html>
       `<svg class="${cls}" viewBox="${wm.viewBox}" fill="currentColor" aria-label="${wm.label}">${wm.svg}</svg>`;
 
     const motifSvg = (motif, cls = "") =>
-      `<svg class="${cls}" viewBox="${motif.viewBox}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${motif.svg}</svg>`;
+      motif.id === "none" ? "" : `<svg class="${cls}" viewBox="${motif.viewBox}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${motif.svg}</svg>`;
 
     function isCobalt() { return state.theme.startsWith("cobalt"); }
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove("show"), 2000);
+    }
 
     function toggleShortlist(id) {
       if (state.shortlist.has(id)) state.shortlist.delete(id);
@@ -924,7 +1143,66 @@ HTML = r"""<!doctype html>
       render();
     }
 
+    function setView(view) {
+      state.view = view;
+      render();
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+
+    function buildPickSummary() {
+      const picks = state.shortlist.size ? [...state.shortlist] : [state.markId];
+      const names = picks.map(id => {
+        const x = getMark(id);
+        return `${x.id.toUpperCase()} (${x.name})`;
+      }).join(", ");
+      const motifLabel = state.motifId === "none" ? "None (clean background)" : getMotif().name;
+      return `Lomus #151 Brand Pick — Marks: ${names} | Wordmark: ${getWm().name} | Motif: ${motifLabel} | Last viewed polarity: ${state.theme}`;
+    }
+
+    async function copyText(txt) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(txt);
+          return true;
+        }
+      } catch {
+        // Fall through to execCommand fallback.
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = txt;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+
+    function openPickModal(hint = "Select and copy this line, then paste it back in chat to finalize or refine.") {
+      const modal = document.getElementById("pick-modal");
+      const ta = document.getElementById("pick-textarea");
+      document.getElementById("pick-modal-hint").textContent = hint;
+      ta.value = buildPickSummary();
+      modal.classList.remove("hidden");
+      clearTimeout(openPickModal._t);
+      openPickModal._t = setTimeout(() => { ta.focus(); ta.select(); }, 20);
+    }
+
+    function closePickModal() {
+      clearTimeout(openPickModal._t);
+      const ta = document.getElementById("pick-textarea");
+      if (document.activeElement === ta) ta.blur();
+      document.getElementById("pick-modal").classList.add("hidden");
+    }
+
     function renderGallery() {
+      const activeMark = getMark();
       const wm = getWm();
       const motif = getMotif();
       const families = [1, 2, 3, 4].map(f => ({
@@ -938,7 +1216,7 @@ HTML = r"""<!doctype html>
             <h1>Sculptural Hi-Fi marks built to survive 16px.</h1>
             <p>
               Twelve single-ink SVG concepts across four Lomus-native families — judged pure monochrome first,
-              paired with three custom vector wordmarks and three Soundaura-inspired stream motifs.
+              paired with three custom vector wordmarks and three optional Soundaura-inspired stream motifs.
               Click any mark to open the real-size lab (favicons, navbar, hero, README, Android adaptive icon masks).
             </p>
           </div>
@@ -946,10 +1224,56 @@ HTML = r"""<!doctype html>
             <div><span>Canonical tagline</span><strong>“${TAGLINE}”</strong></div>
             <div><span>Palette anchor</span><strong>#F4F2E8 / #0B0E14 / #0755B5</strong></div>
             <div><span>Banned clichés</span><strong>0 notes · 0 headphones · 0 clouds</strong></div>
-            <div><span>Keyboard</span><strong>← → cycle · W wordmark · T polarity</strong></div>
+            <div><span>Keyboard</span><strong>← → marks · W wordmark · M motif · T theme · G grid</strong></div>
           </div>
         </div>
 
+        <section class="guide-wrap" aria-label="How to pick">
+          <div class="guide-steps">
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-title">1. Pick a Logo Mark (Icon)</span>
+                <span class="guide-badge">REQUIRED</span>
+              </div>
+              <p>The standalone symbol (<code>1A–4C</code>) used for favicons, Android app icons, and paired lockups. Star 1–4 favorites to compare them head-to-head, or click any symbol to inspect it in Spotlight Lab.</p>
+              <button type="button" class="guide-jump" data-scroll="#section-marks">Jump to marks ↓</button>
+            </div>
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-title">2. Pick a Wordmark (Logo Text)</span>
+                <span class="guide-badge">FOR LOCKUPS</span>
+              </div>
+              <p>Custom-drawn vector “LOMUS” lettering — <strong>separate from the icon mark</strong>. You pick both and mix-and-match freely: the wordmark pairs beside your chosen icon on the website navbar, hero, README, and OG cards.</p>
+              <button type="button" class="guide-jump" data-scroll="#section-wordmarks">Jump to wordmarks ↓</button>
+            </div>
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-title">3. Pick a Brand Motif (Pattern)</span>
+                <span class="guide-badge opt">OPTIONAL</span>
+              </div>
+              <p>Subtle sweeping line art placed <strong>behind</strong> hero banners, OG social cards, and marketing headers — never inside app icons or favicons. Pick one, or choose “None” for a clean plain background.</p>
+              <button type="button" class="guide-jump" data-scroll="#section-motifs">Jump to motifs ↓</button>
+            </div>
+          </div>
+          <div class="combo-bar">
+            <div class="combo-summary">
+              <div class="combo-lockup" title="Live preview of your selected mark + wordmark lockup">
+                ${markSvg(activeMark, "cm")}
+                ${wmSvg(wm, "cw")}
+              </div>
+              <span class="combo-kv">Active: <strong>${activeMark.id.toUpperCase()} ${activeMark.name}</strong></span>
+              <span class="combo-kv">Wordmark: <strong>${wm.name}</strong></span>
+              <span class="combo-kv">Motif: <strong>${motif.id === "none" ? "None" : motif.name}</strong></span>
+              <span class="combo-kv">Shortlist: <strong>${state.shortlist.size}</strong></span>
+            </div>
+            <div class="combo-actions">
+              <button type="button" class="pill-btn" data-open="${activeMark.id}">Open Spotlight →</button>
+              <button type="button" class="pill-btn primary" data-copy-trigger="1">Copy Pick</button>
+            </div>
+          </div>
+        </section>
+
+        <div id="section-marks"></div>
         ${families.map(f => `
           <section class="family">
             <div class="family-head">
@@ -961,14 +1285,14 @@ HTML = r"""<!doctype html>
                 const starred = state.shortlist.has(m.id);
                 const selected = state.markId === m.id;
                 return `
-                  <article class="mark-card ${selected ? "is-selected" : ""}">
+                  <article class="mark-card ${selected ? "is-selected" : ""}" data-card-mark="${m.id}">
                     <div class="card-top">
                       <span class="card-id">${m.id.toUpperCase()}</span>
                       <div class="card-actions">
-                        <button class="star-btn" data-star="${m.id}" aria-pressed="${starred}">${starred ? "★ Shortlisted" : "☆ Shortlist"}</button>
+                        <button type="button" class="star-btn" data-star="${m.id}" aria-pressed="${starred}">${starred ? "★ Shortlisted" : "☆ Shortlist"}</button>
                       </div>
                     </div>
-                    <div class="card-stage" data-open="${m.id}" title="Open ${m.name} in Spotlight Lab">
+                    <div class="card-stage" data-open="${m.id}" role="button" tabindex="0" title="Open ${m.name} in Spotlight Lab">
                       ${markSvg(m, "hero-mark")}
                     </div>
                     <div class="size-strip">
@@ -1000,7 +1324,7 @@ HTML = r"""<!doctype html>
                         ${markSvg(m, "mini-m")}
                         ${wmSvg(wm, "mini-w")}
                       </div>
-                      <button class="inspect-btn" data-open="${m.id}">Inspect →</button>
+                      <button type="button" class="inspect-btn" data-open="${m.id}">Inspect →</button>
                     </div>
                   </article>
                 `;
@@ -1009,21 +1333,24 @@ HTML = r"""<!doctype html>
           </section>
         `).join("")}
 
-        <section class="family">
+        <section class="family" id="section-wordmarks">
           <div class="family-head">
-            <h2>Custom Vector Wordmarks</h2>
-            <span class="family-note">Click any wordmark to pair globally across all cards &amp; lockups</span>
+            <h2>Custom Vector Wordmarks <span class="req-pill">REQUIRED FOR LOCKUPS</span></h2>
+            <span class="family-note">Click any wordmark card to pair it globally with every icon</span>
           </div>
+          <p class="section-desc">
+            A <strong>wordmark</strong> is the custom-drawn “LOMUS” text logo (pure SVG paths — zero font dependency). It is <strong>separate from the icon mark</strong> above: pick one wordmark to sit beside your chosen icon in navbars, hero banners, the GitHub README, and OG cards.
+          </p>
           <div class="split-3">
             ${DATA.wordmarks.map(w => `
-              <div class="wm-card ${state.wmId === w.id ? "is-active" : ""}" data-wm="${w.id}">
+              <div class="wm-card ${state.wmId === w.id ? "is-active" : ""}" data-wm="${w.id}" role="button" tabindex="0" aria-pressed="${state.wmId === w.id}">
                 <div style="display:flex;justify-content:space-between;align-items:baseline;">
                   <strong>${w.name}</strong>
-                  <span class="ref-tag">${state.wmId === w.id ? "ACTIVE" : "SELECT"}</span>
+                  <span class="ref-tag">${state.wmId === w.id ? "✓ ACTIVE" : "CLICK TO SELECT"}</span>
                 </div>
                 <div class="wm-preview-box">${wmSvg(w)}</div>
                 <div class="wm-paired">
-                  ${markSvg(getMark(), "pm")}
+                  ${markSvg(activeMark, "pm")}
                   ${wmSvg(w, "pw")}
                 </div>
                 <p class="card-copy">${w.note}</p>
@@ -1032,17 +1359,23 @@ HTML = r"""<!doctype html>
           </div>
         </section>
 
-        <section class="family">
+        <section class="family" id="section-motifs">
           <div class="family-head">
-            <h2>Brand Graphic Motifs (Hero · OG · README)</h2>
-            <span class="family-note">Click any motif to preview behind Spotlight Hero &amp; OG cards</span>
+            <h2>Brand Graphic Motifs <span class="req-pill opt">OPTIONAL</span></h2>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="family-note">Background art behind Heroes &amp; OG cards</span>
+              <button type="button" class="star-btn" data-motif="none" aria-pressed="${state.motifId === "none"}">${state.motifId === "none" ? "✓ None selected" : "Use none"}</button>
+            </div>
           </div>
+          <p class="section-desc">
+            Motifs are decorative background textures (inspired by Soundaura’s sweeping lines) used softly behind website hero sections and social cards — <strong>not</strong> inside the app icon or favicon. Click one to preview it in Spotlight Lab, or click <strong>Use none</strong> if you prefer clean flat surfaces.
+          </p>
           <div class="split-3">
             ${DATA.motifs.map(mt => `
-              <div class="motif-card ${state.motifId === mt.id ? "is-active" : ""}" data-motif="${mt.id}">
+              <div class="motif-card ${state.motifId === mt.id ? "is-active" : ""}" data-motif="${mt.id}" role="button" tabindex="0" aria-pressed="${state.motifId === mt.id}">
                 <div class="motif-canvas">${motifSvg(mt)}</div>
                 <div class="motif-meta">
-                  <h3>${mt.name} ${state.motifId === mt.id ? "· Active" : ""}</h3>
+                  <h3>${mt.name} ${state.motifId === mt.id ? "· ✓ Active" : ""}</h3>
                   <p>${mt.note}</p>
                 </div>
               </div>
@@ -1256,37 +1589,44 @@ HTML = r"""<!doctype html>
     }
 
     function renderCompare() {
-      const ids = state.shortlist.size >= 2
-        ? [...state.shortlist].slice(0, 4)
-        : ["1a", "2a", "3b", "4a"];
-      const wm = getWm();
+      const defaults = ["1a", "2a", "3b", "4a"];
       const usingDefaults = state.shortlist.size < 2;
+      const ids = usingDefaults
+        ? [...new Set([...state.shortlist, ...defaults])].slice(0, 4)
+        : [...state.shortlist].slice(0, 4);
+      const wm = getWm();
 
       const html = `
         <div class="spot-head">
           <div>
             <h2>Side-by-Side Showdown</h2>
             <p>${usingDefaults
-              ? "Showing 1 standout pick from each family (1A, 2A, 3B, 4A). Star 2–4 marks in the Gallery to compare your exact shortlist here."
+              ? (state.shortlist.size === 1
+                ? `Showing your starred mark (${ids[0].toUpperCase()}) alongside standout picks from the other families. Star 1–3 more marks in Gallery to compare only your shortlist.`
+                : "Showing 1 standout pick from each family (1A, 2A, 3B, 4A). Star 2–4 marks in the Gallery to compare your exact shortlist here.")
               : `Comparing your ${ids.length} shortlisted marks head-to-head across real surfaces.`}</p>
           </div>
-          <button class="pill-btn" data-view="gallery">← Edit Shortlist</button>
+          <button type="button" class="pill-btn" data-view="gallery">← Edit Shortlist</button>
         </div>
 
         <div class="compare-grid">
           ${ids.map(id => {
             const m = getMark(id);
+            const starred = state.shortlist.has(m.id);
             return `
               <div class="compare-col">
                 <div class="card-top">
                   <span class="card-id">${m.id.toUpperCase()} · ${m.name}</span>
-                  <button class="inspect-btn" data-open="${m.id}">Lab</button>
+                  <div class="card-actions">
+                    <button type="button" class="star-btn" data-star="${m.id}" aria-pressed="${starred}">${starred ? "★" : "☆"}</button>
+                    <button type="button" class="inspect-btn" data-open="${m.id}">Lab</button>
+                  </div>
                 </div>
-                <div class="cmp-row light">
+                <div class="cmp-row light grid-target">
                   <span style="color:${isCobalt() ? "#0755b5" : "#11151b"};display:flex;">${markSvg(m, "", 96)}</span>
                   <small>Hero Light</small>
                 </div>
-                <div class="cmp-row dark">
+                <div class="cmp-row dark grid-target">
                   <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "", 96)}</span>
                   <small>Hero Dark</small>
                 </div>
@@ -1320,10 +1660,10 @@ HTML = r"""<!doctype html>
       document.documentElement.dataset.theme = state.theme;
       document.body.classList.toggle("stage-grid-toggle", state.showGrid);
 
-      document.querySelectorAll("[data-view]").forEach(btn => {
+      document.querySelectorAll("button[data-view]").forEach(btn => {
         if (btn.closest(".seg")) btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view));
       });
-      document.querySelectorAll("[data-theme]").forEach(btn => {
+      document.querySelectorAll("button[data-theme]").forEach(btn => {
         btn.setAttribute("aria-pressed", String(btn.dataset.theme === state.theme));
       });
       document.getElementById("grid-toggle").setAttribute("aria-pressed", String(state.showGrid));
@@ -1337,8 +1677,8 @@ HTML = r"""<!doctype html>
       const motif = getMotif();
       document.getElementById("topbar-mark").innerHTML = markSvg(m, "", 24);
       document.getElementById("sw-label").textContent = `${m.id.toUpperCase()} · ${m.name}`;
-      document.getElementById("cycle-wm").textContent = `WM: ${wm.id}`;
-      document.getElementById("cycle-motif").textContent = `Motif: ${motif.id}`;
+      document.getElementById("cycle-wm").textContent = `WM: ${shortWmName(wm)}`;
+      document.getElementById("cycle-motif").textContent = `Motif: ${shortMotifName(motif)}`;
       document.getElementById("copy-pick").textContent = `Copy Pick (${state.shortlist.size || 1})`;
 
       if (state.view === "gallery") renderGallery();
@@ -1352,18 +1692,24 @@ HTML = r"""<!doctype html>
       const idx = DATA.marks.findIndex(m => m.id === state.markId);
       state.markId = DATA.marks[(idx + delta + DATA.marks.length) % DATA.marks.length].id;
       render();
+      if (state.view === "gallery") {
+        const card = document.querySelector(`[data-card-mark="${state.markId}"]`);
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     }
 
     function cycleWm() {
       const idx = DATA.wordmarks.findIndex(w => w.id === state.wmId);
       state.wmId = DATA.wordmarks[(idx + 1) % DATA.wordmarks.length].id;
       render();
+      showToast(`Wordmark: ${getWm().name}`);
     }
 
     function cycleMotif() {
-      const idx = DATA.motifs.findIndex(m => m.id === state.motifId);
-      state.motifId = DATA.motifs[(idx + 1) % DATA.motifs.length].id;
+      const order = [...DATA.motifs.map(m => m.id), "none"];
+      state.motifId = order[(order.indexOf(state.motifId) + 1) % order.length];
       render();
+      showToast(`Motif: ${getMotif().name}`);
     }
 
     function cycleTheme() {
@@ -1373,45 +1719,71 @@ HTML = r"""<!doctype html>
     }
 
     async function copyPick() {
-      const picks = state.shortlist.size ? [...state.shortlist] : [state.markId];
-      const names = picks.map(id => {
-        const x = getMark(id);
-        return `${x.id.toUpperCase()} (${x.name})`;
-      }).join(", ");
-      const txt = `Lomus #151 Brand Pick — Marks: ${names} | Wordmark: ${getWm().name} | Motif: ${getMotif().name} | Last viewed polarity: ${state.theme}`;
-      try {
-        await navigator.clipboard.writeText(txt);
-      } catch {
-        prompt("Copy your brand pick:", txt);
+      const txt = buildPickSummary();
+      const ok = await copyText(txt);
+      if (ok) {
+        showToast("Copied pick summary to clipboard");
+      } else {
+        openPickModal("Your browser blocked automatic clipboard access — press Ctrl/Cmd+C to copy your pick below.");
       }
-      const toast = document.getElementById("toast");
-      toast.classList.add("show");
-      clearTimeout(copyPick._t);
-      copyPick._t = setTimeout(() => toast.classList.remove("show"), 1800);
     }
 
     document.addEventListener("click", (e) => {
+      if (e.target.id === "pick-modal") { closePickModal(); return; }
+      if (e.target.closest("#close-pick-modal")) { closePickModal(); return; }
+      if (e.target.closest("#open-pick-modal")) { openPickModal(); return; }
+      if (e.target.closest("#modal-copy-btn")) {
+        const ta = document.getElementById("pick-textarea");
+        ta.focus();
+        ta.select();
+        copyText(ta.value).then(ok => showToast(ok ? "Copied pick summary to clipboard" : "Text selected — press Ctrl/Cmd+C"));
+        return;
+      }
+      if (e.target.closest("#copy-url-btn")) {
+        copyText(location.href).then(ok => showToast(ok ? "Copied share URL to clipboard" : "Could not access clipboard"));
+        return;
+      }
+      const scrollBtn = e.target.closest("[data-scroll]");
+      if (scrollBtn) {
+        const target = document.querySelector(scrollBtn.dataset.scroll);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      if (e.target.closest("[data-copy-trigger]")) { copyPick(); return; }
+      const starBtn = e.target.closest("button[data-star]");
+      if (starBtn) { toggleShortlist(starBtn.dataset.star); return; }
       const openBtn = e.target.closest("[data-open]");
       if (openBtn) {
         state.markId = openBtn.dataset.open;
-        state.view = "spotlight";
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        render();
+        setView("spotlight");
         return;
       }
-      const starBtn = e.target.closest("[data-star]");
-      if (starBtn) { toggleShortlist(starBtn.dataset.star); return; }
-      const viewBtn = e.target.closest("[data-view]");
-      if (viewBtn) { state.view = viewBtn.dataset.view; render(); return; }
-      const themeBtn = e.target.closest("[data-theme]");
+      const viewBtn = e.target.closest("button[data-view]");
+      if (viewBtn) { setView(viewBtn.dataset.view); return; }
+      const themeBtn = e.target.closest("button[data-theme]");
       if (themeBtn) { state.theme = themeBtn.dataset.theme; render(); return; }
-      const markBtn = e.target.closest("[data-mark]");
+      const markBtn = e.target.closest("button[data-mark]");
       if (markBtn) { state.markId = markBtn.dataset.mark; render(); return; }
       const wmBtn = e.target.closest("[data-wm]");
-      if (wmBtn) { state.wmId = wmBtn.dataset.wm; render(); return; }
+      if (wmBtn) {
+        state.wmId = wmBtn.dataset.wm;
+        render();
+        showToast(`Wordmark: ${getWm().name}`);
+        return;
+      }
       const motifBtn = e.target.closest("[data-motif]");
-      if (motifBtn) { state.motifId = motifBtn.dataset.motif; render(); return; }
-      if (e.target.closest("#grid-toggle")) { state.showGrid = !state.showGrid; render(); return; }
+      if (motifBtn) {
+        state.motifId = motifBtn.dataset.motif;
+        render();
+        showToast(`Motif: ${getMotif().name}`);
+        return;
+      }
+      if (e.target.closest("#grid-toggle")) {
+        state.showGrid = !state.showGrid;
+        render();
+        showToast(state.showGrid ? "Construction grid ON" : "Construction grid OFF");
+        return;
+      }
       if (e.target.closest("#safe-toggle")) { state.showSafeZone = !state.showSafeZone; render(); return; }
       if (e.target.closest("#prev-mark")) { stepMark(-1); return; }
       if (e.target.closest("#next-mark")) { stepMark(1); return; }
@@ -1421,13 +1793,29 @@ HTML = r"""<!doctype html>
     });
 
     document.addEventListener("keydown", (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const modalOpen = !document.getElementById("pick-modal").classList.contains("hidden");
+      if (e.key === "Escape") {
+        if (modalOpen) { closePickModal(); return; }
+        if (state.view !== "gallery") { setView("gallery"); return; }
+      }
+      if (modalOpen) return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if ((e.key === "Enter" || e.key === " ") && document.activeElement?.matches("[data-open], [data-wm], [data-motif]")) {
+        e.preventDefault();
+        document.activeElement.click();
+        return;
+      }
       if (e.key === "ArrowLeft") { stepMark(-1); }
       else if (e.key === "ArrowRight") { stepMark(1); }
       else if (e.key === "w" || e.key === "W") { cycleWm(); }
+      else if (e.key === "m" || e.key === "M") { cycleMotif(); }
       else if (e.key === "t" || e.key === "T") { cycleTheme(); }
-      else if (e.key === "g" || e.key === "G") { state.showGrid = !state.showGrid; render(); }
-      else if (e.key === "Escape" && state.view !== "gallery") { state.view = "gallery"; render(); }
+      else if (e.key === "g" || e.key === "G") {
+        state.showGrid = !state.showGrid;
+        render();
+        showToast(state.showGrid ? "Construction grid ON" : "Construction grid OFF");
+      }
     });
 
     readUrl();

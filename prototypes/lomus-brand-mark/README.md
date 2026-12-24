@@ -18,16 +18,17 @@ URL params are shareable & reload-stable:
 - `?theme=mono-light|mono-dark|cobalt-light|cobalt-dark`
 - `?mark=1a..4c`
 - `?wm=luvi|chamfer|soundaura`
-- `?motif=stream|conduit|horizon`
+- `?motif=stream|conduit|horizon|none`
 - `?short=1b,2c,3a,4b`
 
 ## Keyboard shortcuts
 
 - `←` / `→` — cycle marks
 - `W` — cycle wordmark (`LUVI-Cut` / `Chamfered Hi-Fi` / `Tight Lowercase`)
+- `M` — cycle optional brand motif (`Phase S-Stream` / `Tri-Device Conduit` / `Groove Horizon` / `None`)
 - `T` — cycle polarity (`Mono Light` / `Mono Dark` / `Cobalt Light` / `Cobalt Dark`)
-- `G` — toggle construction grid overlay in Gallery
-- `Esc` — return to Gallery
+- `G` — toggle construction grid overlay
+- `Esc` — close pick summary modal or return to Gallery
 
 ## Files
 

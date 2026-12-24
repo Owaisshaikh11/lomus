@@ -289,12 +289,136 @@
       transition: transform 200ms var(--ease);
     }
     .card-stage:hover svg.hero-mark { transform: scale(1.04); }
-    .stage-grid-toggle .card-stage {
+    .stage-grid-toggle .card-stage,
+    .stage-grid-toggle .zoom-box,
+    .stage-grid-toggle .cmp-row.grid-target,
+    .stage-grid-toggle .hero-sim {
       background-image:
-        linear-gradient(to right, rgba(127,127,127,0.13) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(127,127,127,0.13) 1px, transparent 1px);
+        linear-gradient(to right, rgba(127,127,127,0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(127,127,127,0.16) 1px, transparent 1px);
       background-size: 16.5px 16.5px;
       background-position: center;
+    }
+
+    /* Quick How-to-Pick guide & live combo strip */
+    .guide-wrap {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 36px;
+    }
+    .guide-steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid var(--border);
+    }
+    .guide-step {
+      padding: 16px 18px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .guide-step:last-child { border-right: 0; }
+    .guide-step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .guide-step-title {
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.01em;
+    }
+    .guide-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2px 7px;
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .guide-badge.opt {
+      color: var(--muted);
+      border-color: var(--border);
+    }
+    .guide-step p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .guide-jump {
+      align-self: flex-start;
+      margin-top: auto;
+      padding: 3px 0;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+      border: 0;
+      border-bottom: 1px solid var(--border-strong);
+    }
+    .guide-jump:hover { border-bottom-color: var(--accent); color: var(--accent); }
+    .combo-bar {
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--bg);
+    }
+    .combo-summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .combo-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--mark-primary);
+    }
+    .combo-lockup svg.cm { width: 22px; height: 22px; flex-shrink: 0; }
+    .combo-lockup svg.cw { height: 13px; width: auto; flex-shrink: 0; }
+    .combo-kv {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .combo-kv strong { color: var(--ink); font-weight: 600; }
+    .combo-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    #section-marks, #section-wordmarks, #section-motifs {
+      scroll-margin-top: 88px;
+    }
+    .req-pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      margin-left: 8px;
+      vertical-align: middle;
+      border: 1px solid var(--border-strong);
+      letter-spacing: 0.03em;
+    }
+    .req-pill.opt { color: var(--muted); border-color: var(--border); }
+    .section-desc {
+      margin: 6px 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+      max-width: 78ch;
     }
 
     .size-strip {
@@ -379,7 +503,10 @@
       flex-direction: column;
       gap: 14px;
       cursor: pointer;
+      transition: background 140ms var(--ease), box-shadow 140ms var(--ease);
     }
+    .wm-card:hover { background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--border-strong); }
+    .wm-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .wm-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface-alt); }
     .wm-preview-box {
       padding: 28px 18px;
@@ -409,8 +536,11 @@
       cursor: pointer;
       display: flex;
       flex-direction: column;
+      transition: background 140ms var(--ease), box-shadow 140ms var(--ease);
     }
-    .motif-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); }
+    .motif-card:hover { background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--border-strong); }
+    .motif-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .motif-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface-alt); }
     .motif-canvas {
       background: var(--bg);
       color: var(--motif-color);
@@ -798,17 +928,73 @@
     }
     .toast.show { opacity: 1; }
 
+    /* Copy / Share Pick modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(11, 14, 20, 0.62);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 580px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-head h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+    .modal-body { padding: 18px; display: grid; gap: 12px; }
+    .modal-body p { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .modal-textarea {
+      width: 100%;
+      min-height: 92px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      resize: vertical;
+    }
+    .modal-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     .hidden { display: none !important; }
 
     @media (max-width: 1080px) {
-      .mark-grid, .split-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mark-grid, .split-3, .guide-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .guide-step:nth-child(2) { border-right: 0; }
+      .guide-step:nth-child(3) { grid-column: span 2; border-top: 1px solid var(--border); }
       .ref-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .col-8, .col-6, .col-4 { grid-column: span 12; }
       .intro { grid-template-columns: 1fr; }
       .intro-meta { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: 12px; }
     }
     @media (max-width: 680px) {
-      .mark-grid, .split-3, .ref-grid { grid-template-columns: 1fr; }
+      .mark-grid, .split-3, .ref-grid, .guide-steps { grid-template-columns: 1fr; }
+      .guide-step { border-right: 0; border-bottom: 1px solid var(--border); }
+      .guide-step:last-child { border-bottom: 0; grid-column: auto; border-top: 0; }
       .android-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .hero-sim { padding: 24px 20px; }
       .hero-lockup { flex-direction: column; align-items: flex-start; gap: 12px; }
@@ -836,7 +1022,7 @@
         <button data-theme="cobalt-light" aria-pressed="false">Cobalt Light</button>
         <button data-theme="cobalt-dark" aria-pressed="false">Cobalt Dark</button>
       </div>
-      <button class="pill-btn" id="grid-toggle" aria-pressed="false">Grid</button>
+      <button type="button" class="pill-btn" id="grid-toggle" aria-pressed="false" title="Toggle construction grid overlay (G)">Grid</button>
     </div>
   </header>
 
@@ -847,14 +1033,32 @@
   </main>
 
   <nav class="switcher-bar" aria-label="Prototype switcher">
-    <button id="prev-mark" title="Previous concept (←)">←</button>
+    <button type="button" id="prev-mark" title="Previous concept (←)">←</button>
     <span class="sw-label" id="sw-label">1A · Pinch L</span>
-    <button id="next-mark" title="Next concept (→)">→</button>
-    <button id="cycle-wm" title="Cycle wordmark (W)">WM: LUVI</button>
-    <button id="cycle-motif" title="Cycle motif">Motif: Stream</button>
-    <button id="copy-pick" class="copy-pick">Copy Pick (0)</button>
+    <button type="button" id="next-mark" title="Next concept (→)">→</button>
+    <button type="button" id="cycle-wm" title="Cycle custom vector wordmark (W)">WM: LUVI-Cut</button>
+    <button type="button" id="cycle-motif" title="Cycle optional brand motif (M)">Motif: Phase S-Stream</button>
+    <button type="button" id="open-pick-modal" title="View or manually copy your pick text">Summary</button>
+    <button type="button" id="copy-pick" class="copy-pick" title="Copy pick summary to clipboard">Copy Pick (1)</button>
   </nav>
-  <div class="toast" id="toast">Copied decision summary to clipboard</div>
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied pick to clipboard</div>
+
+  <div class="modal-backdrop hidden" id="pick-modal" role="dialog" aria-modal="true" aria-labelledby="pick-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="pick-modal-title">Your Brand Pick Summary</h3>
+        <button type="button" class="pill-btn" id="close-pick-modal" aria-label="Close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p id="pick-modal-hint">Select and copy this line, then paste it back in chat to finalize or refine.</p>
+        <textarea class="modal-textarea" id="pick-textarea" readonly aria-label="Brand pick summary"></textarea>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="pill-btn" id="copy-url-btn">Copy Share URL</button>
+        <button type="button" class="pill-btn primary" id="modal-copy-btn">Copy Pick Text</button>
+      </div>
+    </div>
+  </div>
 
   <script>
     const DATA = {"marks": [{"id": "1a", "family": 1, "familyName": "Bit-Exact Stream", "familyNote": "Soundaura \u00d7 6-mark S-channel", "name": "Pinch L", "concept": "Bold rounded L stem flowing into a low sculpted wave shoulder that kisses the detached right foot at a single razor-sharp tangent pinch.", "why": "Closest spiritual heir to Soundaura: chunky rounded warmth colliding with a crisp tangent node that encodes L + audio pulse.", "ref": "01-soundaura.jpg", "androidBg": "#0755b5", "svg": "<path d=\"M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z\"/><path d=\"M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z\"/>"}, {"id": "1b", "family": 1, "familyName": "Bit-Exact Stream", "familyNote": "Soundaura \u00d7 6-mark S-channel", "name": "Mirror Stream", "concept": "Chunky L base separated by an exact 11-unit concentric negative-space river from its sculpted corner complement \u2014 twin Devices holding identical state.", "why": "Rock-solid square silhouette makes this the strongest 16px favicon and Android adaptive icon anchor in Family 1.", "ref": "02-monochrome-grid.png", "androidBg": "#0d121a", "svg": "<path d=\"M 19 12 L 30 12 A 8 8 0 0 1 38 20 L 38 37 A 22 22 0 0 0 60 59 L 80 59 A 8 8 0 0 1 88 67 L 88 80 A 8 8 0 0 1 80 88 L 24 88 A 12 12 0 0 1 12 76 L 12 19 A 7 7 0 0 1 19 12 Z\"/><path d=\"M 57 12 L 66 12 A 22 22 0 0 1 88 34 L 88 40 A 8 8 0 0 1 80 48 L 60 48 A 11 11 0 0 1 49 37 L 49 20 A 8 8 0 0 1 57 12 Z\"/>"}, {"id": "1c", "family": 1, "familyName": "Bit-Exact Stream", "familyNote": "Soundaura \u00d7 6-mark S-channel", "name": "Split Foot", "concept": "Two stepped, rounded wave arches slicing cleanly along an exact concentric 10-unit curve \u2014 grounded L split by a flowing audio channel.", "why": "High kinetic warmth from the stacked curved blocks in the 6-mark grid while staying unmistakably an L from hero down to nav icon.", "ref": "02-monochrome-grid.png", "androidBg": "#0755b5", "svg": "<path d=\"M 20 12 L 32 12 A 8 8 0 0 1 40 20 L 40 26 A 14 14 0 0 0 54 40 L 68 40 A 7 7 0 0 1 75 47 L 75 48 A 7 7 0 0 1 68 55 L 40 55 A 28 28 0 0 1 12 27 L 12 20 A 8 8 0 0 1 20 12 Z\"/><path d=\"M 12 52.69 A 38 38 0 0 0 40 65 L 81 65 A 7 7 0 0 1 88 72 L 88 81 A 7 7 0 0 1 81 88 L 24 88 A 12 12 0 0 1 12 76 Z\"/>"}, {"id": "2a", "family": 2, "familyName": "Tri-Device Phase Ribbon", "familyNote": "3 equal tracks: Linux \u00b7 Windows \u00b7 Android", "name": "Phase L", "concept": "Three identical-weight concentric rounded L tracks curving around a single geometric origin with staggered harmonic terminal lengths.", "why": "Abstract, crisp expression of Lomus's three equal Devices moving in bit-exact lockstep with zero device-icon clich\u00e9s.", "ref": "01-soundaura.jpg", "androidBg": "#0d121a", "svg": "<path d=\"M 14.4 12.5 L 14.4 43 A 44 44 0 0 0 58.4 87 L 89.5 87\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"9.5\" stroke-linecap=\"butt\"/><path d=\"M 30.1 18.5 L 30.1 43 A 28.3 28.3 0 0 0 58.4 71.3 L 83.5 71.3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"9.5\" stroke-linecap=\"butt\"/><path d=\"M 45.8 25.5 L 45.8 43 A 12.6 12.6 0 0 0 58.4 55.6 L 76.5 55.6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"9.5\" stroke-linecap=\"butt\"/>"}, {"id": "2b", "family": 2, "familyName": "Tri-Device Phase Ribbon", "familyNote": "3 equal tracks: Linux \u00b7 Windows \u00b7 Android", "name": "S-Sync", "concept": "Three equal S-curve ribbons stacked in phase lockstep with stepped right-hand terminals building forward L momentum across the canvas.", "why": "Directly evolves the 6-mark top-right staggered ribbon language into a signature audio-sync waveform with crisp flat architectural cuts.", "ref": "02-monochrome-grid.png", "androidBg": "#0755b5", "svg": "<path d=\"M 13 20 L 30 20 C 49.8 20 46.2 36 66 36 L 67 36\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.2\" stroke-linecap=\"butt\"/><path d=\"M 13 42 L 30 42 C 49.8 42 46.2 58 66 58 L 77 58\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.2\" stroke-linecap=\"butt\"/><path d=\"M 13 64 L 30 64 C 49.8 64 46.2 80 66 80 L 88 80\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.2\" stroke-linecap=\"butt\"/>"}, {"id": "2c", "family": 2, "familyName": "Tri-Device Phase Ribbon", "familyNote": "3 equal tracks: Linux \u00b7 Windows \u00b7 Android", "name": "Concentric L", "concept": "Mass-dominant architectural L block carved by two razor-clean concentric phase grooves \u2014 67% solid ink for effortless tiny-size punch.", "why": "Reads like vintage Braun / Dieter Rams speaker hardware meets vinyl grooves. Unbeatable crispness at 16px and Android monochrome icons.", "ref": "01-soundaura.jpg", "androidBg": "#0d121a", "svg": "<path d=\"M 12.5 12 L 23.5 12 L 23.5 40 A 36.5 36.5 0 0 0 60 76.5 L 88 76.5 L 88 87.5 L 60 87.5 A 47.5 47.5 0 0 1 12.5 40 Z\"/><path d=\"M 28.5 12 L 39.5 12 L 39.5 40 A 20.5 20.5 0 0 0 60 60.5 L 88 60.5 L 88 71.5 L 60 71.5 A 31.5 31.5 0 0 1 28.5 40 Z\"/><path d=\"M 44.5 12 L 55.5 12 L 55.5 40 A 4.5 4.5 0 0 0 60 44.5 L 88 44.5 L 88 55.5 L 60 55.5 A 15.5 15.5 0 0 1 44.5 40 Z\"/>"}, {"id": "3a", "family": 3, "familyName": "Folded Tonearm / Track L", "familyNote": "Owner favorite slanted solid + hollow L", "name": "Cantilever", "concept": "Exact 1:2 forward-slanted solid arm folding into a spacious hollow folded loop, capped by a notched sleeve lip / turntable headshell.", "why": "Faithfully re-engineers the exact tension you loved in the tilted folded L \u2014 solid mass vs. hollow interior \u2014 in pure flat Lomus geometry.", "ref": "04-folded-l.jpg", "androidBg": "#0d121a", "svg": "<path fill-rule=\"evenodd\" d=\"M 10.71 23.78 A 4.5 4.5 0 0 1 15.02 18 L 27.22 18 A 4.5 4.5 0 0 1 31.24 20.49 L 45.59 49.17 A 1.5 1.5 0 0 0 46.93 50 L 73.22 50 A 4.5 4.5 0 0 1 77.24 52.49 L 87.3 72.59 A 6.5 6.5 0 0 1 81.48 82 L 46.9 82 A 7.5 7.5 0 0 1 41.85 80.05 L 24.17 63.98 A 10.5 10.5 0 0 1 21.17 59.18 Z M 47.82 60.63 A 3.2 3.2 0 0 1 50.68 56 L 70.52 56 A 3.2 3.2 0 0 1 73.38 57.77 L 80.18 71.37 A 3.2 3.2 0 0 1 77.32 76 L 57.48 76 A 3.2 3.2 0 0 1 54.62 74.23 Z\"/><path d=\"M 48.31 37.75 A 4 4 0 0 1 51.9 32 L 59.3 32 A 4.5 4.5 0 0 1 62.85 33.73 L 74.98 49.27 A 2 2 0 0 1 73.4 52.5 L 55.5 52.5 Z\"/>"}, {"id": "3b", "family": 3, "familyName": "Folded Tonearm / Track L", "familyNote": "Owner favorite slanted solid + hollow L", "name": "Tonearm Lock", "concept": "Tall forward-leaning solid arm pivoting cleanly into an elongated horizontal stadium hollow loop \u2014 tonearm resting on a flat Playlist track.", "why": "Distills Cantilever down to its boldest possible silhouette: generous hollow interior, sleek horizontal L stance, zero small tabs.", "ref": "04-folded-l.jpg", "androidBg": "#0755b5", "svg": "<path fill-rule=\"evenodd\" d=\"M 15 14 L 26.5 14 A 5.5 5.5 0 0 1 31.3 16.8 L 51.4 54 L 75 54 A 16 16 0 0 1 75 86 L 44 86 A 15 15 0 0 1 30.8 78.1 L 10.2 21.6 A 5.5 5.5 0 0 1 15 14 Z M 56.8 61.2 L 75 61.2 A 8.8 8.8 0 0 1 75 78.8 L 56.8 78.8 A 8.8 8.8 0 0 1 56.8 61.2 Z\"/>"}, {"id": "3c", "family": 3, "familyName": "Folded Tonearm / Track L", "familyNote": "Owner favorite slanted solid + hollow L", "name": "Ribbon Fold", "concept": "Dynamic slanted L stem folding cleanly into a subtly lifted (~10\u00b0) hollow sleeve wing \u2014 flat Playlist folder opening or rising audio crest.", "why": "Most kinetic and distinctive silhouette of Family 3; stands out instantly in a sea of flat square developer logos.", "ref": "04-folded-l.jpg", "androidBg": "#0d121a", "svg": "<path fill-rule=\"evenodd\" d=\"M 11.65 23.74 A 4.5 4.5 0 0 1 15.97 18 L 26.81 18 A 4.5 4.5 0 0 1 31.06 21.01 L 42.43 53.38 A 2 2 0 0 0 44.69 54.68 L 80.65 47.83 A 4.5 4.5 0 0 1 85.9 51.34 L 89.87 70.54 A 5.5 5.5 0 0 1 85.52 77.05 L 37.18 86.32 A 8 8 0 0 1 27.98 80.67 Z M 47.09 65.29 A 2.8 2.8 0 0 1 49.3 61.97 L 76.8 56.72 A 2.8 2.8 0 0 1 80.07 58.89 L 81.81 67.21 A 2.8 2.8 0 0 1 79.6 70.53 L 52.1 75.78 A 2.8 2.8 0 0 1 48.83 73.61 Z\"/>"}, {"id": "4a", "family": 4, "familyName": "Wildcard Sculptural Monogram", "familyNote": "Clever L+O / asymmetric cross / single pulse", "name": "LO Groove", "concept": "Bold rounded L cradling a circular O disc cleanly inside its upper-right pocket with an exact 10-unit negative-space channel \u2014 zero 'b' trap.", "why": "Encodes two letters of Lomus at once with Bauhaus album-sleeve poise, equally crisp in favicon, README, and Android circle mask.", "ref": "01-soundaura.jpg", "androidBg": "#0755b5", "svg": "<path d=\"M 19 12 L 27 12 A 7 7 0 0 1 34 19 L 34 56 A 10 10 0 0 0 44 66 L 81 66 A 7 7 0 0 1 88 73 L 88 81 A 7 7 0 0 1 81 88 L 26 88 A 14 14 0 0 1 12 74 L 12 19 A 7 7 0 0 1 19 12 Z\"/><path fill-rule=\"evenodd\" d=\"M 44 34 A 22 22 0 1 0 88 34 A 22 22 0 1 0 44 34 Z M 57.2 34 A 8.8 8.8 0 1 1 74.8 34 A 8.8 8.8 0 1 1 57.2 34 Z\"/>"}, {"id": "4b", "family": 4, "familyName": "Wildcard Sculptural Monogram", "familyNote": "Clever L+O / asymmetric cross / single pulse", "name": "Wave Pinch", "concept": "Three heavy rounded corner lobes anchored in an unmistakable L around a flowing 10-unit star void, plus a detached top-right Catalog node.", "why": "Reinvents the 6-mark bottom-right pinch cross specifically for Lomus's topology: 3 equal Devices orbiting one clean hub.", "ref": "02-monochrome-grid.png", "androidBg": "#0d121a", "svg": "<path d=\"M 20 12 L 37 12 A 8 8 0 0 1 45 20 L 45 23 A 22 22 0 0 1 23 45 L 20 45 A 8 8 0 0 1 12 37 L 12 20 A 8 8 0 0 1 20 12 Z\"/><path d=\"M 20 55 L 23 55 A 22 22 0 0 1 45 77 L 45 80 A 8 8 0 0 1 37 88 L 20 88 A 8 8 0 0 1 12 80 L 12 63 A 8 8 0 0 1 20 55 Z\"/><path d=\"M 77 55 L 80 55 A 8 8 0 0 1 88 63 L 88 80 A 8 8 0 0 1 80 88 L 63 88 A 8 8 0 0 1 55 80 L 55 77 A 22 22 0 0 1 77 55 Z\"/><path d=\"M 71.5 14.5 A 14 14 0 1 1 71.49 14.5 Z\"/>"}, {"id": "4c", "family": 4, "familyName": "Wildcard Sculptural Monogram", "familyNote": "Clever L+O / asymmetric cross / single pulse", "name": "Monoline Pulse", "concept": "One unbroken constant-weight rounded stroke descending as an L stem, rising into a single crisp audio crest, and exiting cleanly rightward.", "why": "Turns the 6-mark continuous ribbon into an unmistakable signal-flow L \u2014 warm, kinetic, zero trapped spiral.", "ref": "02-monochrome-grid.png", "androidBg": "#0755b5", "svg": "<path d=\"M 15 17 L 15 62 A 18 18 0 0 0 33 80 L 38 80 C 49 80 48 34 59 34 C 70 34 69 80 80 80 L 86 80\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"}], "wordmarks": [{"id": "luvi", "name": "LUVI-Cut Uppercase", "label": "LOMUS", "ref": "03-luvi-wordmark.jpg", "viewBox": "0 0 330 80", "note": "Heavy uniform stroke, flush-cut forward-slanted L spine, rounded stadium O/U/S counters, sculptural M.", "svg": "<path d=\"M 22.02 8.25 L 33.98 8.25 L 21.13 53.24 A 5.5 5.5 0 0 0 26.41 60.25 L 47 60.25 L 47 71.75 L 23.1 71.75 A 14.5 14.5 0 0 1 9.16 53.27 Z\" fill=\"currentColor\"/><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.5\" stroke-linecap=\"butt\" stroke-linejoin=\"round\"><path d=\"M 61 36.77 A 22.77 22.77 0 0 1 83.77 14 L 84.23 14 A 22.77 22.77 0 0 1 107 36.77 L 107 43.23 A 22.77 22.77 0 0 1 84.23 66 L 83.77 66 A 22.77 22.77 0 0 1 61 43.23 Z\"/><path d=\"M 127 71.75 L 127 24 A 10 10 0 0 1 145.3 18.4 L 158 39.5 L 170.7 18.4 A 10 10 0 0 1 189 24 L 189 71.75\"/><path d=\"M 209 8.25 L 209 44 A 22 22 0 0 0 253 44 L 253 8.25\"/><path d=\"M 314 23 A 11 9 0 0 0 303 14 L 289 14 A 13 13 0 0 0 289 40 L 304 40 A 13 13 0 0 1 304 66 L 288 66 A 11 9 0 0 1 277 57\"/></g>"}, {"id": "chamfer", "name": "Chamfered Hi-Fi", "label": "LOMUS", "ref": "03-luvi-wordmark.jpg", "viewBox": "0 0 350 80", "note": "45-degree Braun/Nagra industrial corner cuts with tightened L\u2013O kerning \u2014 razor-sharp beside Phase L or Cantilever.", "svg": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.2\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" stroke-miterlimit=\"3\"><path d=\"M 14 8.4 L 14 55 L 25 66 L 52 66\"/><path d=\"M 83 14 L 103 14 L 116 27 L 116 53 L 103 66 L 83 66 L 70 53 L 70 27 Z\"/><path d=\"M 138 71.6 L 138 14 L 150 14 L 169 45 L 188 14 L 200 14 L 200 71.6\"/><path d=\"M 222 8.4 L 222 53 L 235 66 L 255 66 L 268 53 L 268 8.4\"/><path d=\"M 334 27 L 321 14 L 301 14 L 290 25 L 290 31 L 299 40 L 325 40 L 334 49 L 334 55 L 323 66 L 301 66 L 288 53\"/></g>"}, {"id": "soundaura", "name": "Tight Lowercase", "label": "lomus", "ref": "01-soundaura.jpg", "viewBox": "0 0 280 80", "note": "Warm circular geometric lowercase echoing Soundaura's approachable confidence and crisp horizontal cuts.", "svg": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.4\" stroke-linecap=\"butt\" stroke-linejoin=\"round\"><path d=\"M 14 7 L 14 67.7\"/><path d=\"M 37 45 A 17 17 0 1 0 71 45 A 17 17 0 1 0 37 45 Z\"/><path d=\"M 92 67.7 L 92 22.3 M 92 43.5 A 16.5 16 0 0 1 125 43.5 L 125 67.7 M 125 43.5 A 16.5 16 0 0 1 158 43.5 L 158 67.7\"/><path d=\"M 180 22.3 L 180 46 A 17 16 0 0 0 214 46 L 214 22.3 M 214 46 L 214 67.7\"/><path d=\"M 266 34.5 A 12 7 0 0 0 254 28 L 246 28 A 9.5 8.5 0 0 0 246 45 L 257 45 A 9.5 8.5 0 0 1 257 62 L 246 62 A 12 7 0 0 1 234 55.5\"/></g>"}], "motifs": [{"id": "stream", "name": "Phase S-Stream", "viewBox": "0 0 600 320", "note": "9 equidistant parallel ribbons bending along a lossless S-curve \u2014 ideal for Hero backdrops & OG cards.", "svg": "<path d=\"M 0 152 L 185 152 C 315 152 285 24 415 24 L 600 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7.2\" opacity=\"1\"/><path d=\"M 0 170 L 185 170 C 315 170 285 42 415 42 L 600 42\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 188 L 185 188 C 315 188 285 60 415 60 L 600 60\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 206 L 185 206 C 315 206 285 78 415 78 L 600 78\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 224 L 185 224 C 315 224 285 96 415 96 L 600 96\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7.2\" opacity=\"1\"/><path d=\"M 0 242 L 185 242 C 315 242 285 114 415 114 L 600 114\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 260 L 185 260 C 315 260 285 132 415 132 L 600 132\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 278 L 185 278 C 315 278 285 150 415 150 L 600 150\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 296 L 185 296 C 315 296 285 168 415 168 L 600 168\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7.2\" opacity=\"1\"/>"}, {"id": "conduit", "name": "Tri-Device Conduit", "viewBox": "0 0 600 320", "note": "3 bold primary device tracks flanked by fine concentric guide rails \u2014 ideal for /docs headers & README banners.", "svg": "<path d=\"M 318.0 0 L 318.0 20.0 A 62.0 62.0 0 0 0 380.0 82.0 L 600 82.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 294.0 0 L 294.0 20.0 A 86.0 86.0 0 0 0 380.0 106.0 L 600 106.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 270.0 0 L 270.0 20.0 A 110.0 110.0 0 0 0 380.0 130.0 L 600 130.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.0\" opacity=\"1\"/><path d=\"M 246.0 0 L 246.0 20.0 A 134.0 134.0 0 0 0 380.0 154.0 L 600 154.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 222.0 0 L 222.0 20.0 A 158.0 158.0 0 0 0 380.0 178.0 L 600 178.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 198.0 0 L 198.0 20.0 A 182.0 182.0 0 0 0 380.0 202.0 L 600 202.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.0\" opacity=\"1\"/><path d=\"M 174.0 0 L 174.0 20.0 A 206.0 206.0 0 0 0 380.0 226.0 L 600 226.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 150.0 0 L 150.0 20.0 A 230.0 230.0 0 0 0 380.0 250.0 L 600 250.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 126.0 0 L 126.0 20.0 A 254.0 254.0 0 0 0 380.0 274.0 L 600 274.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.0\" opacity=\"1\"/><path d=\"M 102.0 0 L 102.0 20.0 A 278.0 278.0 0 0 0 380.0 298.0 L 600 298.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 78.0 0 L 78.0 20.0 A 302.0 302.0 0 0 0 380.0 322.0 L 600 322.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/>"}, {"id": "horizon", "name": "Groove Horizon", "viewBox": "0 0 600 320", "note": "Staggered parallel audio-stream bands climbing across the canvas with crisp alternating weight.", "svg": "<path d=\"M 0 80 L 150 80 C 214 80 206 44 270 44 L 600 44\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/><path d=\"M 0 112 L 176 112 C 240 112 232 76 296 76 L 600 76\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.0\" opacity=\"1\"/><path d=\"M 0 144 L 202 144 C 266 144 258 108 322 108 L 600 108\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/><path d=\"M 0 176 L 228 176 C 292 176 284 140 348 140 L 600 140\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.0\" opacity=\"1\"/><path d=\"M 0 208 L 254 208 C 318 208 310 172 374 172 L 600 172\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/><path d=\"M 0 240 L 280 240 C 344 240 336 204 400 204 L 600 204\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.0\" opacity=\"1\"/><path d=\"M 0 272 L 306 272 C 370 272 362 236 426 236 L 600 236\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/>"}]};
@@ -877,7 +1081,7 @@
       if (["mono-light", "mono-dark", "cobalt-light", "cobalt-dark"].includes(p.get("theme"))) state.theme = p.get("theme");
       if (DATA.marks.some(m => m.id === p.get("mark"))) state.markId = p.get("mark");
       if (DATA.wordmarks.some(w => w.id === p.get("wm"))) state.wmId = p.get("wm");
-      if (DATA.motifs.some(m => m.id === p.get("motif"))) state.motifId = p.get("motif");
+      if (p.get("motif") === "none" || DATA.motifs.some(m => m.id === p.get("motif"))) state.motifId = p.get("motif");
       if (p.get("short")) p.get("short").split(",").filter(id => DATA.marks.some(m => m.id === id)).forEach(id => state.shortlist.add(id));
     }
 
@@ -889,12 +1093,19 @@
       p.set("wm", state.wmId);
       p.set("motif", state.motifId);
       if (state.shortlist.size) p.set("short", [...state.shortlist].join(","));
-      history.replaceState(null, "", `?${p.toString()}`);
+      try {
+        history.replaceState(null, "", `?${p.toString()}`);
+      } catch {
+        // Ignore in sandboxed/srcdoc viewers where replaceState is blocked.
+      }
     }
 
+    const NO_MOTIF = { id: "none", name: "None (clean background)", viewBox: "0 0 600 320", svg: "" };
     const getMark = (id = state.markId) => DATA.marks.find(m => m.id === id) || DATA.marks[0];
     const getWm = (id = state.wmId) => DATA.wordmarks.find(w => w.id === id) || DATA.wordmarks[0];
-    const getMotif = (id = state.motifId) => DATA.motifs.find(m => m.id === id) || DATA.motifs[0];
+    const getMotif = (id = state.motifId) => id === "none" ? NO_MOTIF : (DATA.motifs.find(m => m.id === id) || DATA.motifs[0]);
+    const shortWmName = (wm) => wm.name.split(" ")[0];
+    const shortMotifName = (mt) => mt.id === "none" ? "None" : mt.name;
 
     const markSvg = (mark, cls = "", size = null) =>
       `<svg class="${cls}" viewBox="0 0 100 100" fill="currentColor" ${size ? `width="${size}" height="${size}"` : ""} aria-hidden="true">${mark.svg}</svg>`;
@@ -903,9 +1114,17 @@
       `<svg class="${cls}" viewBox="${wm.viewBox}" fill="currentColor" aria-label="${wm.label}">${wm.svg}</svg>`;
 
     const motifSvg = (motif, cls = "") =>
-      `<svg class="${cls}" viewBox="${motif.viewBox}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${motif.svg}</svg>`;
+      motif.id === "none" ? "" : `<svg class="${cls}" viewBox="${motif.viewBox}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${motif.svg}</svg>`;
 
     function isCobalt() { return state.theme.startsWith("cobalt"); }
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove("show"), 2000);
+    }
 
     function toggleShortlist(id) {
       if (state.shortlist.has(id)) state.shortlist.delete(id);
@@ -913,7 +1132,66 @@
       render();
     }
 
+    function setView(view) {
+      state.view = view;
+      render();
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+
+    function buildPickSummary() {
+      const picks = state.shortlist.size ? [...state.shortlist] : [state.markId];
+      const names = picks.map(id => {
+        const x = getMark(id);
+        return `${x.id.toUpperCase()} (${x.name})`;
+      }).join(", ");
+      const motifLabel = state.motifId === "none" ? "None (clean background)" : getMotif().name;
+      return `Lomus #151 Brand Pick — Marks: ${names} | Wordmark: ${getWm().name} | Motif: ${motifLabel} | Last viewed polarity: ${state.theme}`;
+    }
+
+    async function copyText(txt) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(txt);
+          return true;
+        }
+      } catch {
+        // Fall through to execCommand fallback.
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = txt;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+
+    function openPickModal(hint = "Select and copy this line, then paste it back in chat to finalize or refine.") {
+      const modal = document.getElementById("pick-modal");
+      const ta = document.getElementById("pick-textarea");
+      document.getElementById("pick-modal-hint").textContent = hint;
+      ta.value = buildPickSummary();
+      modal.classList.remove("hidden");
+      clearTimeout(openPickModal._t);
+      openPickModal._t = setTimeout(() => { ta.focus(); ta.select(); }, 20);
+    }
+
+    function closePickModal() {
+      clearTimeout(openPickModal._t);
+      const ta = document.getElementById("pick-textarea");
+      if (document.activeElement === ta) ta.blur();
+      document.getElementById("pick-modal").classList.add("hidden");
+    }
+
     function renderGallery() {
+      const activeMark = getMark();
       const wm = getWm();
       const motif = getMotif();
       const families = [1, 2, 3, 4].map(f => ({
@@ -927,7 +1205,7 @@
             <h1>Sculptural Hi-Fi marks built to survive 16px.</h1>
             <p>
               Twelve single-ink SVG concepts across four Lomus-native families — judged pure monochrome first,
-              paired with three custom vector wordmarks and three Soundaura-inspired stream motifs.
+              paired with three custom vector wordmarks and three optional Soundaura-inspired stream motifs.
               Click any mark to open the real-size lab (favicons, navbar, hero, README, Android adaptive icon masks).
             </p>
           </div>
@@ -935,10 +1213,56 @@
             <div><span>Canonical tagline</span><strong>“${TAGLINE}”</strong></div>
             <div><span>Palette anchor</span><strong>#F4F2E8 / #0B0E14 / #0755B5</strong></div>
             <div><span>Banned clichés</span><strong>0 notes · 0 headphones · 0 clouds</strong></div>
-            <div><span>Keyboard</span><strong>← → cycle · W wordmark · T polarity</strong></div>
+            <div><span>Keyboard</span><strong>← → marks · W wordmark · M motif · T theme · G grid</strong></div>
           </div>
         </div>
 
+        <section class="guide-wrap" aria-label="How to pick">
+          <div class="guide-steps">
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-title">1. Pick a Logo Mark (Icon)</span>
+                <span class="guide-badge">REQUIRED</span>
+              </div>
+              <p>The standalone symbol (<code>1A–4C</code>) used for favicons, Android app icons, and paired lockups. Star 1–4 favorites to compare them head-to-head, or click any symbol to inspect it in Spotlight Lab.</p>
+              <button type="button" class="guide-jump" data-scroll="#section-marks">Jump to marks ↓</button>
+            </div>
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-title">2. Pick a Wordmark (Logo Text)</span>
+                <span class="guide-badge">FOR LOCKUPS</span>
+              </div>
+              <p>Custom-drawn vector “LOMUS” lettering — <strong>separate from the icon mark</strong>. You pick both and mix-and-match freely: the wordmark pairs beside your chosen icon on the website navbar, hero, README, and OG cards.</p>
+              <button type="button" class="guide-jump" data-scroll="#section-wordmarks">Jump to wordmarks ↓</button>
+            </div>
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-title">3. Pick a Brand Motif (Pattern)</span>
+                <span class="guide-badge opt">OPTIONAL</span>
+              </div>
+              <p>Subtle sweeping line art placed <strong>behind</strong> hero banners, OG social cards, and marketing headers — never inside app icons or favicons. Pick one, or choose “None” for a clean plain background.</p>
+              <button type="button" class="guide-jump" data-scroll="#section-motifs">Jump to motifs ↓</button>
+            </div>
+          </div>
+          <div class="combo-bar">
+            <div class="combo-summary">
+              <div class="combo-lockup" title="Live preview of your selected mark + wordmark lockup">
+                ${markSvg(activeMark, "cm")}
+                ${wmSvg(wm, "cw")}
+              </div>
+              <span class="combo-kv">Active: <strong>${activeMark.id.toUpperCase()} ${activeMark.name}</strong></span>
+              <span class="combo-kv">Wordmark: <strong>${wm.name}</strong></span>
+              <span class="combo-kv">Motif: <strong>${motif.id === "none" ? "None" : motif.name}</strong></span>
+              <span class="combo-kv">Shortlist: <strong>${state.shortlist.size}</strong></span>
+            </div>
+            <div class="combo-actions">
+              <button type="button" class="pill-btn" data-open="${activeMark.id}">Open Spotlight →</button>
+              <button type="button" class="pill-btn primary" data-copy-trigger="1">Copy Pick</button>
+            </div>
+          </div>
+        </section>
+
+        <div id="section-marks"></div>
         ${families.map(f => `
           <section class="family">
             <div class="family-head">
@@ -950,14 +1274,14 @@
                 const starred = state.shortlist.has(m.id);
                 const selected = state.markId === m.id;
                 return `
-                  <article class="mark-card ${selected ? "is-selected" : ""}">
+                  <article class="mark-card ${selected ? "is-selected" : ""}" data-card-mark="${m.id}">
                     <div class="card-top">
                       <span class="card-id">${m.id.toUpperCase()}</span>
                       <div class="card-actions">
-                        <button class="star-btn" data-star="${m.id}" aria-pressed="${starred}">${starred ? "★ Shortlisted" : "☆ Shortlist"}</button>
+                        <button type="button" class="star-btn" data-star="${m.id}" aria-pressed="${starred}">${starred ? "★ Shortlisted" : "☆ Shortlist"}</button>
                       </div>
                     </div>
-                    <div class="card-stage" data-open="${m.id}" title="Open ${m.name} in Spotlight Lab">
+                    <div class="card-stage" data-open="${m.id}" role="button" tabindex="0" title="Open ${m.name} in Spotlight Lab">
                       ${markSvg(m, "hero-mark")}
                     </div>
                     <div class="size-strip">
@@ -989,7 +1313,7 @@
                         ${markSvg(m, "mini-m")}
                         ${wmSvg(wm, "mini-w")}
                       </div>
-                      <button class="inspect-btn" data-open="${m.id}">Inspect →</button>
+                      <button type="button" class="inspect-btn" data-open="${m.id}">Inspect →</button>
                     </div>
                   </article>
                 `;
@@ -998,21 +1322,24 @@
           </section>
         `).join("")}
 
-        <section class="family">
+        <section class="family" id="section-wordmarks">
           <div class="family-head">
-            <h2>Custom Vector Wordmarks</h2>
-            <span class="family-note">Click any wordmark to pair globally across all cards &amp; lockups</span>
+            <h2>Custom Vector Wordmarks <span class="req-pill">REQUIRED FOR LOCKUPS</span></h2>
+            <span class="family-note">Click any wordmark card to pair it globally with every icon</span>
           </div>
+          <p class="section-desc">
+            A <strong>wordmark</strong> is the custom-drawn “LOMUS” text logo (pure SVG paths — zero font dependency). It is <strong>separate from the icon mark</strong> above: pick one wordmark to sit beside your chosen icon in navbars, hero banners, the GitHub README, and OG cards.
+          </p>
           <div class="split-3">
             ${DATA.wordmarks.map(w => `
-              <div class="wm-card ${state.wmId === w.id ? "is-active" : ""}" data-wm="${w.id}">
+              <div class="wm-card ${state.wmId === w.id ? "is-active" : ""}" data-wm="${w.id}" role="button" tabindex="0" aria-pressed="${state.wmId === w.id}">
                 <div style="display:flex;justify-content:space-between;align-items:baseline;">
                   <strong>${w.name}</strong>
-                  <span class="ref-tag">${state.wmId === w.id ? "ACTIVE" : "SELECT"}</span>
+                  <span class="ref-tag">${state.wmId === w.id ? "✓ ACTIVE" : "CLICK TO SELECT"}</span>
                 </div>
                 <div class="wm-preview-box">${wmSvg(w)}</div>
                 <div class="wm-paired">
-                  ${markSvg(getMark(), "pm")}
+                  ${markSvg(activeMark, "pm")}
                   ${wmSvg(w, "pw")}
                 </div>
                 <p class="card-copy">${w.note}</p>
@@ -1021,17 +1348,23 @@
           </div>
         </section>
 
-        <section class="family">
+        <section class="family" id="section-motifs">
           <div class="family-head">
-            <h2>Brand Graphic Motifs (Hero · OG · README)</h2>
-            <span class="family-note">Click any motif to preview behind Spotlight Hero &amp; OG cards</span>
+            <h2>Brand Graphic Motifs <span class="req-pill opt">OPTIONAL</span></h2>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="family-note">Background art behind Heroes &amp; OG cards</span>
+              <button type="button" class="star-btn" data-motif="none" aria-pressed="${state.motifId === "none"}">${state.motifId === "none" ? "✓ None selected" : "Use none"}</button>
+            </div>
           </div>
+          <p class="section-desc">
+            Motifs are decorative background textures (inspired by Soundaura’s sweeping lines) used softly behind website hero sections and social cards — <strong>not</strong> inside the app icon or favicon. Click one to preview it in Spotlight Lab, or click <strong>Use none</strong> if you prefer clean flat surfaces.
+          </p>
           <div class="split-3">
             ${DATA.motifs.map(mt => `
-              <div class="motif-card ${state.motifId === mt.id ? "is-active" : ""}" data-motif="${mt.id}">
+              <div class="motif-card ${state.motifId === mt.id ? "is-active" : ""}" data-motif="${mt.id}" role="button" tabindex="0" aria-pressed="${state.motifId === mt.id}">
                 <div class="motif-canvas">${motifSvg(mt)}</div>
                 <div class="motif-meta">
-                  <h3>${mt.name} ${state.motifId === mt.id ? "· Active" : ""}</h3>
+                  <h3>${mt.name} ${state.motifId === mt.id ? "· ✓ Active" : ""}</h3>
                   <p>${mt.note}</p>
                 </div>
               </div>
@@ -1245,37 +1578,44 @@
     }
 
     function renderCompare() {
-      const ids = state.shortlist.size >= 2
-        ? [...state.shortlist].slice(0, 4)
-        : ["1a", "2a", "3b", "4a"];
-      const wm = getWm();
+      const defaults = ["1a", "2a", "3b", "4a"];
       const usingDefaults = state.shortlist.size < 2;
+      const ids = usingDefaults
+        ? [...new Set([...state.shortlist, ...defaults])].slice(0, 4)
+        : [...state.shortlist].slice(0, 4);
+      const wm = getWm();
 
       const html = `
         <div class="spot-head">
           <div>
             <h2>Side-by-Side Showdown</h2>
             <p>${usingDefaults
-              ? "Showing 1 standout pick from each family (1A, 2A, 3B, 4A). Star 2–4 marks in the Gallery to compare your exact shortlist here."
+              ? (state.shortlist.size === 1
+                ? `Showing your starred mark (${ids[0].toUpperCase()}) alongside standout picks from the other families. Star 1–3 more marks in Gallery to compare only your shortlist.`
+                : "Showing 1 standout pick from each family (1A, 2A, 3B, 4A). Star 2–4 marks in the Gallery to compare your exact shortlist here.")
               : `Comparing your ${ids.length} shortlisted marks head-to-head across real surfaces.`}</p>
           </div>
-          <button class="pill-btn" data-view="gallery">← Edit Shortlist</button>
+          <button type="button" class="pill-btn" data-view="gallery">← Edit Shortlist</button>
         </div>
 
         <div class="compare-grid">
           ${ids.map(id => {
             const m = getMark(id);
+            const starred = state.shortlist.has(m.id);
             return `
               <div class="compare-col">
                 <div class="card-top">
                   <span class="card-id">${m.id.toUpperCase()} · ${m.name}</span>
-                  <button class="inspect-btn" data-open="${m.id}">Lab</button>
+                  <div class="card-actions">
+                    <button type="button" class="star-btn" data-star="${m.id}" aria-pressed="${starred}">${starred ? "★" : "☆"}</button>
+                    <button type="button" class="inspect-btn" data-open="${m.id}">Lab</button>
+                  </div>
                 </div>
-                <div class="cmp-row light">
+                <div class="cmp-row light grid-target">
                   <span style="color:${isCobalt() ? "#0755b5" : "#11151b"};display:flex;">${markSvg(m, "", 96)}</span>
                   <small>Hero Light</small>
                 </div>
-                <div class="cmp-row dark">
+                <div class="cmp-row dark grid-target">
                   <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "", 96)}</span>
                   <small>Hero Dark</small>
                 </div>
@@ -1309,10 +1649,10 @@
       document.documentElement.dataset.theme = state.theme;
       document.body.classList.toggle("stage-grid-toggle", state.showGrid);
 
-      document.querySelectorAll("[data-view]").forEach(btn => {
+      document.querySelectorAll("button[data-view]").forEach(btn => {
         if (btn.closest(".seg")) btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view));
       });
-      document.querySelectorAll("[data-theme]").forEach(btn => {
+      document.querySelectorAll("button[data-theme]").forEach(btn => {
         btn.setAttribute("aria-pressed", String(btn.dataset.theme === state.theme));
       });
       document.getElementById("grid-toggle").setAttribute("aria-pressed", String(state.showGrid));
@@ -1326,8 +1666,8 @@
       const motif = getMotif();
       document.getElementById("topbar-mark").innerHTML = markSvg(m, "", 24);
       document.getElementById("sw-label").textContent = `${m.id.toUpperCase()} · ${m.name}`;
-      document.getElementById("cycle-wm").textContent = `WM: ${wm.id}`;
-      document.getElementById("cycle-motif").textContent = `Motif: ${motif.id}`;
+      document.getElementById("cycle-wm").textContent = `WM: ${shortWmName(wm)}`;
+      document.getElementById("cycle-motif").textContent = `Motif: ${shortMotifName(motif)}`;
       document.getElementById("copy-pick").textContent = `Copy Pick (${state.shortlist.size || 1})`;
 
       if (state.view === "gallery") renderGallery();
@@ -1341,18 +1681,24 @@
       const idx = DATA.marks.findIndex(m => m.id === state.markId);
       state.markId = DATA.marks[(idx + delta + DATA.marks.length) % DATA.marks.length].id;
       render();
+      if (state.view === "gallery") {
+        const card = document.querySelector(`[data-card-mark="${state.markId}"]`);
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     }
 
     function cycleWm() {
       const idx = DATA.wordmarks.findIndex(w => w.id === state.wmId);
       state.wmId = DATA.wordmarks[(idx + 1) % DATA.wordmarks.length].id;
       render();
+      showToast(`Wordmark: ${getWm().name}`);
     }
 
     function cycleMotif() {
-      const idx = DATA.motifs.findIndex(m => m.id === state.motifId);
-      state.motifId = DATA.motifs[(idx + 1) % DATA.motifs.length].id;
+      const order = [...DATA.motifs.map(m => m.id), "none"];
+      state.motifId = order[(order.indexOf(state.motifId) + 1) % order.length];
       render();
+      showToast(`Motif: ${getMotif().name}`);
     }
 
     function cycleTheme() {
@@ -1362,45 +1708,71 @@
     }
 
     async function copyPick() {
-      const picks = state.shortlist.size ? [...state.shortlist] : [state.markId];
-      const names = picks.map(id => {
-        const x = getMark(id);
-        return `${x.id.toUpperCase()} (${x.name})`;
-      }).join(", ");
-      const txt = `Lomus #151 Brand Pick — Marks: ${names} | Wordmark: ${getWm().name} | Motif: ${getMotif().name} | Last viewed polarity: ${state.theme}`;
-      try {
-        await navigator.clipboard.writeText(txt);
-      } catch {
-        prompt("Copy your brand pick:", txt);
+      const txt = buildPickSummary();
+      const ok = await copyText(txt);
+      if (ok) {
+        showToast("Copied pick summary to clipboard");
+      } else {
+        openPickModal("Your browser blocked automatic clipboard access — press Ctrl/Cmd+C to copy your pick below.");
       }
-      const toast = document.getElementById("toast");
-      toast.classList.add("show");
-      clearTimeout(copyPick._t);
-      copyPick._t = setTimeout(() => toast.classList.remove("show"), 1800);
     }
 
     document.addEventListener("click", (e) => {
+      if (e.target.id === "pick-modal") { closePickModal(); return; }
+      if (e.target.closest("#close-pick-modal")) { closePickModal(); return; }
+      if (e.target.closest("#open-pick-modal")) { openPickModal(); return; }
+      if (e.target.closest("#modal-copy-btn")) {
+        const ta = document.getElementById("pick-textarea");
+        ta.focus();
+        ta.select();
+        copyText(ta.value).then(ok => showToast(ok ? "Copied pick summary to clipboard" : "Text selected — press Ctrl/Cmd+C"));
+        return;
+      }
+      if (e.target.closest("#copy-url-btn")) {
+        copyText(location.href).then(ok => showToast(ok ? "Copied share URL to clipboard" : "Could not access clipboard"));
+        return;
+      }
+      const scrollBtn = e.target.closest("[data-scroll]");
+      if (scrollBtn) {
+        const target = document.querySelector(scrollBtn.dataset.scroll);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      if (e.target.closest("[data-copy-trigger]")) { copyPick(); return; }
+      const starBtn = e.target.closest("button[data-star]");
+      if (starBtn) { toggleShortlist(starBtn.dataset.star); return; }
       const openBtn = e.target.closest("[data-open]");
       if (openBtn) {
         state.markId = openBtn.dataset.open;
-        state.view = "spotlight";
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        render();
+        setView("spotlight");
         return;
       }
-      const starBtn = e.target.closest("[data-star]");
-      if (starBtn) { toggleShortlist(starBtn.dataset.star); return; }
-      const viewBtn = e.target.closest("[data-view]");
-      if (viewBtn) { state.view = viewBtn.dataset.view; render(); return; }
-      const themeBtn = e.target.closest("[data-theme]");
+      const viewBtn = e.target.closest("button[data-view]");
+      if (viewBtn) { setView(viewBtn.dataset.view); return; }
+      const themeBtn = e.target.closest("button[data-theme]");
       if (themeBtn) { state.theme = themeBtn.dataset.theme; render(); return; }
-      const markBtn = e.target.closest("[data-mark]");
+      const markBtn = e.target.closest("button[data-mark]");
       if (markBtn) { state.markId = markBtn.dataset.mark; render(); return; }
       const wmBtn = e.target.closest("[data-wm]");
-      if (wmBtn) { state.wmId = wmBtn.dataset.wm; render(); return; }
+      if (wmBtn) {
+        state.wmId = wmBtn.dataset.wm;
+        render();
+        showToast(`Wordmark: ${getWm().name}`);
+        return;
+      }
       const motifBtn = e.target.closest("[data-motif]");
-      if (motifBtn) { state.motifId = motifBtn.dataset.motif; render(); return; }
-      if (e.target.closest("#grid-toggle")) { state.showGrid = !state.showGrid; render(); return; }
+      if (motifBtn) {
+        state.motifId = motifBtn.dataset.motif;
+        render();
+        showToast(`Motif: ${getMotif().name}`);
+        return;
+      }
+      if (e.target.closest("#grid-toggle")) {
+        state.showGrid = !state.showGrid;
+        render();
+        showToast(state.showGrid ? "Construction grid ON" : "Construction grid OFF");
+        return;
+      }
       if (e.target.closest("#safe-toggle")) { state.showSafeZone = !state.showSafeZone; render(); return; }
       if (e.target.closest("#prev-mark")) { stepMark(-1); return; }
       if (e.target.closest("#next-mark")) { stepMark(1); return; }
@@ -1410,13 +1782,29 @@
     });
 
     document.addEventListener("keydown", (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const modalOpen = !document.getElementById("pick-modal").classList.contains("hidden");
+      if (e.key === "Escape") {
+        if (modalOpen) { closePickModal(); return; }
+        if (state.view !== "gallery") { setView("gallery"); return; }
+      }
+      if (modalOpen) return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if ((e.key === "Enter" || e.key === " ") && document.activeElement?.matches("[data-open], [data-wm], [data-motif]")) {
+        e.preventDefault();
+        document.activeElement.click();
+        return;
+      }
       if (e.key === "ArrowLeft") { stepMark(-1); }
       else if (e.key === "ArrowRight") { stepMark(1); }
       else if (e.key === "w" || e.key === "W") { cycleWm(); }
+      else if (e.key === "m" || e.key === "M") { cycleMotif(); }
       else if (e.key === "t" || e.key === "T") { cycleTheme(); }
-      else if (e.key === "g" || e.key === "G") { state.showGrid = !state.showGrid; render(); }
-      else if (e.key === "Escape" && state.view !== "gallery") { state.view = "gallery"; render(); }
+      else if (e.key === "g" || e.key === "G") {
+        state.showGrid = !state.showGrid;
+        render();
+        showToast(state.showGrid ? "Construction grid ON" : "Construction grid OFF");
+      }
     });
 
     readUrl();
