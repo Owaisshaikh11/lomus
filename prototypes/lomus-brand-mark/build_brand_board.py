@@ -160,7 +160,7 @@ HTML_TEMPLATE = r"""<!doctype html>
   <title>Lomus — Final Brand Mood Board &amp; Identity Spec (#151)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;600;700&family=Funnel+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Geist+Pixel&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #f4f2e8;
@@ -177,9 +177,10 @@ HTML_TEMPLATE = r"""<!doctype html>
       --border-strong: rgba(17, 21, 27, 0.44);
       --safe-line: rgba(217, 63, 11, 0.85);
       --grid-line: rgba(17, 21, 27, 0.09);
-      --font-display: "Funnel Display", "Inter", system-ui, sans-serif;
-      --font-sans: "Inter", "Adwaita Sans", ui-sans-serif, system-ui, sans-serif;
-      --font-mono: "IBM Plex Mono", "JetBrainsMono NF", ui-monospace, monospace;
+      --font-display: "Funnel Display", system-ui, sans-serif;
+      --font-sans: "Funnel Sans", system-ui, sans-serif;
+      --font-mono: "Geist Mono", ui-monospace, monospace;
+      --font-pixel: "Geist Pixel", ui-monospace, monospace;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -991,24 +992,38 @@ HTML_TEMPLATE = r"""<!doctype html>
     }
     .type-h1 {
       font-family: var(--font-display);
-      font-weight: 700;
+      font-weight: 500;
       font-size: clamp(28px, 3vw, 38px);
       line-height: 1.03;
-      letter-spacing: -0.036em;
-      margin: 0 0 8px;
+      letter-spacing: -0.035em;
+      margin: 0;
     }
     .type-h2 {
       font-family: var(--font-display);
-      font-weight: 600;
+      font-weight: 500;
       font-size: 20px;
       letter-spacing: -0.025em;
-      margin: 0;
+      margin: 10px 0 0;
       opacity: 0.85;
     }
+    .type-pixel-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+    .type-px-num {
+      font-family: var(--font-pixel);
+      font-size: 32px;
+      line-height: 1;
+      padding-top: 4px;
+      flex-shrink: 0;
+    }
+    .type-panel.light.cb .type-px-num { color: #0755b5; }
+    .type-panel.dark.cb .type-px-num { color: #559bff; }
     .type-prose {
       margin: 0;
       font-family: var(--font-sans);
-      font-size: 14px;
+      font-size: 15px;
       line-height: 1.62;
       max-width: 58ch;
       opacity: 0.88;
@@ -1221,7 +1236,7 @@ HTML_TEMPLATE = r"""<!doctype html>
           <div><span>Lockup Gap</span><strong>14px @ 40px wordmark / 46px mark</strong></div>
           <div><span>Motif</span><strong>Tri-Device Conduit (never in icons)</strong></div>
           <div><span>Production Rule</span><strong>Outline wordmark to pure SVG paths</strong></div>
-          <div><span>Fonts (OFL-1.1)</span><strong>Funnel Display · Inter · IBM Plex Mono</strong></div>
+          <div><span>Fonts (OFL-1.1)</span><strong>Funnel Display · Funnel Sans · Geist Mono · Geist Pixel</strong></div>
         </div>
       </div>
 
@@ -1289,11 +1304,11 @@ HTML_TEMPLATE = r"""<!doctype html>
               <circle cx="60" cy="62" r="2.7" fill="#d93f0b"/>
               <circle cx="60" cy="62" r="6" fill="none" stroke="#d93f0b" stroke-width="0.7" stroke-dasharray="1.8 1.5"/>
               <line x1="63.5" y1="57" x2="72" y2="38" stroke="#d93f0b" stroke-width="0.65"/>
-              <text x="72" y="34.5" fill="#d93f0b" font-family="IBM Plex Mono, monospace" font-size="4.3" font-weight="500" text-anchor="middle">pinch (60, 62)</text>
+              <text x="72" y="34.5" fill="#d93f0b" font-family="Geist Mono, monospace" font-size="4.3" font-weight="500" text-anchor="middle">pinch (60, 62)</text>
               <!-- Dimensions -->
-              <text x="50" y="-4" fill="currentColor" opacity="0.6" font-family="IBM Plex Mono, monospace" font-size="4" text-anchor="middle">viewBox 0 0 100 100</text>
-              <text x="50" y="96.5" fill="currentColor" opacity="0.6" font-family="IBM Plex Mono, monospace" font-size="4" text-anchor="middle">w = 78 (x: 11–89) · h = 75 (y: 13–88)</text>
-              <text x="50" y="109.5" fill="#d93f0b" opacity="0.86" font-family="IBM Plex Mono, monospace" font-size="3.6" text-anchor="middle">clearspace: ≥ 0.5× mark width on all sides</text>
+              <text x="50" y="-4" fill="currentColor" opacity="0.6" font-family="Geist Mono, monospace" font-size="4" text-anchor="middle">viewBox 0 0 100 100</text>
+              <text x="50" y="96.5" fill="currentColor" opacity="0.6" font-family="Geist Mono, monospace" font-size="4" text-anchor="middle">w = 78 (x: 11–89) · h = 75 (y: 13–88)</text>
+              <text x="50" y="109.5" fill="#d93f0b" opacity="0.86" font-family="Geist Mono, monospace" font-size="3.6" text-anchor="middle">clearspace: ≥ 0.5× mark width on all sides</text>
             </svg>
           </div>
           <div class="anatomy-caption">
@@ -1532,27 +1547,30 @@ HTML_TEMPLATE = r"""<!doctype html>
     <section class="board-section" aria-labelledby="type-title">
       <div class="sec-head">
         <div>
-          <div class="sec-kicker"><span class="idx">05</span> / Ecosystem Typography (100% SIL OFL-1.1)</div>
-          <h2 class="sec-title" id="type-title">Funnel Display · Inter · IBM Plex Mono</h2>
+          <div class="sec-kicker"><span class="idx">05</span> / Ecosystem Typography (Option A · 100% SIL OFL-1.1)</div>
+          <h2 class="sec-title" id="type-title">Cohesive Funnel + Geist Mono &amp; Geist Pixel</h2>
         </div>
-        <p class="sec-desc">Production lockup SVGs outline <code>Lomus</code> in Funnel Display 700 (-0.036em) to pure vector paths for zero font dependency.</p>
+        <p class="sec-desc">Weight <code>500</code> UI headings pair calmly with the locked <code>700 (-0.036em)</code> wordmark (outlined to SVG paths in prod). Single mono only; measured <code>1.33</code> / mobile <code>1.25</code> scale.</p>
       </div>
 
       <div class="type-pair">
         <div class="type-panel light cb">
           <div>
-            <div class="type-label"><span>Funnel Display · 700 / 600</span><span>Mono Light</span></div>
-            <h3 class="type-h1">Your music, bit-exact across every device.</h3>
+            <div class="type-label"><span>Funnel Display · 500 UI (700 Wordmark)</span><span>Mono Light · Geist Pixel</span></div>
+            <div class="type-pixel-row">
+              <span class="type-px-num">01</span>
+              <h3 class="type-h1">Your music, <span style="white-space:nowrap;">bit-exact</span> across every device.</h3>
+            </div>
             <p class="type-h2">Calm multi-device library sync without cloud lock-in.</p>
           </div>
           <div>
-            <div class="type-label"><span>Inter · 400–700</span><span>Body &amp; UI</span></div>
+            <div class="type-label"><span>Funnel Sans · 400–700</span><span>Body, UI &amp; /docs (15px · 1.62)</span></div>
             <p class="type-prose">
               Each <strong>Device</strong> mirrors the same flat <strong>Library Root</strong> of <strong>Playlist</strong> folders. Every <strong>Track</strong> identity lives in the <strong>Catalog</strong> with explicit <strong>Playlist Memberships</strong>, durable <strong>Tombstones</strong> for deletions, and auditable <strong>Sync Conflicts</strong> when offline edits collide inside a <strong>Sync Session</strong>.
             </p>
           </div>
           <div>
-            <div class="type-label"><span>IBM Plex Mono · 400 / 500</span><span>CLI &amp; Metadata</span></div>
+            <div class="type-label"><span>Geist Mono · 400 / 500 (Single Mono)</span><span>CLI &amp; AA Syntax</span></div>
             <pre class="type-mono-box"><span class="accent-tok">$ lomus sync --dry-run</span>
   Device       linux-desk  · Catalog rev 482
   Library Root ~/Music     · 412 Tracks · 9 Playlists
@@ -1562,18 +1580,21 @@ HTML_TEMPLATE = r"""<!doctype html>
 
         <div class="type-panel dark cb">
           <div>
-            <div class="type-label"><span>Funnel Display · 700 / 600</span><span>Mono Dark</span></div>
-            <h3 class="type-h1">Your music, bit-exact across every device.</h3>
+            <div class="type-label"><span>Funnel Display · 500 UI (700 Wordmark)</span><span>Mono Dark · Geist Pixel</span></div>
+            <div class="type-pixel-row">
+              <span class="type-px-num">02</span>
+              <h3 class="type-h1">Your music, <span style="white-space:nowrap;">bit-exact</span> across every device.</h3>
+            </div>
             <p class="type-h2">Calm multi-device library sync without cloud lock-in.</p>
           </div>
           <div>
-            <div class="type-label"><span>Inter · 400–700</span><span>Body &amp; UI</span></div>
+            <div class="type-label"><span>Funnel Sans · 400–700</span><span>Body, UI &amp; /docs (15px · 1.62)</span></div>
             <p class="type-prose">
               Each <strong>Device</strong> mirrors the same flat <strong>Library Root</strong> of <strong>Playlist</strong> folders. Every <strong>Track</strong> identity lives in the <strong>Catalog</strong> with explicit <strong>Playlist Memberships</strong>, durable <strong>Tombstones</strong> for deletions, and auditable <strong>Sync Conflicts</strong> when offline edits collide inside a <strong>Sync Session</strong>.
             </p>
           </div>
           <div>
-            <div class="type-label"><span>IBM Plex Mono · 400 / 500</span><span>CLI &amp; Metadata</span></div>
+            <div class="type-label"><span>Geist Mono · 400 / 500 (Single Mono)</span><span>CLI &amp; AA Syntax</span></div>
             <pre class="type-mono-box"><span class="accent-tok">$ lomus sync --dry-run</span>
   Device       android-ph  · Catalog rev 482
   Library Root /Music      · 412 Tracks · 9 Playlists
@@ -1807,7 +1828,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         const loaded = new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/['"]/g, "")));
-        const wanted = ["Funnel Display", "Inter", "IBM Plex Mono"];
+        const wanted = ["Funnel Display", "Funnel Sans", "Geist Mono", "Geist Pixel"];
         const ok = wanted.filter((w) => loaded.has(w));
         const el = document.getElementById("font-status");
         el.textContent = `Fonts loaded: ${ok.length}/${wanted.length} (${ok.join(" · ") || "fallback"})`;

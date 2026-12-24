@@ -19,9 +19,9 @@ This document is the single source of truth for Lomus's visual identity across w
 | **Brand Motif** | `Tri-Device Conduit` | 3 primary `11px` tracks + 8 concentric `2px` guide rails (`viewBox="0 0 600 320"`). **Never inside favicons or app icons.** | [`svg/motifs/conduit-tri-device-conduit.svg`](svg/motifs/conduit-tri-device-conduit.svg) |
 | **Polarity** | `Mono Light` & `Mono Dark` | First-class dual polarity with consistent **subtle Cobalt Peek** accent (`#0755b5` light / `#559bff` dark) | Section 2 below |
 | **Canonical Tagline** | Verbatim | `"Your music, bit-exact across every device."` | Locked |
-| **Ecosystem Fonts** | `Funnel Display` · `Inter` · `IBM Plex Mono` | 100% **SIL OFL-1.1**; Desktop TUI retains its baked `Monoton` `2×4` Unicode Braille wordmark | Section 3 below |
+| **Ecosystem Fonts** | `Funnel Display` · `Funnel Sans` · `Geist Mono` · `Geist Pixel` | Locked **Option A · Cohesive Funnel** (100% **SIL OFL-1.1**, single mono only); Desktop TUI retains its baked `Monoton` `2×4` Unicode Braille wordmark | Section 3 below |
 
-Companion prototype artifacts on this branch: [`index.html`](index.html) (12-mark studio), [`wordmark-lab.html`](wordmark-lab.html) (font pairing lab), and [`brand-board.html`](brand-board.html) (final mood board).
+Companion prototype artifacts on this branch: [`index.html`](index.html) (12-mark studio), [`wordmark-lab.html`](wordmark-lab.html) (font pairing lab), [`typography-lab.html`](typography-lab.html) (UI typography lab), and [`brand-board.html`](brand-board.html) (final mood board).
 
 ---
 
@@ -93,41 +93,63 @@ All ratios below are computed directly via the W3C relative-luminance formula (n
 
 ---
 
-## 3. Typography System
+## 3. Typography System — Option A: Cohesive Funnel
 
-All ecosystem web/app fonts are **100% SIL Open Font License 1.1** (free for commercial, embedded, and self-hosted use).
+All ecosystem web/app fonts are **100% SIL Open Font License 1.1** (free for commercial, embedded, and self-hosted use). Grounded in the `nualt.fr/en` reverse-engineering audit (`research/inspiration-analysis`), commercial `Yellix` is replaced by `Funnel Display` at calm weight `500` and **strictly one monospace family** (`Geist Mono`) is loaded to avoid dual-mono preload bloat.
 
 | Role | Family | License | Weights | Tracking | CSS Custom Property |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Wordmark** | `Funnel Display` | SIL OFL-1.1 | `700` | `-0.036em` | `--font-display` |
-| **Display Headings (H1–H3)** | `Funnel Display` | SIL OFL-1.1 | `600`, `700` | `-0.025em` to `-0.035em` | `--font-display` |
-| **Body / UI / Docs** | `Inter` | SIL OFL-1.1 | `400`, `500`, `600`, `700` | `-0.01em` to `0` | `--font-sans` |
-| **Code / CLI / Metadata** | `IBM Plex Mono` | SIL OFL-1.1 | `400`, `500` | `0` to `+0.02em` | `--font-mono` |
+| **Wordmark (locked)** | `Funnel Display` | SIL OFL-1.1 | `700` | `-0.036em` | `--font-wordmark` *(outlined SVG in prod)* |
+| **Display Headings (H1–H3)** | `Funnel Display` | SIL OFL-1.1 | `500` *(UI display)* | `-0.035em` (H1) / `-0.028em` (H2) | `--font-display` |
+| **Body / UI / Docs** | `Funnel Sans` | SIL OFL-1.1 | `400`, `500`, `600`, `700` | `0` | `--font-sans` |
+| **Code / CLI / Metadata** | `Geist Mono` | SIL OFL-1.1 | `400`, `500` | `0` to `+0.03em` | `--font-mono` |
+| **Pixel Numerals / Accents** | `Geist Pixel` | SIL OFL-1.1 | `400` *(2 small woff2 subsets)* | `0` | `--font-pixel` *(FAQ `01`/`02`/`03`, stat counters)* |
 
 ```css
 :root {
-  --font-display: "Funnel Display", "Inter", system-ui, sans-serif;
-  --font-sans: "Inter", "Adwaita Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", "JetBrainsMono NF", ui-monospace, monospace;
+  --font-display: "Funnel Display", system-ui, sans-serif;
+  --font-sans: "Funnel Sans", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --font-pixel: "Geist Pixel", ui-monospace, monospace;
+
+  /* Measured modular scale (nualt.fr/en audit) */
+  --type-ratio: 1.33;          /* mobile <= 639px: 1.25 */
+  --text-body: 0.9375rem;      /* 15px desktop; short laptop (<=799px h): 0.875rem (14px); mobile: 1rem (16px) */
+  --text-subhead: 1rem;        /* 16px */
+  --text-control: 0.8125rem;   /* 13px desktop; mobile: 1rem */
 }
 ```
 
-### 3.1 Fluid Scale Guidance
+### 3.1 Fluid Modular Scale (`--type-ratio: 1.33` / Mobile `1.25`)
 
-| Token | Recommended Size | Line Height | Tracking | Font |
+| Token | Formula / Desktop Size | Line Height | Tracking | Font |
 | :--- | :--- | :---: | :---: | :--- |
-| **Hero / Display XL** | `clamp(2.5rem, 5.2vw, 4.5rem)` | `1.02` | `-0.035em` | `Funnel Display 700` |
-| **Section Title (H2)** | `clamp(1.6rem, 2.8vw, 2.4rem)` | `1.08` | `-0.03em` | `Funnel Display 700` |
-| **Card / Subhead (H3)** | `1.125rem` (`18px`) | `1.25` | `-0.025em` | `Funnel Display 600–700` |
-| **Body Prose** | `0.9375rem–1rem` (`15–16px`) | `1.58` | `-0.005em` | `Inter 400` (`max-width: 65ch`) |
-| **UI Control / Label** | `0.8125rem–0.875rem` (`13–14px`) | `1.3` | `0` | `Inter 500–600` |
-| **Meta / Eyebrow / CLI** | `0.6875rem–0.75rem` (`11–12px`) | `1.45` | `+0.02em`–`+0.06em` | `IBM Plex Mono 400–500` |
+| **Hero / Display XL** | `h1 × 1.33` (`~46.9px` base; fluid `clamp(2.15rem, 4.4vw, var(--text-display))`) | `1.03` | `-0.035em` | `Funnel Display 500` |
+| **Section Title (H1/H2)** | `h2 × 1.33` (`~35.3px` / `26.5px`) | `1.08` | `-0.028em` | `Funnel Display 500` |
+| **Card / Subhead (H3)** | `body × 1.33` (`~20.0px`) | `1.22` | `-0.02em` | `Funnel Display 500` |
+| **Body Prose** | `0.9375rem` (`15px`; short `14px`, mobile `16px`) | `1.62` | `0` | `Funnel Sans 400` (`max-width: 65ch`) |
+| **UI Control / Label** | `0.8125rem` (`13px`; touch `< 1024px`: `48px` height) | `1.3` | `0` | `Funnel Sans 500` |
+| **Meta / Eyebrow / CLI** | `body ÷ 1.33` (`~11.3px`–`12.5px`) | `1.55` | `0` to `+0.03em` | `Geist Mono 400–500` |
+| **FAQ / Stat Numerals** | `clamp(2.2rem, 3.6vw, 3.1rem)` (FAQ) / `26px` (stats) | `0.95` | `0` | `Geist Pixel 400` |
 
-### 3.2 Outlined SVG Production Rule
+### 3.2 Verified AA-Passing Code Syntax Tokens (`>= 4.5:1`)
 
-> **Zero font dependency for the logo:** When exporting production lockup SVGs (`lomus-lockup-horizontal*.svg`, `lomus-lockup-stacked*.svg`, README banners, and OG master SVG), convert the live `Lomus` text set in `Funnel Display 700` at `-0.036em` tracking into **pure outlined `<path>` geometry** with no `<text>` elements or font imports. Retain live `Funnel Display` webfont only for page headings and interactive UI chrome.
+Replaces `nualt.fr/en`'s failing GitHub Light tokens on warm cream (`#e36209` `3.07:1`, `#d73a49` `4.03:1`) with verified AA-passing syntax palettes on both polarities:
 
-### 3.3 Desktop TUI Exception
+| Syntax Role | Light (`#ece9dc`) | Ratio | Dark (`#181f2d`) | Ratio |
+| :--- | :--- | :---: | :--- | :---: |
+| **Command / Link** | `#0755b5` | `5.80:1` | `#559bff` | `5.91:1` |
+| **Flags / Identifier** | `#5a32a3` | `7.13:1` | `#c4b5fd` | `8.94:1` |
+| **Strings / Paths** | `#0a5c36` | `6.64:1` | `#6ee7b7` | `10.82:1` |
+| **Numbers / Counts** | `#9a3412` | `6.00:1` | `#fdba74` | `9.78:1` |
+| **Keys / Keywords** | `#9e1c23` | `6.53:1` | `#fca5a5` | `8.69:1` |
+| **Comments / Meta** | `#505863` | `5.92:1` | `#98a3b3` | `6.46:1` |
+
+### 3.3 Outlined SVG Production Rule
+
+> **Zero font dependency for the logo:** When exporting production lockup SVGs (`lomus-lockup-horizontal*.svg`, `lomus-lockup-stacked*.svg`, README banners, and OG master SVG), convert the live `Lomus` text set in `Funnel Display 700` at `-0.036em` tracking into **pure outlined `<path>` geometry** with no `<text>` elements or font imports. Retain live `Funnel Display 500` webfont only for page headings and interactive UI chrome.
+
+### 3.4 Desktop TUI Exception
 
 The **Desktop TUI** intentionally **retains its existing baked `Monoton` `2×4` Unicode Braille wordmark**. Do not replace the TUI Braille header with `Funnel Display` or attempt to rasterize `1A` into terminal Braille blocks.
 
@@ -217,7 +239,7 @@ The **Desktop TUI** intentionally **retains its existing baked `Monoton` `2×4` 
 ### Do
 - Keep `1A (Pinch L)` completely flat, single-ink, and unstroked with crisp outer arcs and the exact `(60, 62)` tangent pinch.
 - Maintain `>= 0.5×` mark width clearspace on all sides.
-- Pair `Funnel Display 700 (-0.036em)` wordmark with `Inter` body prose and `IBM Plex Mono` metadata/CLI.
+- Pair `Funnel Display 700 (-0.036em)` wordmark with **Option A · Cohesive Funnel**: `Funnel Display 500` UI headings, `Funnel Sans` body prose, single `Geist Mono` metadata/CLI, and subtle `Geist Pixel` numerals (`01`, `02`, `03`).
 - Support both `Mono Light` (`#f4f2e8`) and `Mono Dark` (`#0b0e14`) as equal first-class polarities.
 - Keep Cobalt Peek subtle (`#0755b5` on light, `#559bff` on dark) for active accents, focus rings, mark peek, and faint Conduit tints.
 - Convert `Lomus` wordmark text to pure outlined SVG paths for every exported lockup asset.
@@ -236,7 +258,7 @@ The **Desktop TUI** intentionally **retains its existing baked `Monoton` `2×4` 
 ## 8. Handoff Notes for `/to-spec` & Issue `#152`
 
 - **Issue `#152` ("Curate website visual system, motion language & quiet toggle"):**
-  - Adopt the exact `Mono Light`, `Mono Dark`, and `Cobalt Peek` tokens in Section 2 directly as CSS custom properties.
+  - Adopt the exact `Mono Light`, `Mono Dark`, and `Cobalt Peek` tokens in Section 2 and **Option A · Cohesive Funnel** typography + AA syntax tokens in Section 3 directly as CSS custom properties (`color-scheme: light dark`, single monospace only).
   - Pair `1A` + `Lomus` (`Funnel Display 700 -0.036em`) with the flat `1px` architectural grid already proven in [`brand-board.html`](brand-board.html).
   - Keep motion restrained and hardware-inspired (`cubic-bezier(0.22, 1, 0.36, 1)` ease, subtle opacity/transform transitions, full `prefers-reduced-motion` support) — **no bouncy springs, no pulsing glows**.
   - Consider exposing the quiet theme/accent polarity toggle (`Mono Light` / `Mono Dark` + optional pure-mono vs. subtle Cobalt Peek) using the same semantic contrast guarantees documented here.

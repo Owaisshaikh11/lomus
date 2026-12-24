@@ -32,7 +32,7 @@ URL params are shareable & reload-stable:
 
 ## Files
 
-- `brand-board.html` — **Final Brand Mood Board** locking `1A (Pinch L)`, `Funnel Display 700 (-0.036em)`, `Tri-Device Conduit`, `Mono Light` / `Mono Dark` + subtle `Cobalt Peek`, WCAG ratios, lockups, Android adaptive suite, typography specimen & Do/Don't guardrails
+- `brand-board.html` — **Final Brand Mood Board** locking `1A (Pinch L)`, `Funnel Display 700 (-0.036em)` wordmark, **Option A · Cohesive Funnel** UI typography (`Funnel Display 500` · `Funnel Sans` · `Geist Mono` · `Geist Pixel`), `Tri-Device Conduit`, `Mono Light` / `Mono Dark` + subtle `Cobalt Peek`, WCAG ratios, lockups, Android adaptive suite & Do/Don't guardrails
 - `typography-lab.html` — interactive **UI Typography Pairing Lab** (100% SIL OFL-1.1) modeled on `nualt.fr/en`'s measured scale (`--type-ratio: 1.33` / `1.25`), comparing Display headings, Body/UI sans, single Monospace (`IBM Plex Mono` vs. `Geist Mono`), and optional `Geist Pixel` numerals
 - `BRAND_SHEET.md` — authoritative Markdown identity specification & handoff doc for `/to-spec` and `#152`
 - `build_brand_board.py` — mood board HTML builder reading `assets.json` (computes WCAG contrast ratios directly at build time)
