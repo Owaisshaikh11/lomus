@@ -1,0 +1,1426 @@
+<!doctype html>
+<html lang="en" data-theme="mono-light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lomus Brand Mark Prototypes — #151</title>
+  <style>
+    :root {
+      --bg: #f4f2e8;
+      --surface: #faf8f1;
+      --surface-alt: #ece9dc;
+      --ink: #11151b;
+      --muted: #525963;
+      --accent: #11151b;
+      --accent-ink: #f4f2e8;
+      --mark-primary: #11151b;
+      --mark-alt-bg: #0b0e14;
+      --mark-alt-ink: #f4f2e8;
+      --border: rgba(17, 21, 27, 0.16);
+      --border-strong: rgba(17, 21, 27, 0.42);
+      --motif-color: #11151b;
+      --cobalt-band: #0755b5;
+      --cobalt-band-ink: #f4f2e8;
+      --safe-line: rgba(217, 63, 11, 0.72);
+      --sans: "Inter", "Adwaita Sans", "Liberation Sans", ui-sans-serif, system-ui, sans-serif;
+      --mono: "IBM Plex Mono", "JetBrainsMono NF", "Adwaita Mono", ui-monospace, monospace;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-theme="mono-dark"] {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-alt: #181f2d;
+      --ink: #f4f2e8;
+      --muted: #98a3b3;
+      --accent: #f4f2e8;
+      --accent-ink: #0b0e14;
+      --mark-primary: #f4f2e8;
+      --mark-alt-bg: #f4f2e8;
+      --mark-alt-ink: #11151b;
+      --border: rgba(244, 242, 232, 0.16);
+      --border-strong: rgba(244, 242, 232, 0.46);
+      --motif-color: #f4f2e8;
+    }
+
+    html[data-theme="cobalt-light"] {
+      --bg: #f4f2e8;
+      --surface: #faf8f1;
+      --surface-alt: #ebe8db;
+      --ink: #11151b;
+      --muted: #2d5d92;
+      --accent: #0755b5;
+      --accent-ink: #f4f2e8;
+      --mark-primary: #0755b5;
+      --mark-alt-bg: #0755b5;
+      --mark-alt-ink: #f4f2e8;
+      --border: rgba(7, 85, 181, 0.22);
+      --border-strong: rgba(7, 85, 181, 0.65);
+      --motif-color: #0755b5;
+    }
+
+    html[data-theme="cobalt-dark"] {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-alt: #182030;
+      --ink: #f4f2e8;
+      --muted: #8fb4df;
+      --accent: #559bff;
+      --accent-ink: #0b0e14;
+      --mark-primary: #559bff;
+      --mark-alt-bg: #0755b5;
+      --mark-alt-ink: #f4f2e8;
+      --border: rgba(85, 155, 255, 0.24);
+      --border-strong: rgba(85, 155, 255, 0.68);
+      --motif-color: #559bff;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    ::selection { background: var(--accent); color: var(--accent-ink); }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      padding-bottom: 108px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    button:hover { border-color: var(--border-strong); }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Top utility bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand-stub {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .brand-stub svg { width: 24px; height: 24px; color: var(--mark-primary); flex-shrink: 0; }
+    .brand-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
+    .brand-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+    .toolbar-groups {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .seg button {
+      border: 0;
+      border-right: 1px solid var(--border);
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button[aria-pressed="true"] {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .pill-btn {
+      border-radius: 9999px;
+      padding: 6px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface);
+    }
+    .pill-btn.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    /* Main container */
+    main {
+      max-width: 1420px;
+      margin: 0 auto;
+      padding: 28px 24px 40px;
+    }
+
+    .intro {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+      gap: 24px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 32px;
+      align-items: end;
+    }
+    .intro h1 {
+      margin: 0 0 8px;
+      font-size: clamp(28px, 3.6vw, 44px);
+      line-height: 1.04;
+      letter-spacing: -0.03em;
+      font-weight: 700;
+      max-width: 22ch;
+    }
+    .intro p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 62ch;
+      font-size: 14px;
+    }
+    .intro-meta {
+      border-left: 1px solid var(--border);
+      padding-left: 20px;
+      display: grid;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .intro-meta div { display: flex; justify-content: space-between; gap: 12px; }
+    .intro-meta span:first-child { font-family: var(--mono); color: var(--muted); }
+    .intro-meta strong { font-weight: 600; text-align: right; }
+
+    /* Family sections */
+    .family { margin-bottom: 48px; }
+    .family-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-strong);
+      margin-bottom: 0;
+    }
+    .family-head h2 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+      font-weight: 700;
+    }
+    .family-head .family-note {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Architectural 3-col grid with shared crisp borders */
+    .mark-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-left: 1px solid var(--border);
+    }
+
+    .mark-card {
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      transition: background 140ms var(--ease);
+    }
+    .mark-card.is-selected {
+      background: var(--surface-alt);
+      box-shadow: inset 0 0 0 2px var(--accent);
+    }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .card-id { font-weight: 700; letter-spacing: 0.04em; }
+    .card-actions { display: flex; gap: 6px; align-items: center; }
+    .star-btn {
+      border-radius: 9999px;
+      padding: 2px 9px;
+      font-size: 11px;
+      font-family: var(--mono);
+    }
+    .star-btn[aria-pressed="true"] {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .card-stage {
+      display: grid;
+      place-items: center;
+      padding: 36px 24px 28px;
+      cursor: pointer;
+      position: relative;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+    .card-stage svg.hero-mark {
+      width: 132px;
+      height: 132px;
+      color: var(--mark-primary);
+      display: block;
+      transition: transform 200ms var(--ease);
+    }
+    .card-stage:hover svg.hero-mark { transform: scale(1.04); }
+    .stage-grid-toggle .card-stage {
+      background-image:
+        linear-gradient(to right, rgba(127,127,127,0.13) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(127,127,127,0.13) 1px, transparent 1px);
+      background-size: 16.5px 16.5px;
+      background-position: center;
+    }
+
+    .size-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid var(--border);
+    }
+    .size-cell {
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .size-cell.primary { background: var(--surface); color: var(--mark-primary); border-right: 1px solid var(--border); }
+    .size-cell.inverse { background: var(--mark-alt-bg); color: var(--mark-alt-ink); }
+    .size-row { display: flex; align-items: center; gap: 10px; }
+    .size-label { font-family: var(--mono); font-size: 10px; opacity: 0.7; }
+
+    .card-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+    .card-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+    .ref-tag { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+    .card-copy { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.48; }
+    .card-why {
+      margin: 0;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.42;
+      color: var(--ink);
+    }
+    .card-foot {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: auto;
+    }
+    .card-lockup-mini {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--mark-primary);
+      min-width: 0;
+    }
+    .card-lockup-mini svg.mini-m { width: 20px; height: 20px; flex-shrink: 0; }
+    .card-lockup-mini svg.mini-w { height: 12px; width: auto; }
+    .inspect-btn {
+      padding: 4px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--bg);
+    }
+
+    /* Wordmarks & Motifs & Moodboard sections */
+    .split-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-left: 1px solid var(--border);
+    }
+    .wm-card {
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      cursor: pointer;
+    }
+    .wm-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface-alt); }
+    .wm-preview-box {
+      padding: 28px 18px;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--mark-primary);
+    }
+    .wm-preview-box svg { width: 100%; max-width: 260px; height: auto; display: block; }
+    .wm-paired {
+      padding: 14px 16px;
+      background: var(--mark-alt-bg);
+      color: var(--mark-alt-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    .wm-paired svg.pm { width: 26px; height: 26px; flex-shrink: 0; }
+    .wm-paired svg.pw { height: 16px; width: auto; }
+
+    .motif-card {
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+    }
+    .motif-card.is-active { box-shadow: inset 0 0 0 2px var(--accent); }
+    .motif-canvas {
+      background: var(--bg);
+      color: var(--motif-color);
+      border-bottom: 1px solid var(--border);
+      overflow: hidden;
+      aspect-ratio: 600 / 320;
+    }
+    .motif-canvas svg { width: 100%; height: 100%; display: block; }
+    .motif-meta { padding: 14px 16px; }
+    .motif-meta h3 { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
+    .motif-meta p { margin: 0; font-size: 12px; color: var(--muted); }
+
+    .ref-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-left: 1px solid var(--border);
+    }
+    .ref-card {
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+    }
+    .ref-img-wrap {
+      aspect-ratio: 4 / 3;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .ref-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ref-caption { padding: 10px 12px; font-size: 12px; }
+    .ref-caption strong { display: block; margin-bottom: 2px; }
+    .ref-caption span { color: var(--muted); font-size: 11px; }
+
+    /* Spotlight view */
+    .spot-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 20px;
+      align-items: center;
+      padding: 20px 24px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 24px;
+    }
+    .spot-head h2 { margin: 0 0 4px; font-size: 28px; letter-spacing: -0.03em; }
+    .spot-head p { margin: 0; color: var(--muted); max-width: 68ch; }
+    .spot-picker {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 20px;
+    }
+    .spot-picker button {
+      padding: 5px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      background: var(--surface);
+    }
+    .spot-picker button[aria-pressed="true"] {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .spot-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .panel {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .panel-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .panel-head strong { color: var(--ink); font-weight: 600; }
+    .panel-body { padding: 20px; flex: 1; }
+    .col-12 { grid-column: span 12; }
+    .col-8 { grid-column: span 8; }
+    .col-6 { grid-column: span 6; }
+    .col-4 { grid-column: span 4; }
+
+    /* Hero lockup banner */
+    .hero-sim {
+      position: relative;
+      overflow: hidden;
+      min-height: 290px;
+      padding: 40px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-sim.light { background: #f4f2e8; color: #11151b; }
+    .hero-sim.dark { background: #0b0e14; color: #f4f2e8; }
+    .hero-sim .motif-bg {
+      position: absolute;
+      right: -40px;
+      bottom: -20px;
+      width: 68%;
+      opacity: 0.14;
+      pointer-events: none;
+    }
+    .hero-sim.cobalt-accent .motif-bg { color: #0755b5; opacity: 0.22; }
+    .hero-sim.dark.cobalt-accent .motif-bg { color: #559bff; opacity: 0.25; }
+    .hero-lockup {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      position: relative;
+      z-index: 1;
+    }
+    .hero-lockup svg.hm { width: 76px; height: 76px; flex-shrink: 0; }
+    .hero-lockup svg.hw { height: 42px; width: auto; }
+    .hero-tagline {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+      position: relative;
+      z-index: 1;
+      opacity: 0.85;
+    }
+
+    /* Browser favicon strip */
+    .tab-sim {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 10px 0;
+      border: 1px solid var(--border);
+    }
+    .browser-bar.light { background: #e6e3d8; color: #11151b; }
+    .browser-bar.dark { background: #070a0f; color: #f4f2e8; }
+    .browser-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 500;
+      border-top: 1px solid var(--border);
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+    }
+    .browser-bar.light .browser-tab { background: #f4f2e8; }
+    .browser-bar.dark .browser-tab { background: #121722; }
+    .browser-tab svg { width: 16px; height: 16px; display: block; }
+    .scale-ladder {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 18px;
+      padding-top: 8px;
+    }
+    .scale-item { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .scale-item span { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+    .zoom-box {
+      border: 1px dashed var(--border-strong);
+      padding: 10px;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--mark-primary);
+    }
+
+    /* Navbar sims */
+    .nav-stack { display: grid; gap: 10px; }
+    .nav-sim {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      border: 1px solid var(--border);
+      gap: 16px;
+    }
+    .nav-sim.light { background: #f4f2e8; color: #11151b; }
+    .nav-sim.dark { background: #0b0e14; color: #f4f2e8; }
+    .nav-sim.cobalt { background: #0755b5; color: #f4f2e8; border-color: #0755b5; }
+    .nav-brand { display: flex; align-items: center; gap: 10px; }
+    .nav-brand svg.nm, .nm { width: 26px; height: 26px; flex-shrink: 0; }
+    .nav-brand svg.nw, .nw { height: 14px; width: auto; flex-shrink: 0; }
+    .nav-links { display: flex; gap: 16px; font-size: 12px; opacity: 0.85; font-weight: 500; }
+
+    /* Stacked square lockup & README */
+    .stacked-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .stacked-tile {
+      aspect-ratio: 1 / 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      border: 1px solid var(--border);
+      padding: 20px;
+    }
+    .stacked-tile.light { background: #f4f2e8; color: #11151b; }
+    .stacked-tile.dark { background: #0b0e14; color: #f4f2e8; }
+    .stacked-tile svg.sm { width: 64px; height: 64px; }
+    .stacked-tile svg.sw { height: 18px; width: auto; }
+
+    .readme-mock {
+      border: 1px solid var(--border);
+      padding: 24px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .readme-mock.light { background: #ffffff; color: #1f2328; border-color: #d0d7de; }
+    .readme-mock.dark { background: #0d1117; color: #e6edf3; border-color: #30363d; }
+    .readme-row { display: flex; align-items: center; gap: 14px; }
+    .readme-row svg.rm { width: 42px; height: 42px; }
+    .readme-row svg.rw { height: 24px; width: auto; }
+    .readme-mock p { margin: 0; font-size: 13px; opacity: 0.82; }
+
+    /* Android adaptive icons */
+    .android-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      align-items: center;
+      justify-items: center;
+    }
+    .android-cell { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .android-cell span { font-family: var(--mono); font-size: 10px; color: var(--muted); text-align: center; }
+    .icon-frame {
+      width: 108px;
+      height: 108px;
+      display: grid;
+      place-items: center;
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .icon-frame.circle { border-radius: 9999px; }
+    .icon-frame.squircle { border-radius: 28%; }
+    .icon-frame.roundrect { border-radius: 20px; }
+    .icon-frame.mono-themed { border-radius: 9999px; background: #d6e3f8; color: #112a4a; }
+    .icon-frame svg { width: 52px; height: 52px; display: block; position: relative; z-index: 1; }
+    .safe-zone-ring {
+      display: none;
+      position: absolute;
+      width: 66px;
+      height: 66px;
+      border: 1px dashed var(--safe-line);
+      border-radius: 9999px;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .show-safe .safe-zone-ring { display: block; }
+
+    /* OG card */
+    .og-card {
+      aspect-ratio: 1200 / 630;
+      position: relative;
+      overflow: hidden;
+      padding: 36px 40px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid var(--border);
+    }
+    .og-card.light { background: #f4f2e8; color: #11151b; }
+    .og-card.dark { background: #0b0e14; color: #f4f2e8; }
+    .og-card .motif-bg {
+      position: absolute;
+      right: -20px;
+      top: 0;
+      width: 72%;
+      height: 100%;
+      opacity: 0.17;
+      pointer-events: none;
+    }
+    .og-top { display: flex; align-items: center; gap: 14px; position: relative; z-index: 1; }
+    .og-top svg.om { width: 48px; height: 48px; }
+    .og-top svg.ow { height: 26px; width: auto; }
+    .og-bottom { position: relative; z-index: 1; max-width: 88%; }
+    .og-bottom h3 { margin: 0 0 6px; font-size: clamp(18px, 2.2vw, 28px); letter-spacing: -0.025em; line-height: 1.1; }
+    .og-bottom code { font-family: var(--mono); font-size: 11px; opacity: 0.72; }
+
+    /* Compare grid */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      border-left: 1px solid var(--border);
+      border-top: 1px solid var(--border);
+    }
+    .compare-col {
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+    }
+    .cmp-row {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .cmp-row.dark { background: #0b0e14; color: #f4f2e8; }
+    .cmp-row.light { background: #f4f2e8; color: #11151b; }
+    .cmp-row.cobalt { background: #0755b5; color: #f4f2e8; }
+    .cmp-row small { font-family: var(--mono); font-size: 10px; opacity: 0.72; }
+
+    /* Floating bottom switcher bar */
+    .switcher-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 9999px;
+      background: #11151b;
+      color: #f4f2e8;
+      border: 1px solid rgba(244, 242, 232, 0.25);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+    }
+    .switcher-bar button {
+      border-radius: 9999px;
+      border-color: rgba(244, 242, 232, 0.22);
+      color: #f4f2e8;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .switcher-bar button:hover { background: rgba(244, 242, 232, 0.14); }
+    .switcher-bar .sw-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+    .switcher-bar .copy-pick {
+      background: #f4f2e8;
+      color: #11151b;
+      border-color: #f4f2e8;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0755b5;
+      color: #f4f2e8;
+      padding: 7px 14px;
+      border-radius: 9999px;
+      font-family: var(--mono);
+      font-size: 11px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms var(--ease);
+      z-index: 70;
+    }
+    .toast.show { opacity: 1; }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 1080px) {
+      .mark-grid, .split-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ref-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .col-8, .col-6, .col-4 { grid-column: span 12; }
+      .intro { grid-template-columns: 1fr; }
+      .intro-meta { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: 12px; }
+    }
+    @media (max-width: 680px) {
+      .mark-grid, .split-3, .ref-grid { grid-template-columns: 1fr; }
+      .android-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hero-sim { padding: 24px 20px; }
+      .hero-lockup { flex-direction: column; align-items: flex-start; gap: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-stub">
+      <div id="topbar-mark"></div>
+      <div>
+        <div class="brand-title">Lomus Brand Mark Studio</div>
+        <div class="brand-sub">Prototype · Wayfinder #151 · 12 Marks · 3 Wordmarks · 3 Motifs</div>
+      </div>
+    </div>
+    <div class="toolbar-groups">
+      <div class="seg" role="group" aria-label="View mode">
+        <button data-view="gallery" aria-pressed="true">Gallery</button>
+        <button data-view="spotlight" aria-pressed="false">Spotlight Lab</button>
+        <button data-view="compare" aria-pressed="false">Compare</button>
+      </div>
+      <div class="seg" role="group" aria-label="Polarity and color">
+        <button data-theme="mono-light" aria-pressed="true">Mono Light</button>
+        <button data-theme="mono-dark" aria-pressed="false">Mono Dark</button>
+        <button data-theme="cobalt-light" aria-pressed="false">Cobalt Light</button>
+        <button data-theme="cobalt-dark" aria-pressed="false">Cobalt Dark</button>
+      </div>
+      <button class="pill-btn" id="grid-toggle" aria-pressed="false">Grid</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="view-gallery"></section>
+    <section id="view-spotlight" class="hidden"></section>
+    <section id="view-compare" class="hidden"></section>
+  </main>
+
+  <nav class="switcher-bar" aria-label="Prototype switcher">
+    <button id="prev-mark" title="Previous concept (←)">←</button>
+    <span class="sw-label" id="sw-label">1A · Pinch L</span>
+    <button id="next-mark" title="Next concept (→)">→</button>
+    <button id="cycle-wm" title="Cycle wordmark (W)">WM: LUVI</button>
+    <button id="cycle-motif" title="Cycle motif">Motif: Stream</button>
+    <button id="copy-pick" class="copy-pick">Copy Pick (0)</button>
+  </nav>
+  <div class="toast" id="toast">Copied decision summary to clipboard</div>
+
+  <script>
+    const DATA = {"marks": [{"id": "1a", "family": 1, "familyName": "Bit-Exact Stream", "familyNote": "Soundaura \u00d7 6-mark S-channel", "name": "Pinch L", "concept": "Bold rounded L stem flowing into a low sculpted wave shoulder that kisses the detached right foot at a single razor-sharp tangent pinch.", "why": "Closest spiritual heir to Soundaura: chunky rounded warmth colliding with a crisp tangent node that encodes L + audio pulse.", "ref": "01-soundaura.jpg", "androidBg": "#0755b5", "svg": "<path d=\"M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z\"/><path d=\"M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z\"/>"}, {"id": "1b", "family": 1, "familyName": "Bit-Exact Stream", "familyNote": "Soundaura \u00d7 6-mark S-channel", "name": "Mirror Stream", "concept": "Chunky L base separated by an exact 11-unit concentric negative-space river from its sculpted corner complement \u2014 twin Devices holding identical state.", "why": "Rock-solid square silhouette makes this the strongest 16px favicon and Android adaptive icon anchor in Family 1.", "ref": "02-monochrome-grid.png", "androidBg": "#0d121a", "svg": "<path d=\"M 19 12 L 30 12 A 8 8 0 0 1 38 20 L 38 37 A 22 22 0 0 0 60 59 L 80 59 A 8 8 0 0 1 88 67 L 88 80 A 8 8 0 0 1 80 88 L 24 88 A 12 12 0 0 1 12 76 L 12 19 A 7 7 0 0 1 19 12 Z\"/><path d=\"M 57 12 L 66 12 A 22 22 0 0 1 88 34 L 88 40 A 8 8 0 0 1 80 48 L 60 48 A 11 11 0 0 1 49 37 L 49 20 A 8 8 0 0 1 57 12 Z\"/>"}, {"id": "1c", "family": 1, "familyName": "Bit-Exact Stream", "familyNote": "Soundaura \u00d7 6-mark S-channel", "name": "Split Foot", "concept": "Two stepped, rounded wave arches slicing cleanly along an exact concentric 10-unit curve \u2014 grounded L split by a flowing audio channel.", "why": "High kinetic warmth from the stacked curved blocks in the 6-mark grid while staying unmistakably an L from hero down to nav icon.", "ref": "02-monochrome-grid.png", "androidBg": "#0755b5", "svg": "<path d=\"M 20 12 L 32 12 A 8 8 0 0 1 40 20 L 40 26 A 14 14 0 0 0 54 40 L 68 40 A 7 7 0 0 1 75 47 L 75 48 A 7 7 0 0 1 68 55 L 40 55 A 28 28 0 0 1 12 27 L 12 20 A 8 8 0 0 1 20 12 Z\"/><path d=\"M 12 52.69 A 38 38 0 0 0 40 65 L 81 65 A 7 7 0 0 1 88 72 L 88 81 A 7 7 0 0 1 81 88 L 24 88 A 12 12 0 0 1 12 76 Z\"/>"}, {"id": "2a", "family": 2, "familyName": "Tri-Device Phase Ribbon", "familyNote": "3 equal tracks: Linux \u00b7 Windows \u00b7 Android", "name": "Phase L", "concept": "Three identical-weight concentric rounded L tracks curving around a single geometric origin with staggered harmonic terminal lengths.", "why": "Abstract, crisp expression of Lomus's three equal Devices moving in bit-exact lockstep with zero device-icon clich\u00e9s.", "ref": "01-soundaura.jpg", "androidBg": "#0d121a", "svg": "<path d=\"M 14.4 12.5 L 14.4 43 A 44 44 0 0 0 58.4 87 L 89.5 87\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"9.5\" stroke-linecap=\"butt\"/><path d=\"M 30.1 18.5 L 30.1 43 A 28.3 28.3 0 0 0 58.4 71.3 L 83.5 71.3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"9.5\" stroke-linecap=\"butt\"/><path d=\"M 45.8 25.5 L 45.8 43 A 12.6 12.6 0 0 0 58.4 55.6 L 76.5 55.6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"9.5\" stroke-linecap=\"butt\"/>"}, {"id": "2b", "family": 2, "familyName": "Tri-Device Phase Ribbon", "familyNote": "3 equal tracks: Linux \u00b7 Windows \u00b7 Android", "name": "S-Sync", "concept": "Three equal S-curve ribbons stacked in phase lockstep with stepped right-hand terminals building forward L momentum across the canvas.", "why": "Directly evolves the 6-mark top-right staggered ribbon language into a signature audio-sync waveform with crisp flat architectural cuts.", "ref": "02-monochrome-grid.png", "androidBg": "#0755b5", "svg": "<path d=\"M 13 20 L 30 20 C 49.8 20 46.2 36 66 36 L 67 36\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.2\" stroke-linecap=\"butt\"/><path d=\"M 13 42 L 30 42 C 49.8 42 46.2 58 66 58 L 77 58\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.2\" stroke-linecap=\"butt\"/><path d=\"M 13 64 L 30 64 C 49.8 64 46.2 80 66 80 L 88 80\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.2\" stroke-linecap=\"butt\"/>"}, {"id": "2c", "family": 2, "familyName": "Tri-Device Phase Ribbon", "familyNote": "3 equal tracks: Linux \u00b7 Windows \u00b7 Android", "name": "Concentric L", "concept": "Mass-dominant architectural L block carved by two razor-clean concentric phase grooves \u2014 67% solid ink for effortless tiny-size punch.", "why": "Reads like vintage Braun / Dieter Rams speaker hardware meets vinyl grooves. Unbeatable crispness at 16px and Android monochrome icons.", "ref": "01-soundaura.jpg", "androidBg": "#0d121a", "svg": "<path d=\"M 12.5 12 L 23.5 12 L 23.5 40 A 36.5 36.5 0 0 0 60 76.5 L 88 76.5 L 88 87.5 L 60 87.5 A 47.5 47.5 0 0 1 12.5 40 Z\"/><path d=\"M 28.5 12 L 39.5 12 L 39.5 40 A 20.5 20.5 0 0 0 60 60.5 L 88 60.5 L 88 71.5 L 60 71.5 A 31.5 31.5 0 0 1 28.5 40 Z\"/><path d=\"M 44.5 12 L 55.5 12 L 55.5 40 A 4.5 4.5 0 0 0 60 44.5 L 88 44.5 L 88 55.5 L 60 55.5 A 15.5 15.5 0 0 1 44.5 40 Z\"/>"}, {"id": "3a", "family": 3, "familyName": "Folded Tonearm / Track L", "familyNote": "Owner favorite slanted solid + hollow L", "name": "Cantilever", "concept": "Exact 1:2 forward-slanted solid arm folding into a spacious hollow folded loop, capped by a notched sleeve lip / turntable headshell.", "why": "Faithfully re-engineers the exact tension you loved in the tilted folded L \u2014 solid mass vs. hollow interior \u2014 in pure flat Lomus geometry.", "ref": "04-folded-l.jpg", "androidBg": "#0d121a", "svg": "<path fill-rule=\"evenodd\" d=\"M 10.71 23.78 A 4.5 4.5 0 0 1 15.02 18 L 27.22 18 A 4.5 4.5 0 0 1 31.24 20.49 L 45.59 49.17 A 1.5 1.5 0 0 0 46.93 50 L 73.22 50 A 4.5 4.5 0 0 1 77.24 52.49 L 87.3 72.59 A 6.5 6.5 0 0 1 81.48 82 L 46.9 82 A 7.5 7.5 0 0 1 41.85 80.05 L 24.17 63.98 A 10.5 10.5 0 0 1 21.17 59.18 Z M 47.82 60.63 A 3.2 3.2 0 0 1 50.68 56 L 70.52 56 A 3.2 3.2 0 0 1 73.38 57.77 L 80.18 71.37 A 3.2 3.2 0 0 1 77.32 76 L 57.48 76 A 3.2 3.2 0 0 1 54.62 74.23 Z\"/><path d=\"M 48.31 37.75 A 4 4 0 0 1 51.9 32 L 59.3 32 A 4.5 4.5 0 0 1 62.85 33.73 L 74.98 49.27 A 2 2 0 0 1 73.4 52.5 L 55.5 52.5 Z\"/>"}, {"id": "3b", "family": 3, "familyName": "Folded Tonearm / Track L", "familyNote": "Owner favorite slanted solid + hollow L", "name": "Tonearm Lock", "concept": "Tall forward-leaning solid arm pivoting cleanly into an elongated horizontal stadium hollow loop \u2014 tonearm resting on a flat Playlist track.", "why": "Distills Cantilever down to its boldest possible silhouette: generous hollow interior, sleek horizontal L stance, zero small tabs.", "ref": "04-folded-l.jpg", "androidBg": "#0755b5", "svg": "<path fill-rule=\"evenodd\" d=\"M 15 14 L 26.5 14 A 5.5 5.5 0 0 1 31.3 16.8 L 51.4 54 L 75 54 A 16 16 0 0 1 75 86 L 44 86 A 15 15 0 0 1 30.8 78.1 L 10.2 21.6 A 5.5 5.5 0 0 1 15 14 Z M 56.8 61.2 L 75 61.2 A 8.8 8.8 0 0 1 75 78.8 L 56.8 78.8 A 8.8 8.8 0 0 1 56.8 61.2 Z\"/>"}, {"id": "3c", "family": 3, "familyName": "Folded Tonearm / Track L", "familyNote": "Owner favorite slanted solid + hollow L", "name": "Ribbon Fold", "concept": "Dynamic slanted L stem folding cleanly into a subtly lifted (~10\u00b0) hollow sleeve wing \u2014 flat Playlist folder opening or rising audio crest.", "why": "Most kinetic and distinctive silhouette of Family 3; stands out instantly in a sea of flat square developer logos.", "ref": "04-folded-l.jpg", "androidBg": "#0d121a", "svg": "<path fill-rule=\"evenodd\" d=\"M 11.65 23.74 A 4.5 4.5 0 0 1 15.97 18 L 26.81 18 A 4.5 4.5 0 0 1 31.06 21.01 L 42.43 53.38 A 2 2 0 0 0 44.69 54.68 L 80.65 47.83 A 4.5 4.5 0 0 1 85.9 51.34 L 89.87 70.54 A 5.5 5.5 0 0 1 85.52 77.05 L 37.18 86.32 A 8 8 0 0 1 27.98 80.67 Z M 47.09 65.29 A 2.8 2.8 0 0 1 49.3 61.97 L 76.8 56.72 A 2.8 2.8 0 0 1 80.07 58.89 L 81.81 67.21 A 2.8 2.8 0 0 1 79.6 70.53 L 52.1 75.78 A 2.8 2.8 0 0 1 48.83 73.61 Z\"/>"}, {"id": "4a", "family": 4, "familyName": "Wildcard Sculptural Monogram", "familyNote": "Clever L+O / asymmetric cross / single pulse", "name": "LO Groove", "concept": "Bold rounded L cradling a circular O disc cleanly inside its upper-right pocket with an exact 10-unit negative-space channel \u2014 zero 'b' trap.", "why": "Encodes two letters of Lomus at once with Bauhaus album-sleeve poise, equally crisp in favicon, README, and Android circle mask.", "ref": "01-soundaura.jpg", "androidBg": "#0755b5", "svg": "<path d=\"M 19 12 L 27 12 A 7 7 0 0 1 34 19 L 34 56 A 10 10 0 0 0 44 66 L 81 66 A 7 7 0 0 1 88 73 L 88 81 A 7 7 0 0 1 81 88 L 26 88 A 14 14 0 0 1 12 74 L 12 19 A 7 7 0 0 1 19 12 Z\"/><path fill-rule=\"evenodd\" d=\"M 44 34 A 22 22 0 1 0 88 34 A 22 22 0 1 0 44 34 Z M 57.2 34 A 8.8 8.8 0 1 1 74.8 34 A 8.8 8.8 0 1 1 57.2 34 Z\"/>"}, {"id": "4b", "family": 4, "familyName": "Wildcard Sculptural Monogram", "familyNote": "Clever L+O / asymmetric cross / single pulse", "name": "Wave Pinch", "concept": "Three heavy rounded corner lobes anchored in an unmistakable L around a flowing 10-unit star void, plus a detached top-right Catalog node.", "why": "Reinvents the 6-mark bottom-right pinch cross specifically for Lomus's topology: 3 equal Devices orbiting one clean hub.", "ref": "02-monochrome-grid.png", "androidBg": "#0d121a", "svg": "<path d=\"M 20 12 L 37 12 A 8 8 0 0 1 45 20 L 45 23 A 22 22 0 0 1 23 45 L 20 45 A 8 8 0 0 1 12 37 L 12 20 A 8 8 0 0 1 20 12 Z\"/><path d=\"M 20 55 L 23 55 A 22 22 0 0 1 45 77 L 45 80 A 8 8 0 0 1 37 88 L 20 88 A 8 8 0 0 1 12 80 L 12 63 A 8 8 0 0 1 20 55 Z\"/><path d=\"M 77 55 L 80 55 A 8 8 0 0 1 88 63 L 88 80 A 8 8 0 0 1 80 88 L 63 88 A 8 8 0 0 1 55 80 L 55 77 A 22 22 0 0 1 77 55 Z\"/><path d=\"M 71.5 14.5 A 14 14 0 1 1 71.49 14.5 Z\"/>"}, {"id": "4c", "family": 4, "familyName": "Wildcard Sculptural Monogram", "familyNote": "Clever L+O / asymmetric cross / single pulse", "name": "Monoline Pulse", "concept": "One unbroken constant-weight rounded stroke descending as an L stem, rising into a single crisp audio crest, and exiting cleanly rightward.", "why": "Turns the 6-mark continuous ribbon into an unmistakable signal-flow L \u2014 warm, kinetic, zero trapped spiral.", "ref": "02-monochrome-grid.png", "androidBg": "#0755b5", "svg": "<path d=\"M 15 17 L 15 62 A 18 18 0 0 0 33 80 L 38 80 C 49 80 48 34 59 34 C 70 34 69 80 80 80 L 86 80\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"}], "wordmarks": [{"id": "luvi", "name": "LUVI-Cut Uppercase", "label": "LOMUS", "ref": "03-luvi-wordmark.jpg", "viewBox": "0 0 330 80", "note": "Heavy uniform stroke, flush-cut forward-slanted L spine, rounded stadium O/U/S counters, sculptural M.", "svg": "<path d=\"M 22.02 8.25 L 33.98 8.25 L 21.13 53.24 A 5.5 5.5 0 0 0 26.41 60.25 L 47 60.25 L 47 71.75 L 23.1 71.75 A 14.5 14.5 0 0 1 9.16 53.27 Z\" fill=\"currentColor\"/><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.5\" stroke-linecap=\"butt\" stroke-linejoin=\"round\"><path d=\"M 61 36.77 A 22.77 22.77 0 0 1 83.77 14 L 84.23 14 A 22.77 22.77 0 0 1 107 36.77 L 107 43.23 A 22.77 22.77 0 0 1 84.23 66 L 83.77 66 A 22.77 22.77 0 0 1 61 43.23 Z\"/><path d=\"M 127 71.75 L 127 24 A 10 10 0 0 1 145.3 18.4 L 158 39.5 L 170.7 18.4 A 10 10 0 0 1 189 24 L 189 71.75\"/><path d=\"M 209 8.25 L 209 44 A 22 22 0 0 0 253 44 L 253 8.25\"/><path d=\"M 314 23 A 11 9 0 0 0 303 14 L 289 14 A 13 13 0 0 0 289 40 L 304 40 A 13 13 0 0 1 304 66 L 288 66 A 11 9 0 0 1 277 57\"/></g>"}, {"id": "chamfer", "name": "Chamfered Hi-Fi", "label": "LOMUS", "ref": "03-luvi-wordmark.jpg", "viewBox": "0 0 350 80", "note": "45-degree Braun/Nagra industrial corner cuts with tightened L\u2013O kerning \u2014 razor-sharp beside Phase L or Cantilever.", "svg": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.2\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" stroke-miterlimit=\"3\"><path d=\"M 14 8.4 L 14 55 L 25 66 L 52 66\"/><path d=\"M 83 14 L 103 14 L 116 27 L 116 53 L 103 66 L 83 66 L 70 53 L 70 27 Z\"/><path d=\"M 138 71.6 L 138 14 L 150 14 L 169 45 L 188 14 L 200 14 L 200 71.6\"/><path d=\"M 222 8.4 L 222 53 L 235 66 L 255 66 L 268 53 L 268 8.4\"/><path d=\"M 334 27 L 321 14 L 301 14 L 290 25 L 290 31 L 299 40 L 325 40 L 334 49 L 334 55 L 323 66 L 301 66 L 288 53\"/></g>"}, {"id": "soundaura", "name": "Tight Lowercase", "label": "lomus", "ref": "01-soundaura.jpg", "viewBox": "0 0 280 80", "note": "Warm circular geometric lowercase echoing Soundaura's approachable confidence and crisp horizontal cuts.", "svg": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.4\" stroke-linecap=\"butt\" stroke-linejoin=\"round\"><path d=\"M 14 7 L 14 67.7\"/><path d=\"M 37 45 A 17 17 0 1 0 71 45 A 17 17 0 1 0 37 45 Z\"/><path d=\"M 92 67.7 L 92 22.3 M 92 43.5 A 16.5 16 0 0 1 125 43.5 L 125 67.7 M 125 43.5 A 16.5 16 0 0 1 158 43.5 L 158 67.7\"/><path d=\"M 180 22.3 L 180 46 A 17 16 0 0 0 214 46 L 214 22.3 M 214 46 L 214 67.7\"/><path d=\"M 266 34.5 A 12 7 0 0 0 254 28 L 246 28 A 9.5 8.5 0 0 0 246 45 L 257 45 A 9.5 8.5 0 0 1 257 62 L 246 62 A 12 7 0 0 1 234 55.5\"/></g>"}], "motifs": [{"id": "stream", "name": "Phase S-Stream", "viewBox": "0 0 600 320", "note": "9 equidistant parallel ribbons bending along a lossless S-curve \u2014 ideal for Hero backdrops & OG cards.", "svg": "<path d=\"M 0 152 L 185 152 C 315 152 285 24 415 24 L 600 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7.2\" opacity=\"1\"/><path d=\"M 0 170 L 185 170 C 315 170 285 42 415 42 L 600 42\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 188 L 185 188 C 315 188 285 60 415 60 L 600 60\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 206 L 185 206 C 315 206 285 78 415 78 L 600 78\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 224 L 185 224 C 315 224 285 96 415 96 L 600 96\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7.2\" opacity=\"1\"/><path d=\"M 0 242 L 185 242 C 315 242 285 114 415 114 L 600 114\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 260 L 185 260 C 315 260 285 132 415 132 L 600 132\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 278 L 185 278 C 315 278 285 150 415 150 L 600 150\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4.2\" opacity=\"0.38\"/><path d=\"M 0 296 L 185 296 C 315 296 285 168 415 168 L 600 168\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7.2\" opacity=\"1\"/>"}, {"id": "conduit", "name": "Tri-Device Conduit", "viewBox": "0 0 600 320", "note": "3 bold primary device tracks flanked by fine concentric guide rails \u2014 ideal for /docs headers & README banners.", "svg": "<path d=\"M 318.0 0 L 318.0 20.0 A 62.0 62.0 0 0 0 380.0 82.0 L 600 82.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 294.0 0 L 294.0 20.0 A 86.0 86.0 0 0 0 380.0 106.0 L 600 106.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 270.0 0 L 270.0 20.0 A 110.0 110.0 0 0 0 380.0 130.0 L 600 130.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.0\" opacity=\"1\"/><path d=\"M 246.0 0 L 246.0 20.0 A 134.0 134.0 0 0 0 380.0 154.0 L 600 154.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 222.0 0 L 222.0 20.0 A 158.0 158.0 0 0 0 380.0 178.0 L 600 178.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 198.0 0 L 198.0 20.0 A 182.0 182.0 0 0 0 380.0 202.0 L 600 202.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.0\" opacity=\"1\"/><path d=\"M 174.0 0 L 174.0 20.0 A 206.0 206.0 0 0 0 380.0 226.0 L 600 226.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 150.0 0 L 150.0 20.0 A 230.0 230.0 0 0 0 380.0 250.0 L 600 250.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 126.0 0 L 126.0 20.0 A 254.0 254.0 0 0 0 380.0 274.0 L 600 274.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11.0\" opacity=\"1\"/><path d=\"M 102.0 0 L 102.0 20.0 A 278.0 278.0 0 0 0 380.0 298.0 L 600 298.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/><path d=\"M 78.0 0 L 78.0 20.0 A 302.0 302.0 0 0 0 380.0 322.0 L 600 322.0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.0\" opacity=\"0.26\"/>"}, {"id": "horizon", "name": "Groove Horizon", "viewBox": "0 0 600 320", "note": "Staggered parallel audio-stream bands climbing across the canvas with crisp alternating weight.", "svg": "<path d=\"M 0 80 L 150 80 C 214 80 206 44 270 44 L 600 44\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/><path d=\"M 0 112 L 176 112 C 240 112 232 76 296 76 L 600 76\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.0\" opacity=\"1\"/><path d=\"M 0 144 L 202 144 C 266 144 258 108 322 108 L 600 108\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/><path d=\"M 0 176 L 228 176 C 292 176 284 140 348 140 L 600 140\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.0\" opacity=\"1\"/><path d=\"M 0 208 L 254 208 C 318 208 310 172 374 172 L 600 172\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/><path d=\"M 0 240 L 280 240 C 344 240 336 204 400 204 L 600 204\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"10.0\" opacity=\"1\"/><path d=\"M 0 272 L 306 272 C 370 272 362 236 426 236 L 600 236\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.5\" opacity=\"0.32\"/>"}]};
+    const TAGLINE = "Your music, bit-exact across every device.";
+
+    const state = {
+      view: "gallery",
+      theme: "mono-light",
+      markId: "1a",
+      wmId: "luvi",
+      motifId: "stream",
+      showGrid: false,
+      showSafeZone: true,
+      shortlist: new Set(),
+    };
+
+    function readUrl() {
+      const p = new URLSearchParams(location.search);
+      if (["gallery", "spotlight", "compare"].includes(p.get("view"))) state.view = p.get("view");
+      if (["mono-light", "mono-dark", "cobalt-light", "cobalt-dark"].includes(p.get("theme"))) state.theme = p.get("theme");
+      if (DATA.marks.some(m => m.id === p.get("mark"))) state.markId = p.get("mark");
+      if (DATA.wordmarks.some(w => w.id === p.get("wm"))) state.wmId = p.get("wm");
+      if (DATA.motifs.some(m => m.id === p.get("motif"))) state.motifId = p.get("motif");
+      if (p.get("short")) p.get("short").split(",").filter(id => DATA.marks.some(m => m.id === id)).forEach(id => state.shortlist.add(id));
+    }
+
+    function writeUrl() {
+      const p = new URLSearchParams();
+      p.set("view", state.view);
+      p.set("theme", state.theme);
+      p.set("mark", state.markId);
+      p.set("wm", state.wmId);
+      p.set("motif", state.motifId);
+      if (state.shortlist.size) p.set("short", [...state.shortlist].join(","));
+      history.replaceState(null, "", `?${p.toString()}`);
+    }
+
+    const getMark = (id = state.markId) => DATA.marks.find(m => m.id === id) || DATA.marks[0];
+    const getWm = (id = state.wmId) => DATA.wordmarks.find(w => w.id === id) || DATA.wordmarks[0];
+    const getMotif = (id = state.motifId) => DATA.motifs.find(m => m.id === id) || DATA.motifs[0];
+
+    const markSvg = (mark, cls = "", size = null) =>
+      `<svg class="${cls}" viewBox="0 0 100 100" fill="currentColor" ${size ? `width="${size}" height="${size}"` : ""} aria-hidden="true">${mark.svg}</svg>`;
+
+    const wmSvg = (wm, cls = "") =>
+      `<svg class="${cls}" viewBox="${wm.viewBox}" fill="currentColor" aria-label="${wm.label}">${wm.svg}</svg>`;
+
+    const motifSvg = (motif, cls = "") =>
+      `<svg class="${cls}" viewBox="${motif.viewBox}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${motif.svg}</svg>`;
+
+    function isCobalt() { return state.theme.startsWith("cobalt"); }
+
+    function toggleShortlist(id) {
+      if (state.shortlist.has(id)) state.shortlist.delete(id);
+      else state.shortlist.add(id);
+      render();
+    }
+
+    function renderGallery() {
+      const wm = getWm();
+      const motif = getMotif();
+      const families = [1, 2, 3, 4].map(f => ({
+        id: f,
+        marks: DATA.marks.filter(m => m.family === f),
+      }));
+
+      const html = `
+        <div class="intro">
+          <div>
+            <h1>Sculptural Hi-Fi marks built to survive 16px.</h1>
+            <p>
+              Twelve single-ink SVG concepts across four Lomus-native families — judged pure monochrome first,
+              paired with three custom vector wordmarks and three Soundaura-inspired stream motifs.
+              Click any mark to open the real-size lab (favicons, navbar, hero, README, Android adaptive icon masks).
+            </p>
+          </div>
+          <div class="intro-meta">
+            <div><span>Canonical tagline</span><strong>“${TAGLINE}”</strong></div>
+            <div><span>Palette anchor</span><strong>#F4F2E8 / #0B0E14 / #0755B5</strong></div>
+            <div><span>Banned clichés</span><strong>0 notes · 0 headphones · 0 clouds</strong></div>
+            <div><span>Keyboard</span><strong>← → cycle · W wordmark · T polarity</strong></div>
+          </div>
+        </div>
+
+        ${families.map(f => `
+          <section class="family">
+            <div class="family-head">
+              <h2>Family ${f.id} — ${f.marks[0].familyName}</h2>
+              <span class="family-note">${f.marks[0].familyNote}</span>
+            </div>
+            <div class="mark-grid">
+              ${f.marks.map(m => {
+                const starred = state.shortlist.has(m.id);
+                const selected = state.markId === m.id;
+                return `
+                  <article class="mark-card ${selected ? "is-selected" : ""}">
+                    <div class="card-top">
+                      <span class="card-id">${m.id.toUpperCase()}</span>
+                      <div class="card-actions">
+                        <button class="star-btn" data-star="${m.id}" aria-pressed="${starred}">${starred ? "★ Shortlisted" : "☆ Shortlist"}</button>
+                      </div>
+                    </div>
+                    <div class="card-stage" data-open="${m.id}" title="Open ${m.name} in Spotlight Lab">
+                      ${markSvg(m, "hero-mark")}
+                    </div>
+                    <div class="size-strip">
+                      <div class="size-cell primary">
+                        <div class="size-row">
+                          ${markSvg(m, "", 16)}
+                          ${markSvg(m, "", 32)}
+                        </div>
+                        <span class="size-label">16 · 32</span>
+                      </div>
+                      <div class="size-cell inverse">
+                        <div class="size-row">
+                          ${markSvg(m, "", 16)}
+                          ${markSvg(m, "", 32)}
+                        </div>
+                        <span class="size-label">INV</span>
+                      </div>
+                    </div>
+                    <div class="card-body">
+                      <div class="card-title-row">
+                        <h3 class="card-title">${m.name}</h3>
+                        <span class="ref-tag">ref: ${m.ref.replace(/^\d+-/, "").replace(/\.\w+$/, "")}</span>
+                      </div>
+                      <p class="card-copy">${m.concept}</p>
+                      <p class="card-why">${m.why}</p>
+                    </div>
+                    <div class="card-foot">
+                      <div class="card-lockup-mini">
+                        ${markSvg(m, "mini-m")}
+                        ${wmSvg(wm, "mini-w")}
+                      </div>
+                      <button class="inspect-btn" data-open="${m.id}">Inspect →</button>
+                    </div>
+                  </article>
+                `;
+              }).join("")}
+            </div>
+          </section>
+        `).join("")}
+
+        <section class="family">
+          <div class="family-head">
+            <h2>Custom Vector Wordmarks</h2>
+            <span class="family-note">Click any wordmark to pair globally across all cards &amp; lockups</span>
+          </div>
+          <div class="split-3">
+            ${DATA.wordmarks.map(w => `
+              <div class="wm-card ${state.wmId === w.id ? "is-active" : ""}" data-wm="${w.id}">
+                <div style="display:flex;justify-content:space-between;align-items:baseline;">
+                  <strong>${w.name}</strong>
+                  <span class="ref-tag">${state.wmId === w.id ? "ACTIVE" : "SELECT"}</span>
+                </div>
+                <div class="wm-preview-box">${wmSvg(w)}</div>
+                <div class="wm-paired">
+                  ${markSvg(getMark(), "pm")}
+                  ${wmSvg(w, "pw")}
+                </div>
+                <p class="card-copy">${w.note}</p>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+
+        <section class="family">
+          <div class="family-head">
+            <h2>Brand Graphic Motifs (Hero · OG · README)</h2>
+            <span class="family-note">Click any motif to preview behind Spotlight Hero &amp; OG cards</span>
+          </div>
+          <div class="split-3">
+            ${DATA.motifs.map(mt => `
+              <div class="motif-card ${state.motifId === mt.id ? "is-active" : ""}" data-motif="${mt.id}">
+                <div class="motif-canvas">${motifSvg(mt)}</div>
+                <div class="motif-meta">
+                  <h3>${mt.name} ${state.motifId === mt.id ? "· Active" : ""}</h3>
+                  <p>${mt.note}</p>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+
+        <section class="family">
+          <div class="family-head">
+            <h2>Owner Reference Moodboard</h2>
+            <span class="family-note">Visual taste anchors from #150</span>
+          </div>
+          <div class="ref-grid">
+            <div class="ref-card"><div class="ref-img-wrap"><img src="refs/01-soundaura.jpg" alt="Soundaura reference" /></div><div class="ref-caption"><strong>Soundaura (#1 favorite)</strong><span>Bold rounded letterplay, pinch joint, parallel wave motif</span></div></div>
+            <div class="ref-card"><div class="ref-img-wrap"><img src="refs/04-folded-l.jpg" alt="Folded L reference" /></div><div class="ref-caption"><strong>Folded Tilted L (#2 favorite)</strong><span>Forward slant, solid mass + crisp hollow loop</span></div></div>
+            <div class="ref-card"><div class="ref-img-wrap"><img src="refs/03-luvi-wordmark.jpg" alt="LUVI wordmark reference" /></div><div class="ref-caption"><strong>LUVI Wordmark (Text favorite)</strong><span>Heavy rounded caps, slanted L cut, dark grid glow</span></div></div>
+            <div class="ref-card"><div class="ref-img-wrap"><img src="refs/02-monochrome-grid.png" alt="Monochrome 6-mark reference" /></div><div class="ref-caption"><strong>6-Mark Taste Atlas</strong><span>S-river, 3 parallel tracks, stepped curves, pinch cross</span></div></div>
+          </div>
+        </section>
+      `;
+      document.getElementById("view-gallery").innerHTML = html;
+    }
+
+    function renderSpotlight() {
+      const m = getMark();
+      const wm = getWm();
+      const motif = getMotif();
+      const cobaltClass = isCobalt() ? "cobalt-accent" : "";
+      const starred = state.shortlist.has(m.id);
+      const androidAccent = isCobalt() ? m.androidBg : "#11151b";
+
+      const html = `
+        <div class="spot-picker" aria-label="Pick concept">
+          ${DATA.marks.map(x => `<button data-mark="${x.id}" aria-pressed="${x.id === m.id}">${x.id.toUpperCase()} ${x.name}</button>`).join("")}
+        </div>
+
+        <div class="spot-head">
+          <div>
+            <h2>${m.id.toUpperCase()} — ${m.name}</h2>
+            <p>${m.concept} <strong>${m.why}</strong></p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="pill-btn ${starred ? "primary" : ""}" data-star="${m.id}">${starred ? "★ Shortlisted" : "☆ Shortlist"}</button>
+            <button class="pill-btn" data-view="gallery">← All 12</button>
+          </div>
+        </div>
+
+        <div class="spot-grid">
+          <div class="panel col-12">
+            <div class="panel-head">
+              <strong>Hero Lockup — Flagship Showcase (Light &amp; Dark)</strong>
+              <span>Motif: ${motif.name} · Wordmark: ${wm.name}</span>
+            </div>
+            <div class="hero-sim light ${cobaltClass}">
+              <div class="motif-bg">${motifSvg(motif)}</div>
+              <div class="hero-lockup" style="color:${isCobalt() ? "#0755b5" : "#11151b"}">
+                ${markSvg(m, "hm")}
+                <span style="color:#11151b">${wmSvg(wm, "hw")}</span>
+              </div>
+              <p class="hero-tagline">${TAGLINE}</p>
+            </div>
+            <div class="hero-sim dark ${cobaltClass}">
+              <div class="motif-bg">${motifSvg(motif)}</div>
+              <div class="hero-lockup" style="color:${isCobalt() ? "#559bff" : "#f4f2e8"}">
+                ${markSvg(m, "hm")}
+                <span style="color:#f4f2e8">${wmSvg(wm, "hw")}</span>
+              </div>
+              <p class="hero-tagline">${TAGLINE}</p>
+            </div>
+          </div>
+
+          <div class="panel col-6">
+            <div class="panel-head"><strong>Favicon &amp; Scale Ladder</strong><span>Real 16px + 32px tab stress test</span></div>
+            <div class="panel-body tab-sim">
+              <div class="browser-bar light">
+                <div class="browser-tab">${markSvg(m, "", 16)}<span>Lomus — Bit-Exact Music Sync</span></div>
+                <span style="font-size:11px;opacity:0.5;padding:0 8px;">Docs</span>
+              </div>
+              <div class="browser-bar dark">
+                <div class="browser-tab">${markSvg(m, "", 16)}<span>Lomus — Bit-Exact Music Sync</span></div>
+                <span style="font-size:11px;opacity:0.5;padding:0 8px;">Docs</span>
+              </div>
+              <div class="scale-ladder">
+                ${[16, 24, 32, 48, 84].map(px => `
+                  <div class="scale-item">
+                    <div class="zoom-box">${markSvg(m, "", px)}</div>
+                    <span>${px}px</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+
+          <div class="panel col-6">
+            <div class="panel-head"><strong>Website Navbar Lockup</strong><span>Light · Dark · Cobalt inversion</span></div>
+            <div class="panel-body nav-stack">
+              <div class="nav-sim light">
+                <div class="nav-brand">
+                  <span style="color:${isCobalt() ? "#0755b5" : "#11151b"};display:flex;">${markSvg(m, "nm")}</span>
+                  ${wmSvg(wm, "nw")}
+                </div>
+                <div class="nav-links"><span>Features</span><span>Docs</span><span>GitHub</span></div>
+              </div>
+              <div class="nav-sim dark">
+                <div class="nav-brand">
+                  <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "nm")}</span>
+                  ${wmSvg(wm, "nw")}
+                </div>
+                <div class="nav-links"><span>Features</span><span>Docs</span><span>GitHub</span></div>
+              </div>
+              <div class="nav-sim cobalt">
+                <div class="nav-brand">
+                  ${markSvg(m, "nm")}
+                  ${wmSvg(wm, "nw")}
+                </div>
+                <div class="nav-links"><span>Features</span><span>Docs</span><span>GitHub</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel col-6">
+            <div class="panel-head">
+              <strong>Android Adaptive Icon (108dp / 66dp safe zone)</strong>
+              <button class="star-btn" id="safe-toggle" aria-pressed="${state.showSafeZone}">Safe zone</button>
+            </div>
+            <div class="panel-body ${state.showSafeZone ? "show-safe" : ""}">
+              <div class="android-row">
+                <div class="android-cell">
+                  <div class="icon-frame circle" style="background:${androidAccent};color:#f4f2e8">
+                    ${markSvg(m)}<span class="safe-zone-ring"></span>
+                  </div>
+                  <span>Circle</span>
+                </div>
+                <div class="android-cell">
+                  <div class="icon-frame squircle" style="background:#f4f2e8;color:${isCobalt() ? "#0755b5" : "#11151b"}">
+                    ${markSvg(m)}<span class="safe-zone-ring"></span>
+                  </div>
+                  <span>Squircle</span>
+                </div>
+                <div class="android-cell">
+                  <div class="icon-frame roundrect" style="background:#0b0e14;color:#f4f2e8">
+                    ${markSvg(m)}<span class="safe-zone-ring"></span>
+                  </div>
+                  <span>Rounded Sq</span>
+                </div>
+                <div class="android-cell">
+                  <div class="icon-frame mono-themed">
+                    ${markSvg(m)}<span class="safe-zone-ring"></span>
+                  </div>
+                  <span>API 33+ Mono</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel col-6">
+            <div class="panel-head"><strong>Stacked Square Lockup &amp; Org Avatar</strong><span>1:1 light &amp; dark polarity</span></div>
+            <div class="panel-body">
+              <div class="stacked-pair">
+                <div class="stacked-tile light">
+                  <span style="color:${isCobalt() ? "#0755b5" : "#11151b"};display:flex;">${markSvg(m, "sm")}</span>
+                  ${wmSvg(wm, "sw")}
+                </div>
+                <div class="stacked-tile dark">
+                  <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "sm")}</span>
+                  ${wmSvg(wm, "sw")}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel col-6">
+            <div class="panel-head"><strong>GitHub README Header (&lt;picture&gt; Light / Dark)</strong><span>Repo preview</span></div>
+            <div class="panel-body" style="display:grid;gap:12px;">
+              <div class="readme-mock light">
+                <div class="readme-row">
+                  <span style="color:${isCobalt() ? "#0755b5" : "#11151b"};display:flex;">${markSvg(m, "rm")}</span>
+                  ${wmSvg(wm, "rw")}
+                </div>
+                <p>${TAGLINE}</p>
+              </div>
+              <div class="readme-mock dark">
+                <div class="readme-row">
+                  <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "rm")}</span>
+                  ${wmSvg(wm, "rw")}
+                </div>
+                <p>${TAGLINE}</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel col-6">
+            <div class="panel-head"><strong>Social / OG Card (1200×630 ratio)</strong><span>Motif: ${motif.name}</span></div>
+            <div class="panel-body" style="display:grid;gap:12px;">
+              <div class="og-card dark">
+                <div class="motif-bg" style="color:${isCobalt() ? "#559bff" : "#f4f2e8"}">${motifSvg(motif)}</div>
+                <div class="og-top">
+                  <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "om")}</span>
+                  ${wmSvg(wm, "ow")}
+                </div>
+                <div class="og-bottom">
+                  <h3>${TAGLINE}</h3>
+                  <code>github.com/Owaisshaikh11/lomus · open source · linux · windows · android</code>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById("view-spotlight").innerHTML = html;
+    }
+
+    function renderCompare() {
+      const ids = state.shortlist.size >= 2
+        ? [...state.shortlist].slice(0, 4)
+        : ["1a", "2a", "3b", "4a"];
+      const wm = getWm();
+      const usingDefaults = state.shortlist.size < 2;
+
+      const html = `
+        <div class="spot-head">
+          <div>
+            <h2>Side-by-Side Showdown</h2>
+            <p>${usingDefaults
+              ? "Showing 1 standout pick from each family (1A, 2A, 3B, 4A). Star 2–4 marks in the Gallery to compare your exact shortlist here."
+              : `Comparing your ${ids.length} shortlisted marks head-to-head across real surfaces.`}</p>
+          </div>
+          <button class="pill-btn" data-view="gallery">← Edit Shortlist</button>
+        </div>
+
+        <div class="compare-grid">
+          ${ids.map(id => {
+            const m = getMark(id);
+            return `
+              <div class="compare-col">
+                <div class="card-top">
+                  <span class="card-id">${m.id.toUpperCase()} · ${m.name}</span>
+                  <button class="inspect-btn" data-open="${m.id}">Lab</button>
+                </div>
+                <div class="cmp-row light">
+                  <span style="color:${isCobalt() ? "#0755b5" : "#11151b"};display:flex;">${markSvg(m, "", 96)}</span>
+                  <small>Hero Light</small>
+                </div>
+                <div class="cmp-row dark">
+                  <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "", 96)}</span>
+                  <small>Hero Dark</small>
+                </div>
+                <div class="cmp-row light" style="flex-direction:row;justify-content:center;gap:14px;">
+                  ${markSvg(m, "", 16)} ${markSvg(m, "", 32)}
+                  <small>16 / 32px</small>
+                </div>
+                <div class="cmp-row dark" style="flex-direction:row;justify-content:center;gap:10px;">
+                  <span style="color:${isCobalt() ? "#559bff" : "#f4f2e8"};display:flex;">${markSvg(m, "", 24)}</span>
+                  ${wmSvg(wm, "nw")}
+                </div>
+                <div class="cmp-row cobalt" style="flex-direction:row;justify-content:center;gap:10px;">
+                  ${markSvg(m, "", 24)}
+                  ${wmSvg(wm, "nw")}
+                </div>
+                <div class="cmp-row light">
+                  <div class="icon-frame circle" style="width:76px;height:76px;background:${isCobalt() ? m.androidBg : "#11151b"};color:#f4f2e8;">
+                    ${markSvg(m, "", 38)}
+                  </div>
+                  <small>Android Circle</small>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+      document.getElementById("view-compare").innerHTML = html;
+    }
+
+    function render() {
+      document.documentElement.dataset.theme = state.theme;
+      document.body.classList.toggle("stage-grid-toggle", state.showGrid);
+
+      document.querySelectorAll("[data-view]").forEach(btn => {
+        if (btn.closest(".seg")) btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view));
+      });
+      document.querySelectorAll("[data-theme]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.theme === state.theme));
+      });
+      document.getElementById("grid-toggle").setAttribute("aria-pressed", String(state.showGrid));
+
+      document.getElementById("view-gallery").classList.toggle("hidden", state.view !== "gallery");
+      document.getElementById("view-spotlight").classList.toggle("hidden", state.view !== "spotlight");
+      document.getElementById("view-compare").classList.toggle("hidden", state.view !== "compare");
+
+      const m = getMark();
+      const wm = getWm();
+      const motif = getMotif();
+      document.getElementById("topbar-mark").innerHTML = markSvg(m, "", 24);
+      document.getElementById("sw-label").textContent = `${m.id.toUpperCase()} · ${m.name}`;
+      document.getElementById("cycle-wm").textContent = `WM: ${wm.id}`;
+      document.getElementById("cycle-motif").textContent = `Motif: ${motif.id}`;
+      document.getElementById("copy-pick").textContent = `Copy Pick (${state.shortlist.size || 1})`;
+
+      if (state.view === "gallery") renderGallery();
+      else if (state.view === "spotlight") renderSpotlight();
+      else renderCompare();
+
+      writeUrl();
+    }
+
+    function stepMark(delta) {
+      const idx = DATA.marks.findIndex(m => m.id === state.markId);
+      state.markId = DATA.marks[(idx + delta + DATA.marks.length) % DATA.marks.length].id;
+      render();
+    }
+
+    function cycleWm() {
+      const idx = DATA.wordmarks.findIndex(w => w.id === state.wmId);
+      state.wmId = DATA.wordmarks[(idx + 1) % DATA.wordmarks.length].id;
+      render();
+    }
+
+    function cycleMotif() {
+      const idx = DATA.motifs.findIndex(m => m.id === state.motifId);
+      state.motifId = DATA.motifs[(idx + 1) % DATA.motifs.length].id;
+      render();
+    }
+
+    function cycleTheme() {
+      const order = ["mono-light", "mono-dark", "cobalt-light", "cobalt-dark"];
+      state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
+      render();
+    }
+
+    async function copyPick() {
+      const picks = state.shortlist.size ? [...state.shortlist] : [state.markId];
+      const names = picks.map(id => {
+        const x = getMark(id);
+        return `${x.id.toUpperCase()} (${x.name})`;
+      }).join(", ");
+      const txt = `Lomus #151 Brand Pick — Marks: ${names} | Wordmark: ${getWm().name} | Motif: ${getMotif().name} | Last viewed polarity: ${state.theme}`;
+      try {
+        await navigator.clipboard.writeText(txt);
+      } catch {
+        prompt("Copy your brand pick:", txt);
+      }
+      const toast = document.getElementById("toast");
+      toast.classList.add("show");
+      clearTimeout(copyPick._t);
+      copyPick._t = setTimeout(() => toast.classList.remove("show"), 1800);
+    }
+
+    document.addEventListener("click", (e) => {
+      const openBtn = e.target.closest("[data-open]");
+      if (openBtn) {
+        state.markId = openBtn.dataset.open;
+        state.view = "spotlight";
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        render();
+        return;
+      }
+      const starBtn = e.target.closest("[data-star]");
+      if (starBtn) { toggleShortlist(starBtn.dataset.star); return; }
+      const viewBtn = e.target.closest("[data-view]");
+      if (viewBtn) { state.view = viewBtn.dataset.view; render(); return; }
+      const themeBtn = e.target.closest("[data-theme]");
+      if (themeBtn) { state.theme = themeBtn.dataset.theme; render(); return; }
+      const markBtn = e.target.closest("[data-mark]");
+      if (markBtn) { state.markId = markBtn.dataset.mark; render(); return; }
+      const wmBtn = e.target.closest("[data-wm]");
+      if (wmBtn) { state.wmId = wmBtn.dataset.wm; render(); return; }
+      const motifBtn = e.target.closest("[data-motif]");
+      if (motifBtn) { state.motifId = motifBtn.dataset.motif; render(); return; }
+      if (e.target.closest("#grid-toggle")) { state.showGrid = !state.showGrid; render(); return; }
+      if (e.target.closest("#safe-toggle")) { state.showSafeZone = !state.showSafeZone; render(); return; }
+      if (e.target.closest("#prev-mark")) { stepMark(-1); return; }
+      if (e.target.closest("#next-mark")) { stepMark(1); return; }
+      if (e.target.closest("#cycle-wm")) { cycleWm(); return; }
+      if (e.target.closest("#cycle-motif")) { cycleMotif(); return; }
+      if (e.target.closest("#copy-pick")) { copyPick(); return; }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if (e.key === "ArrowLeft") { stepMark(-1); }
+      else if (e.key === "ArrowRight") { stepMark(1); }
+      else if (e.key === "w" || e.key === "W") { cycleWm(); }
+      else if (e.key === "t" || e.key === "T") { cycleTheme(); }
+      else if (e.key === "g" || e.key === "G") { state.showGrid = !state.showGrid; render(); }
+      else if (e.key === "Escape" && state.view !== "gallery") { state.view = "gallery"; render(); }
+    });
+
+    readUrl();
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+# Lomus Brand Mark Prototype (#151)
+
+> **Throwaway prototype** on branch `prototype/lomus-brand-mark` — never merged directly to `main`.
+
+Interactive visual studio comparing **12 single-ink SVG marks** across 4 Lomus-native concept families, **3 custom hand-constructed vector wordmarks** (zero font dependency), and **3 parallel-stream brand graphic motifs** derived from the `#150` *Sculptural Hi-Fi Minimalism* brief.
+
+## Open
+
+Double-click `index.html` in any browser (works fully offline), or run:
+
+```sh
+python3 -m http.server -d prototypes/lomus-brand-mark 8765
+# Open http://localhost:8765
+```
+
+URL params are shareable & reload-stable:
+- `?view=gallery|spotlight|compare`
+- `?theme=mono-light|mono-dark|cobalt-light|cobalt-dark`
+- `?mark=1a..4c`
+- `?wm=luvi|chamfer|soundaura`
+- `?motif=stream|conduit|horizon`
+- `?short=1b,2c,3a,4b`
+
+## Keyboard shortcuts
+
+- `←` / `→` — cycle marks
+- `W` — cycle wordmark (`LUVI-Cut` / `Chamfered Hi-Fi` / `Tight Lowercase`)
+- `T` — cycle polarity (`Mono Light` / `Mono Dark` / `Cobalt Light` / `Cobalt Dark`)
+- `G` — toggle construction grid overlay in Gallery
+- `Esc` — return to Gallery
+
+## Files
+
+- `index.html` — self-contained interactive comparison studio
+- `build_assets.py` — parametric SVG geometry generator (exact arc fillets, concentric offsets, zero clipPaths)
+- `build_html.py` — HTML studio builder reading `assets.json`
+- `assets.json` — generated SVG path dataset
+- `svg/` — exported standalone monochrome `.svg` files (`marks/`, `wordmarks/`, `motifs/`)
+- `refs/` — the 4 owner reference images from `#150`
