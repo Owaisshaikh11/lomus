@@ -16,10 +16,13 @@ python3 -m http.server -d prototypes/web-motifs-and-motion 8766
 ## Owner Selection
 
 - **Selected motif:** **04 — Tangent Keystones & Quarter-Arcs** (tested on dark surface).
-- **Next step:** Dedicated motion & micro-interaction lab (`tangent-motion-lab.html`) covering:
-  - braided spine fluidity,
-  - patch micro-interactions, and
-  - bespoke button animations.
+- **v1 Motion Lab (`tangent-motion-lab.html`) locked picks:**
+  - **Hero:** `01A` (90° Detent Lock-In) + seamless idle `01F` (Calm Ambient Breath)
+  - **Dividers:** `02B` (Hairline Conduit Draw)
+  - **Braided Spine:** `03C` (Scroll-Scrubbed Conduit Draw, upgraded with damped fluid lerp + tapered travelling packets)
+  - **Patchboard:** `04D` (Coupled Gear Cascade, upgraded with clean wheel-step support without `04E`'s guide circles)
+  - **Buttons:** `05D` (Conduit Perimeter Trace + top-right corner notch)
+  - **Easing:** `settle` (`cubic-bezier(0.22, 1, 0.36, 1)`) · **Surface:** Dark · **Motion:** Full
 
 ## The 5 Motifs Compared
 
@@ -83,5 +86,6 @@ Stored in [`captures/`](./captures/) (796K total):
 ## Files
 
 - `motif-lab.html` — self-contained 5-motif interactive visual lab (throwaway prototype)
+- `tangent-motion-lab.html` — v1 28-specimen `04 · Tangent Keystones` motion & micro-interaction lab (preserved before final refinement pass)
 - `captures/` — 6 verification screenshots across light, dark, cobalt, mixer, and mobile states
 - `README.md` — this archival record
