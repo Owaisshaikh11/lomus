@@ -1,0 +1,3559 @@
+<!DOCTYPE html>
+<html lang="en" data-surface="light" data-motion="full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lomus — Signature Motif Lab (Throwaway Prototype)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='%230755b5'%3E%3Cpath d='M19 13L27 13A8 8 0 0 1 35 21L35 46C35 55 40 57 44.5 52C48 48.2 51.2 46.5 55 46.5A5 5 0 0 1 60 51.5L60 62A26 26 0 0 1 34 88L24 88A13 13 0 0 1 11 75L11 21A8 8 0 0 1 19 13Z'/%3E%3Cpath d='M60 62L82 62A7 7 0 0 1 89 69L89 81A7 7 0 0 1 82 88L67 88A7 7 0 0 1 60 81L60 62Z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700&family=Funnel+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Geist+Pixel:wght@400&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    /* =====================================================================
+       LOMUS BRAND TOKENS — VERBATIM LOCKED SPEC
+       Archival Hi-Fi: 1px collapsed hairline grid, 0px corners, 0 shadows
+       ===================================================================== */
+    :root {
+      --font-display: "Funnel Display", system-ui, -apple-system, sans-serif;
+      --font-sans: "Funnel Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+      --font-pixel: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
+
+      /* Motion signature — zero bouncy springs */
+      --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-roll: cubic-bezier(0.32, 0, 0.16, 1);
+      --ease-trace: cubic-bezier(0.65, 0, 0.35, 1);
+
+      /* Default: Mono Light */
+      --lomus-bg: #f4f2e8;
+      --lomus-surface: #faf8f1;
+      --lomus-surface-alt: #ece9dc;
+      --lomus-ink: #11151b;
+      --lomus-muted: #505863;
+      --lomus-border: rgba(17, 21, 27, 0.16);
+      --lomus-border-strong: rgba(17, 21, 27, 0.44);
+      --lomus-cobalt: #0755b5;
+      --lomus-cobalt-muted: #326daa;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+
+      /* Semantic helpers derived from locked tokens */
+      --lomus-btn-bg: #11151b;
+      --lomus-btn-fg: #f4f2e8;
+      --lomus-accent-bg: #0755b5;
+      --lomus-accent-fg: #f4f2e8;
+      --lomus-guide: rgba(17, 21, 27, 0.24);
+      --lomus-soft-fill: rgba(17, 21, 27, 0.06);
+      --lomus-cobalt-soft: rgba(7, 85, 181, 0.11);
+      --lomus-focus: #0755b5;
+      --topbar-h: 56px;
+    }
+
+    html[data-surface="dark"] {
+      color-scheme: dark;
+      --lomus-bg: #0b0e14;
+      --lomus-surface: #121722;
+      --lomus-surface-alt: #181f2d;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: #98a3b3;
+      --lomus-border: rgba(244, 242, 232, 0.16);
+      --lomus-border-strong: rgba(244, 242, 232, 0.48);
+      --lomus-cobalt: #559bff;
+      --lomus-cobalt-muted: #6c98cc;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0b0e14;
+      --lomus-accent-bg: #559bff;
+      --lomus-accent-fg: #0b0e14;
+      --lomus-guide: rgba(244, 242, 232, 0.26);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.06);
+      --lomus-cobalt-soft: rgba(85, 155, 255, 0.14);
+      --lomus-focus: #559bff;
+    }
+
+    html[data-surface="cobalt"] {
+      color-scheme: dark;
+      --lomus-bg: #0755b5;
+      --lomus-surface: #0755b5;
+      --lomus-surface-alt: #064ca3;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: rgba(244, 242, 232, 0.80);
+      --lomus-border: rgba(244, 242, 232, 0.24);
+      --lomus-border-strong: rgba(244, 242, 232, 0.58);
+      --lomus-cobalt: #f4f2e8;
+      --lomus-cobalt-muted: rgba(244, 242, 232, 0.74);
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0755b5;
+      --lomus-accent-bg: #f4f2e8;
+      --lomus-accent-fg: #0755b5;
+      --lomus-guide: rgba(244, 242, 232, 0.30);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.11);
+      --lomus-cobalt-soft: rgba(244, 242, 232, 0.16);
+      --lomus-focus: #f4f2e8;
+    }
+
+    /* Reset & structural defaults */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 108px;
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    html[data-motion="reduced"] {
+      scroll-behavior: auto;
+    }
+
+    body {
+      margin: 0;
+      padding-bottom: 64px;
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      overflow-x: hidden;
+    }
+
+    button, select, input {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: 0;
+      cursor: pointer;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--lomus-focus);
+      outline-offset: -2px;
+      z-index: 4;
+    }
+
+    /* Global reduced-motion enforcement */
+    html[data-motion="reduced"] *,
+    html[data-motion="reduced"] *::before,
+    html[data-motion="reduced"] *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      transition-delay: 0ms !important;
+    }
+
+    /* Shared type utilities */
+    .font-display { font-family: var(--font-display); }
+    .font-mono { font-family: var(--font-mono); }
+    .font-pixel { font-family: var(--font-pixel); font-variant-numeric: tabular-nums; }
+
+    .mono-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      line-height: 1.2;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 9999px;
+      border: 1px solid var(--lomus-border);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      line-height: 1;
+    }
+
+    .pill--accent {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+    }
+
+    .pill--solid {
+      background: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+      border-color: var(--lomus-accent-bg);
+    }
+
+    .pill-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    /* Outer hairline container */
+    .shell {
+      max-width: 1380px;
+      margin: 0 auto;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    /* =====================================================================
+       TOP BAR — Sticky, flat, opaque (zero glassmorphism)
+       ===================================================================== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      height: var(--topbar-h);
+      background: var(--lomus-surface);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+
+    .topbar-inner {
+      max-width: 1380px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      color: var(--lomus-cobalt);
+      flex-shrink: 0;
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.036em;
+      line-height: 1;
+      color: var(--lomus-ink);
+      transform: translateY(0.5px);
+    }
+
+    .topbar-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--lomus-border);
+      margin: 0 6px;
+      flex-shrink: 0;
+    }
+
+    .topbar-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--lomus-border);
+      height: 32px;
+      background: var(--lomus-bg);
+    }
+
+    .seg-btn {
+      height: 100%;
+      padding: 0 11px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--lomus-muted);
+      border-right: 1px solid var(--lomus-border);
+      transition: background 180ms var(--ease-roll), color 180ms var(--ease-roll);
+      white-space: nowrap;
+    }
+
+    .seg-btn:last-child {
+      border-right: 0;
+    }
+
+    .seg-btn:hover {
+      color: var(--lomus-ink);
+      background: var(--lomus-soft-fill);
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: border-color 180ms var(--ease-roll), background 180ms var(--ease-roll), color 180ms var(--ease-roll);
+    }
+
+    .ctrl-btn:hover {
+      border-color: var(--lomus-border-strong);
+      background: var(--lomus-surface-alt);
+    }
+
+    .ctrl-btn--primary {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border-color: var(--lomus-btn-bg);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .ctrl-btn--primary:hover {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .ctrl-btn[aria-pressed="true"] .pill-dot {
+      background: var(--lomus-cobalt);
+    }
+
+    .motion-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--lomus-cobalt);
+    }
+
+    html[data-motion="reduced"] .motion-dot {
+      background: var(--lomus-muted);
+    }
+
+    /* =====================================================================
+       INTRO + QUICK-COMPARE JUMP STRIP
+       ===================================================================== */
+    .intro-band {
+      padding: 28px 24px 24px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 24px;
+      align-items: end;
+    }
+
+    .intro-h1 {
+      margin: 8px 0 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.75rem, 3.1vw, 2.55rem);
+      font-weight: 500;
+      line-height: 1.04;
+      letter-spacing: -0.032em;
+      color: var(--lomus-ink);
+    }
+
+    .intro-h1 span {
+      color: var(--lomus-cobalt);
+    }
+
+    .intro-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-left: 1px solid var(--lomus-border);
+      padding-left: 20px;
+    }
+
+    .intro-copy {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--lomus-muted);
+    }
+
+    .jobs-inline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--lomus-ink);
+    }
+
+    .jobs-inline b {
+      color: var(--lomus-cobalt);
+      font-weight: 500;
+    }
+
+    .jump-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+
+    .jump-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 16px;
+      border-right: 1px solid var(--lomus-border);
+      transition: background 180ms var(--ease-roll);
+      min-width: 0;
+    }
+
+    .jump-item:last-child {
+      border-right: 0;
+    }
+
+    .jump-item:hover {
+      background: var(--lomus-surface-alt);
+    }
+
+    .jump-left {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .jump-num {
+      font-family: var(--font-pixel);
+      font-size: 18px;
+      line-height: 1;
+      color: var(--lomus-cobalt);
+      flex-shrink: 0;
+    }
+
+    .jump-name {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .jump-flag {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      border: 1px solid var(--lomus-border-strong);
+      flex-shrink: 0;
+      transition: background 180ms var(--ease-roll), border-color 180ms var(--ease-roll);
+    }
+
+    .jump-item.is-fav .jump-flag {
+      background: var(--lomus-cobalt);
+      border-color: var(--lomus-cobalt);
+    }
+
+    /* =====================================================================
+       MOTIF SPECIMEN SECTIONS (01–05)
+       ===================================================================== */
+    .motif-section {
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    .motif-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      flex-wrap: wrap;
+    }
+
+    .motif-title-group {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .motif-index {
+      font-family: var(--font-pixel);
+      font-size: 32px;
+      line-height: 0.9;
+      color: var(--lomus-cobalt);
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+
+    .motif-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+      color: var(--lomus-ink);
+    }
+
+    .motif-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mini-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      transition: background 180ms var(--ease-roll), border-color 180ms var(--ease-roll), color 180ms var(--ease-roll);
+    }
+
+    .mini-btn:hover {
+      border-color: var(--lomus-border-strong);
+      background: var(--lomus-surface-alt);
+    }
+
+    .select-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      border: 1px solid var(--lomus-border-strong);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      background: transparent;
+      transition: background 180ms var(--ease-roll), color 180ms var(--ease-roll), border-color 180ms var(--ease-roll);
+    }
+
+    .select-pill:hover {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+    }
+
+    .select-pill[aria-pressed="true"] {
+      background: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+      border-color: var(--lomus-accent-bg);
+    }
+
+    /* Main 4-Job Specimen Layout */
+    .specimen-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+    }
+
+    .specimen-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .stage-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 18px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    .stage-status {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.05em;
+      color: var(--lomus-cobalt);
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    /* Hero Stage (Jobs 1 & 2) */
+    .hero-stage {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(220px, 0.85fr) minmax(0, 1.35fr);
+      min-height: 292px;
+      background: var(--lomus-bg);
+      overflow: hidden;
+    }
+
+    .hero-copy-col {
+      padding: 28px 22px 24px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-right: 1px solid var(--lomus-border);
+      position: relative;
+      z-index: 2;
+      background: var(--lomus-bg);
+    }
+
+    .hero-eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+    }
+
+    .hero-headline {
+      margin: 14px 0 10px;
+      font-family: var(--font-display);
+      font-size: clamp(1.38rem, 2.05vw, 1.85rem);
+      font-weight: 500;
+      line-height: 1.07;
+      letter-spacing: -0.028em;
+      color: var(--lomus-ink);
+    }
+
+    .hero-sub {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--lomus-muted);
+      max-width: 28ch;
+    }
+
+    .hero-punct-row {
+      margin-top: 20px;
+      padding-top: 12px;
+      border-top: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      color: var(--lomus-muted);
+    }
+
+    .hero-art-col {
+      position: relative;
+      padding: 22px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--lomus-surface-alt);
+      overflow: hidden;
+      min-height: 292px;
+    }
+
+    /* Subtle architectural crosshair corners on art stage */
+    .corner-tick {
+      position: absolute;
+      width: 9px;
+      height: 9px;
+      pointer-events: none;
+      opacity: 0.55;
+    }
+    .corner-tick::before, .corner-tick::after {
+      content: "";
+      position: absolute;
+      background: var(--lomus-border-strong);
+    }
+    .corner-tick::before { width: 9px; height: 1px; top: 4px; left: 0; }
+    .corner-tick::after { width: 1px; height: 9px; left: 4px; top: 0; }
+    .ct-tl { top: 8px; left: 8px; }
+    .ct-tr { top: 8px; right: 8px; }
+    .ct-bl { bottom: 8px; left: 8px; }
+    .ct-br { bottom: 8px; right: 8px; }
+
+    /* Job 4 + Real-World Context Bar */
+    .micro-bar {
+      border-top: 1px solid var(--lomus-border);
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.9fr);
+      background: var(--lomus-surface);
+    }
+
+    .micro-cell {
+      padding: 14px 18px;
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .micro-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .context-cell {
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--lomus-bg);
+    }
+
+    .context-chrome {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 40px pixel-hover Lomus button */
+    .lomus-cta {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 16px;
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border: 1px solid var(--lomus-btn-bg);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: -0.005em;
+      overflow: hidden;
+      transition: color 220ms var(--ease-roll), border-color 220ms var(--ease-roll);
+    }
+
+    .lomus-cta::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--lomus-accent-bg);
+      transform: translateX(-101%);
+      transition: transform 280ms var(--ease-roll);
+      z-index: 0;
+    }
+
+    .lomus-cta > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .lomus-cta:hover::before {
+      transform: translateX(0);
+    }
+
+    .lomus-cta:hover {
+      color: var(--lomus-accent-fg);
+      border-color: var(--lomus-accent-bg);
+    }
+
+    .lomus-cta--ghost {
+      background: transparent;
+      color: var(--lomus-ink);
+      border-color: var(--lomus-border-strong);
+    }
+
+    .lomus-cta--ghost::before {
+      background: var(--lomus-surface-alt);
+    }
+
+    .lomus-cta--ghost:hover {
+      color: var(--lomus-ink);
+      border-color: var(--lomus-ink);
+    }
+
+    .cta-pixel-sq {
+      width: 6px;
+      height: 6px;
+      background: currentColor;
+      transition: transform 200ms var(--ease-settle);
+    }
+
+    .lomus-cta:hover .cta-pixel-sq {
+      transform: translateX(2px);
+    }
+
+    .context-counter {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--lomus-border);
+    }
+
+    .context-pixel-num {
+      font-family: var(--font-pixel);
+      font-size: 26px;
+      line-height: 0.9;
+      color: var(--lomus-ink);
+    }
+
+    /* Job 3: Vertical CTA -> Footer Spine Column */
+    .spine-col {
+      border-left: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      background: var(--lomus-bg);
+    }
+
+    .spine-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px 18px;
+      min-height: 360px;
+    }
+
+    .spine-node {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 11px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+    }
+
+    .spine-node--cta {
+      border-color: var(--lomus-border-strong);
+    }
+
+    .spine-track {
+      flex: 1;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      padding: 6px 0;
+      min-height: 240px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Metadata strip */
+    .meta-strip {
+      display: grid;
+      grid-template-columns: 1.15fr 1.25fr 1.25fr 0.85fr 0.75fr;
+      border-top: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+
+    .meta-cell {
+      padding: 12px 18px;
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .meta-cell:last-child {
+      border-right: 0;
+    }
+
+    .meta-val {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--lomus-ink);
+    }
+
+    .harmony-bars {
+      display: inline-flex;
+      gap: 3px;
+      margin-top: 3px;
+    }
+
+    .harmony-bar {
+      width: 12px;
+      height: 6px;
+      border: 1px solid var(--lomus-border-strong);
+      background: transparent;
+    }
+
+    .harmony-bar.is-on {
+      background: var(--lomus-cobalt);
+      border-color: var(--lomus-cobalt);
+    }
+
+    /* =====================================================================
+       MOTIF 01 — BITSTREAM & TRI-LANE TILES
+       ===================================================================== */
+    .m1-board {
+      width: 100%;
+      max-width: 540px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .m1-axis {
+      display: grid;
+      grid-template-columns: 44px repeat(7, 1fr);
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--lomus-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .m1-axis span {
+      text-align: center;
+    }
+
+    .m1-axis .is-lock-col {
+      color: var(--lomus-cobalt);
+      font-weight: 500;
+    }
+
+    .m1-lanes {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 12px 0;
+    }
+
+    /* Lock bracket behind col 4 (0-indexed 3) */
+    .m1-lock-frame {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: calc(44px + 4px + (100% - 48px) * (3 / 7) - 3px);
+      width: calc((100% - 48px) / 7 + 6px);
+      border: 1px solid var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 420ms var(--ease-settle);
+    }
+
+    .m1-board.is-locked .m1-lock-frame {
+      opacity: 1;
+    }
+
+    .m1-lane {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      gap: 4px;
+      align-items: center;
+      position: relative;
+      height: 36px;
+    }
+
+    .m1-dev {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--lomus-muted);
+      letter-spacing: 0.06em;
+    }
+
+    .m1-rail {
+      position: relative;
+      height: 100%;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+      align-items: center;
+    }
+
+    .m1-rail::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 1px;
+      background: var(--lomus-border);
+      z-index: 0;
+    }
+
+    .m1-tile {
+      position: relative;
+      z-index: 1;
+      height: 30px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 6px;
+      transition:
+        transform 680ms var(--ease-settle),
+        background 220ms var(--ease-roll),
+        border-color 220ms var(--ease-roll),
+        color 220ms var(--ease-roll);
+      will-change: transform;
+      cursor: pointer;
+    }
+
+    .m1-tile::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 5px;
+      height: 5px;
+      border-left: 1px solid currentColor;
+      border-bottom: 1px solid currentColor;
+      opacity: 0.28;
+    }
+
+    .m1-tile--rounded {
+      border-radius: 5px;
+    }
+
+    .m1-tile--rounded::after {
+      display: none;
+    }
+
+    .m1-tile--ink {
+      background: var(--lomus-ink);
+      border-color: var(--lomus-ink);
+      color: var(--lomus-bg);
+    }
+
+    .m1-tile--cobalt {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .m1-tile--soft {
+      background: var(--lomus-surface);
+      border-color: var(--lomus-border-strong);
+      color: var(--lomus-ink);
+    }
+
+    .m1-tile--hollow {
+      background: transparent;
+      border-style: dashed;
+      border-color: var(--lomus-border-strong);
+      color: var(--lomus-muted);
+    }
+
+    .m1-tile-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 9999px;
+      background: currentColor;
+      opacity: 0.85;
+    }
+
+    .m1-tile-tag {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.04em;
+      opacity: 0.78;
+    }
+
+    .m1-tile.is-detent {
+      border-color: var(--lomus-cobalt) !important;
+      transform: translateY(-2px) !important;
+    }
+
+    .m1-punct-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 8px;
+      border-top: 1px solid var(--lomus-border);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--lomus-muted);
+    }
+
+    .m1-micro-lanes {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .m1-chip {
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border-strong);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--lomus-ink);
+      background: var(--lomus-bg);
+      transition: transform 240ms var(--ease-settle), border-color 180ms var(--ease-roll), background 180ms var(--ease-roll), color 180ms var(--ease-roll);
+    }
+
+    .m1-chip:hover, .m1-chip.is-active {
+      border-color: var(--lomus-cobalt);
+      background: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+      transform: translateY(-2px);
+    }
+
+    /* Motif 01 pulse in vertical spine */
+    @keyframes m1Pulse {
+      0% { transform: translateY(0px); opacity: 0; }
+      12% { opacity: 1; }
+      88% { opacity: 1; }
+      100% { transform: translateY(var(--pulse-dist, 176px)); opacity: 0; }
+    }
+
+    .m1-pulse {
+      animation: m1Pulse 3.6s var(--ease-trace) infinite;
+      transform-box: fill-box;
+    }
+
+    /* =====================================================================
+       MOTIF 02 — BRAUN PERFORATION / CHECK-BIT MATRIX
+       ===================================================================== */
+    .m2-plate {
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      padding: 16px;
+      width: 100%;
+      max-width: 500px;
+    }
+
+    .m2-plate-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+      color: var(--lomus-muted);
+      text-transform: uppercase;
+    }
+
+    .m2-grid {
+      display: grid;
+      grid-template-columns: repeat(14, 1fr);
+      gap: 6px;
+    }
+
+    .m2-cell {
+      aspect-ratio: 1 / 1;
+      border: 1px solid var(--lomus-border-strong);
+      background: transparent;
+      transition:
+        background 240ms var(--ease-settle),
+        border-color 240ms var(--ease-settle),
+        transform 240ms var(--ease-settle);
+      cursor: pointer;
+    }
+
+    .m2-cell--round {
+      border-radius: 9999px;
+    }
+
+    .m2-cell.is-sweep {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      transform: scale(0.88);
+    }
+
+    .m2-cell.is-rest-ink {
+      background: var(--lomus-ink);
+      border-color: var(--lomus-ink);
+    }
+
+    .m2-cell.is-rest-cobalt {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+    }
+
+    .m2-cell.is-rest-soft {
+      background: var(--lomus-soft-fill);
+      border-color: var(--lomus-border);
+    }
+
+    .m2-cell.is-empty {
+      border-color: var(--lomus-border);
+      background: transparent;
+    }
+
+    .m2-ripple-pad {
+      display: grid;
+      grid-template-columns: repeat(16, 1fr);
+      gap: 4px;
+      padding: 6px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      width: 100%;
+    }
+
+    .m2-pad-cell {
+      aspect-ratio: 1 / 1;
+      border: 1px solid var(--lomus-guide);
+      border-radius: 9999px;
+      background: transparent;
+      transition: transform 200ms var(--ease-settle), background 200ms var(--ease-settle), border-color 200ms var(--ease-settle);
+      cursor: pointer;
+    }
+
+    .m2-pad-cell.is-hot {
+      background: var(--lomus-ink);
+      border-color: var(--lomus-ink);
+      transform: scale(0.92);
+    }
+
+    .m2-pad-cell.is-core,
+    .m2-pad-cell.is-pinned {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      transform: scale(1.0);
+    }
+
+    /* =====================================================================
+       MOTIF 03 — ARCHIVAL SLEEVE SPINES
+       ===================================================================== */
+    .m3-shelf-wrap {
+      width: 100%;
+      max-width: 530px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .m3-shelf-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+      color: var(--lomus-muted);
+      text-transform: uppercase;
+    }
+
+    .m3-rack {
+      position: relative;
+      height: 178px;
+      border-bottom: 2px solid var(--lomus-ink);
+      border-top: 1px dashed var(--lomus-border);
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 16px 8px 0;
+      gap: 3px;
+      overflow: hidden;
+    }
+
+    .m3-spine {
+      position: relative;
+      flex-shrink: 0;
+      background: var(--lomus-bg);
+      border: 1px solid var(--lomus-border-strong);
+      border-bottom: 0;
+      transition:
+        transform 720ms var(--ease-settle),
+        background 220ms var(--ease-roll),
+        border-color 220ms var(--ease-roll);
+      cursor: pointer;
+    }
+
+    /* Archival folder tab notch at top */
+    .m3-spine::before {
+      content: "";
+      position: absolute;
+      top: -6px;
+      left: -1px;
+      width: 55%;
+      height: 6px;
+      background: inherit;
+      border-top: 1px solid;
+      border-left: 1px solid;
+      border-right: 1px solid;
+      border-color: inherit;
+    }
+
+    /* Subtle spine catalog tick */
+    .m3-spine::after {
+      content: "";
+      position: absolute;
+      left: 2px;
+      right: 2px;
+      bottom: 12px;
+      height: 1px;
+      background: currentColor;
+      opacity: 0.35;
+    }
+
+    .m3-spine--ink {
+      background: var(--lomus-ink);
+      border-color: var(--lomus-ink);
+      color: var(--lomus-bg);
+    }
+
+    .m3-spine--cobalt {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .m3-spine--muted {
+      background: var(--lomus-surface);
+      border-color: var(--lomus-border-strong);
+      color: var(--lomus-ink);
+    }
+
+    .m3-spine:hover {
+      transform: translateY(-10px) !important;
+      border-color: var(--lomus-cobalt);
+    }
+
+    .m3-micro-rack {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 54px;
+      padding: 16px 8px 0;
+      border: 1px solid var(--lomus-border);
+      border-bottom: 2px solid var(--lomus-ink);
+      background: var(--lomus-bg);
+    }
+
+    .m3-m-sleeve {
+      flex: 1;
+      height: 30px;
+      border: 1px solid var(--lomus-border-strong);
+      border-bottom: 0;
+      background: var(--lomus-surface);
+      position: relative;
+      transition: transform 240ms var(--ease-settle), background 180ms var(--ease-roll), border-color 180ms var(--ease-roll);
+      cursor: pointer;
+    }
+
+    .m3-m-sleeve::before {
+      content: "";
+      position: absolute;
+      top: -4px;
+      left: -1px;
+      width: 50%;
+      height: 4px;
+      background: inherit;
+      border-top: 1px solid;
+      border-left: 1px solid;
+      border-right: 1px solid;
+      border-color: inherit;
+    }
+
+    .m3-m-sleeve:hover,
+    .m3-m-sleeve.is-pinned {
+      transform: translateY(-11px);
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+    }
+
+    /* =====================================================================
+       MOTIF 04 — TANGENT KEYSTONES & QUARTER-ARCS (PURE 1A SCULPTURE)
+       ===================================================================== */
+    .m4-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+      max-width: 486px;
+    }
+
+    .m4-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      border-top: 1px solid var(--lomus-border);
+      border-left: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      width: 100%;
+    }
+
+    .m4-tile {
+      aspect-ratio: 1 / 1;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      position: relative;
+      padding: 0;
+      overflow: hidden;
+      background: var(--lomus-bg);
+      cursor: pointer;
+      transition: background 180ms var(--ease-roll);
+    }
+
+    .m4-tile:hover {
+      background: var(--lomus-cobalt-soft);
+    }
+
+    .m4-tile svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      transition: transform 460ms var(--ease-settle);
+      transform-origin: center center;
+    }
+
+    .m4-tile.is-off {
+      outline: 1px dashed var(--lomus-border-strong);
+      outline-offset: -3px;
+    }
+
+    .m4-tile.is-accent {
+      color: var(--lomus-cobalt);
+    }
+
+    .m4-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--lomus-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .m4-micro-strip {
+      display: grid;
+      grid-template-columns: repeat(6, 42px);
+      border-top: 1px solid var(--lomus-border);
+      border-left: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    .m4-micro-strip .m4-tile {
+      width: 42px;
+      height: 42px;
+    }
+
+    /* =====================================================================
+       MOTIF 05 — ARCHITECTURAL TETRIS (REFERENCE BASELINE)
+       ===================================================================== */
+    .m5-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      max-width: 468px;
+    }
+
+    .m5-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      grid-template-rows: repeat(6, 1fr);
+      gap: 1px;
+      background: var(--lomus-border);
+      border: 1px solid var(--lomus-border);
+      aspect-ratio: 2 / 1;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .m5-cell {
+      background: var(--lomus-bg);
+      position: relative;
+      transition: transform 520ms var(--ease-settle), opacity 320ms var(--ease-roll), background 180ms var(--ease-roll);
+    }
+
+    .m5-cell.is-ink {
+      background: var(--lomus-ink);
+    }
+
+    .m5-cell.is-cobalt {
+      background: var(--lomus-accent-bg);
+    }
+
+    .m5-cell.is-muted {
+      background: var(--lomus-surface);
+      box-shadow: inset 0 0 0 1px var(--lomus-border-strong);
+    }
+
+    .m5-cell.is-piece {
+      cursor: pointer;
+    }
+
+    .m5-cell.is-hl {
+      background: var(--lomus-accent-bg) !important;
+      transform: translateY(-2px);
+      z-index: 2;
+    }
+
+    .m5-micro-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .m5-mini-piece {
+      display: grid;
+      grid-template-columns: repeat(3, 12px);
+      grid-template-rows: repeat(2, 12px);
+      gap: 1px;
+      padding: 4px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      cursor: pointer;
+      transition: border-color 180ms var(--ease-roll), transform 220ms var(--ease-settle);
+    }
+
+    .m5-mini-piece:hover {
+      border-color: var(--lomus-cobalt);
+      transform: translateY(-2px);
+    }
+
+    .m5-mini-sq {
+      width: 12px;
+      height: 12px;
+      background: var(--lomus-ink);
+    }
+
+    .m5-mini-piece:hover .m5-mini-sq {
+      background: var(--lomus-accent-bg);
+    }
+
+    .m5-mini-sq.is-off {
+      background: transparent;
+    }
+
+    /* =====================================================================
+       BONUS: MIX & MATCH COMPOSER + LIVE PREVIEW
+       ===================================================================== */
+    .mixer-section {
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    .mixer-head {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .mixer-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 500;
+      letter-spacing: -0.025em;
+    }
+
+    .mixer-controls {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+
+    .mixer-slot {
+      padding: 14px 20px;
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .mixer-slot:last-child {
+      border-right: 0;
+    }
+
+    .mixer-select {
+      width: 100%;
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      border-radius: 0;
+    }
+
+    .mixer-preview {
+      padding: 24px;
+      background: var(--lomus-surface-alt);
+    }
+
+    .mini-site {
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      max-width: 1040px;
+      margin: 0 auto;
+    }
+
+    .mini-site-nav {
+      height: 40px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--lomus-surface);
+    }
+
+    .mini-site-hero {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr;
+      border-bottom: 1px solid var(--lomus-border);
+      min-height: 210px;
+    }
+
+    .mini-site-hero-left {
+      padding: 26px 24px;
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .mini-site-hero-right {
+      padding: 20px;
+      background: var(--lomus-surface-alt);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .mini-site-mid {
+      display: grid;
+      grid-template-columns: 1fr 220px 1fr;
+      align-items: stretch;
+      border-bottom: 1px solid var(--lomus-border);
+      min-height: 150px;
+    }
+
+    .mini-site-side {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .mini-site-spine {
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--lomus-surface);
+      overflow: hidden;
+    }
+
+    .mini-site-foot {
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--lomus-muted);
+      background: var(--lomus-surface);
+    }
+
+    /* =====================================================================
+       FIXED BOTTOM SELECTION SUMMARY BAR
+       ===================================================================== */
+    .summary-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 60;
+      height: 50px;
+      background: var(--lomus-surface);
+      border-top: 1px solid var(--lomus-border-strong);
+    }
+
+    .summary-inner {
+      max-width: 1380px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+    }
+
+    .summary-text {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .summary-text span {
+      color: var(--lomus-muted);
+    }
+
+    .summary-text b {
+      color: var(--lomus-cobalt);
+      font-weight: 500;
+    }
+
+    /* =====================================================================
+       RESPONSIVE
+       ===================================================================== */
+    @media (max-width: 1080px) {
+      .topbar-title, .topbar-divider {
+        display: none;
+      }
+      .specimen-grid {
+        grid-template-columns: 1fr;
+      }
+      .spine-col {
+        border-left: 0;
+        border-top: 1px solid var(--lomus-border);
+      }
+      .spine-stage {
+        min-height: 220px;
+      }
+      .spine-track {
+        min-height: 160px;
+      }
+      .meta-strip {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .meta-cell {
+        border-bottom: 1px solid var(--lomus-border);
+      }
+    }
+
+    @media (max-width: 820px) {
+      .intro-band {
+        grid-template-columns: 1fr;
+      }
+      .intro-meta {
+        border-left: 0;
+        padding-left: 0;
+        border-top: 1px solid var(--lomus-border);
+        padding-top: 14px;
+      }
+      .jump-strip {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .jump-item {
+        border-bottom: 1px solid var(--lomus-border);
+      }
+      .hero-stage {
+        grid-template-columns: 1fr;
+      }
+      .hero-copy-col {
+        border-right: 0;
+        border-bottom: 1px solid var(--lomus-border);
+      }
+      .micro-bar {
+        grid-template-columns: 1fr;
+      }
+      .micro-cell {
+        border-right: 0;
+        border-bottom: 1px solid var(--lomus-border);
+      }
+      .mixer-controls, .mini-site-hero, .mini-site-mid {
+        grid-template-columns: 1fr;
+      }
+      .mixer-slot, .mini-site-hero-left, .mini-site-spine {
+        border-right: 0;
+        border-left: 0;
+        border-bottom: 1px solid var(--lomus-border);
+      }
+    }
+
+    @media (max-width: 680px) {
+      html {
+        scroll-padding-top: 112px;
+      }
+      .topbar {
+        height: auto;
+      }
+      .topbar-inner {
+        padding: 8px 12px;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .brand-lockup {
+        flex: 1 1 auto;
+      }
+      .brand-wordmark {
+        font-size: 19px;
+      }
+      .topbar-controls {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .seg-group {
+        height: 30px;
+      }
+      .seg-btn {
+        padding: 0 8px;
+        font-size: 10px;
+      }
+      .ctrl-btn {
+        height: 30px;
+        padding: 0 8px;
+        font-size: 10px;
+      }
+      .ctrl-label-full {
+        display: none;
+      }
+      .summary-inner {
+        padding: 0 12px;
+        gap: 8px;
+      }
+      .summary-text {
+        font-size: 10px;
+        min-width: 0;
+        flex: 1;
+      }
+      #copySummaryBtn {
+        flex-shrink: 0;
+        white-space: nowrap;
+      }
+      .meta-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- =================================================================
+       STICKY TOP BAR
+       ================================================================= -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-lockup">
+        <!-- Exact 1A (Pinch L) mark geometry -->
+        <svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+          <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+        </svg>
+        <span class="brand-wordmark">Lomus</span>
+        <span class="topbar-divider" aria-hidden="true"></span>
+        <span class="topbar-title">Signature Motif Lab · Throwaway Prototype</span>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="seg-group" role="group" aria-label="Surface polarity">
+          <button class="seg-btn" data-set-surface="light" aria-pressed="true">Light</button>
+          <button class="seg-btn" data-set-surface="dark" aria-pressed="false">Dark</button>
+          <button class="seg-btn" data-set-surface="cobalt" aria-pressed="false">Cobalt Band</button>
+        </div>
+
+        <button class="ctrl-btn" id="motionToggle" aria-pressed="false" title="Toggle Reduced / Full Motion">
+          <span class="motion-dot" aria-hidden="true"></span>
+          <span id="motionLabel">Full Motion</span>
+        </button>
+
+        <button class="ctrl-btn ctrl-btn--primary" id="replayAllBtn">
+          <span>Replay <span class="ctrl-label-full">All Arrivals</span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- =================================================================
+         INTRO & JUMP STRIP
+         ================================================================= -->
+    <section class="intro-band">
+      <div>
+        <span class="mono-label">Visual Exploration · Replacing or Keeping Polyomino Blocks</span>
+        <h1 class="intro-h1">Five signature motifs tested on <span style="white-space:nowrap">Archival Hi&#8209;Fi</span> surfaces.</h1>
+      </div>
+      <div class="intro-meta">
+        <p class="intro-copy">
+          Every candidate below runs live inside Lomus’s locked tokens, collapsed 1px hairline grid, zero-shadow rules, and restrained hardware easing — judged against the exact same four structural jobs.
+        </p>
+        <div class="jobs-inline">
+          <span><b>01</b> Hero Arrival</span>
+          <span><b>02</b> Negative-Space Punctuation</span>
+          <span><b>03</b> Vertical CTA→Footer Spine</span>
+          <span><b>04</b> Micro-Interaction</span>
+        </div>
+      </div>
+    </section>
+
+    <nav class="jump-strip" aria-label="Motif jump links">
+      <a href="#motif-01" class="jump-item" data-jump="01">
+        <span class="jump-left"><span class="jump-num">01</span><span class="jump-name">Bitstream &amp; Tri-Lane</span></span>
+        <span class="jump-flag" aria-hidden="true"></span>
+      </a>
+      <a href="#motif-02" class="jump-item" data-jump="02">
+        <span class="jump-left"><span class="jump-num">02</span><span class="jump-name">Braun Perforation</span></span>
+        <span class="jump-flag" aria-hidden="true"></span>
+      </a>
+      <a href="#motif-03" class="jump-item" data-jump="03">
+        <span class="jump-left"><span class="jump-num">03</span><span class="jump-name">Archival Sleeves</span></span>
+        <span class="jump-flag" aria-hidden="true"></span>
+      </a>
+      <a href="#motif-04" class="jump-item" data-jump="04">
+        <span class="jump-left"><span class="jump-num">04</span><span class="jump-name">Tangent Keystones</span></span>
+        <span class="jump-flag" aria-hidden="true"></span>
+      </a>
+      <a href="#motif-05" class="jump-item" data-jump="05">
+        <span class="jump-left"><span class="jump-num">05</span><span class="jump-name">Architectural Tetris</span></span>
+        <span class="jump-flag" aria-hidden="true"></span>
+      </a>
+    </nav>
+
+    <!-- =================================================================
+         MOTIF 01 — BITSTREAM & TRI-LANE TILES
+         ================================================================= -->
+    <section class="motif-section" id="motif-01" data-motif="01">
+      <div class="motif-head">
+        <div class="motif-title-group">
+          <span class="motif-index">01</span>
+          <h2 class="motif-title">Bitstream &amp; Tri-Lane Tiles</h2>
+          <span class="pill pill--accent"><span class="pill-dot"></span>Recommended · Signature Sync Grid</span>
+        </div>
+        <div class="motif-actions">
+          <button class="mini-btn" data-action="shuffle-01">Shuffle</button>
+          <button class="mini-btn" data-action="replay-01">Replay Arrival</button>
+          <button class="select-pill" data-fav-btn="01" aria-pressed="false">Select</button>
+        </div>
+      </div>
+
+      <div class="specimen-grid">
+        <div class="specimen-main">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 01 + 02 · Hero Arrival &amp; Negative-Space Punctuation</span>
+            <span class="stage-status" id="status-01">LOCKED · SHA-256 MATCH</span>
+          </div>
+          <div class="hero-stage">
+            <div class="hero-copy-col">
+              <div>
+                <div class="hero-eyebrow"><span class="pill-dot" style="color:var(--lomus-cobalt)"></span> Tri-Device Sync · Bit-Exact</div>
+                <h3 class="hero-headline">Your music, bit-exact across every device.</h3>
+                <p class="hero-sub">Modular audio-frame tiles glide along Linux, Windows, and Android rails until checksum columns lock into exact vertical alignment.</p>
+              </div>
+              <div class="hero-punct-row">
+                <span>LNX · WIN · AND</span>
+                <span style="color:var(--lomus-cobalt)">3 LANES / 0 DRIFT</span>
+              </div>
+            </div>
+            <div class="hero-art-col">
+              <span class="corner-tick ct-tl"></span><span class="corner-tick ct-tr"></span>
+              <span class="corner-tick ct-bl"></span><span class="corner-tick ct-br"></span>
+              <div class="m1-board" id="m1Board">
+                <div class="m1-axis">
+                  <span></span>
+                  <span>0x00</span><span>0x01</span><span>0x02</span><span class="is-lock-col">0x03</span><span>0x04</span><span>0x05</span><span>0x06</span>
+                </div>
+                <div class="m1-lanes" id="m1Lanes">
+                  <div class="m1-lock-frame" aria-hidden="true"></div>
+                </div>
+                <div class="m1-punct-strip">
+                  <span>FRAME CHAMFER · CHECKSUM DOTS</span>
+                  <span>SYNC LOCK COL 0x03</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="micro-bar">
+            <div class="micro-cell">
+              <div class="micro-head">
+                <span class="mono-label">Job 04 · Hover to Align Column</span>
+                <span class="stage-status" id="m1MicroStatus">READY</span>
+              </div>
+              <div class="m1-micro-lanes" id="m1MicroChips">
+                <button class="m1-chip" data-col="1"><span class="m1-tile-dot"></span>Col 01</button>
+                <button class="m1-chip" data-col="3"><span class="m1-tile-dot"></span>Col 03 · Lock</button>
+                <button class="m1-chip" data-col="5"><span class="m1-tile-dot"></span>Col 05</button>
+              </div>
+            </div>
+            <div class="context-cell">
+              <div class="context-chrome">
+                <button class="lomus-cta"><span class="cta-pixel-sq"></span><span>Sync Now</span></button>
+                <button class="lomus-cta lomus-cta--ghost"><span>Read Docs</span></button>
+              </div>
+              <div class="context-counter">
+                <span class="context-pixel-num">01</span>
+                <span class="mono-label">sha256 · 8f3a…e91c</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="spine-col">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 03 · Conduit Ribbon Spine</span>
+          </div>
+          <div class="spine-stage">
+            <div class="spine-node spine-node--cta"><span>Get Lomus</span><span style="color:var(--lomus-cobalt)">→</span></div>
+            <div class="spine-track" id="spine-01"></div>
+            <div class="spine-node"><span>Footer · GPLv3</span><span>v0.4</span></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="meta-strip">
+        <div class="meta-cell">
+          <span class="mono-label">Best Fit</span>
+          <span class="meta-val">Full site system — hero, docs dividers, sync diagrams, and CTA→footer spine.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Strengths</span>
+          <span class="meta-val">Explains Lomus’s 3-device parity visually with zero text; pairs naturally with Tri-Device Conduit.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Watch-Out</span>
+          <span class="meta-val">Avoid too many tiny tile tags at mobile widths so it stays crisp, not dashboard-busy.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Logo Harmony</span>
+          <span class="meta-val">5 / 5 · Native DNA</span>
+          <div class="harmony-bars" aria-hidden="true">
+            <span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span>
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">JS / DOM Cost</span>
+          <span class="meta-val">Low · ~32 nodes + 1 SVG pulse</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         MOTIF 02 — BRAUN PERFORATION / CHECK-BIT MATRIX
+         ================================================================= -->
+    <section class="motif-section" id="motif-02" data-motif="02">
+      <div class="motif-head">
+        <div class="motif-title-group">
+          <span class="motif-index">02</span>
+          <h2 class="motif-title">Braun Perforation / Check-Bit Matrix</h2>
+          <span class="pill">Industrial Hardware</span>
+        </div>
+        <div class="motif-actions">
+          <button class="mini-btn" data-action="replay-02">Run Self-Test Wave</button>
+          <button class="mini-btn" data-action="clear-02">Reset Pins</button>
+          <button class="select-pill" data-fav-btn="02" aria-pressed="false">Select</button>
+        </div>
+      </div>
+
+      <div class="specimen-grid">
+        <div class="specimen-main">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 01 + 02 · Diagonal Aperture Sweep &amp; Check-Bit Field</span>
+            <span class="stage-status" id="status-02">CHECK-BIT · 98 OK</span>
+          </div>
+          <div class="hero-stage">
+            <div class="hero-copy-col">
+              <div>
+                <div class="hero-eyebrow"><span class="pill-dot" style="color:var(--lomus-cobalt)"></span> Hardware Self-Test</div>
+                <h3 class="hero-headline">Your music, bit-exact across every device.</h3>
+                <p class="hero-sub">Inspired by Dieter Rams speaker apertures and archival punch cards. A calm diagonal wave tests every cell, then rests into an asymmetric L-silhouette.</p>
+              </div>
+              <div class="hero-punct-row">
+                <span>14 × 7 MATRIX</span>
+                <span style="color:var(--lomus-cobalt)">SK-4 / ARCHIVAL</span>
+              </div>
+            </div>
+            <div class="hero-art-col">
+              <span class="corner-tick ct-tl"></span><span class="corner-tick ct-tr"></span>
+              <span class="corner-tick ct-bl"></span><span class="corner-tick ct-br"></span>
+              <div class="m2-plate">
+                <div class="m2-plate-head">
+                  <span>PARITY APERTURE FIELD</span>
+                  <span>REG 0x00–0x61</span>
+                </div>
+                <div class="m2-grid" id="m2Grid"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="micro-bar">
+            <div class="micro-cell">
+              <div class="micro-head">
+                <span class="mono-label">Job 04 · Magnetic Ripple (Move / Click to Pin)</span>
+                <span class="stage-status" id="m2MicroStatus">0 PINNED</span>
+              </div>
+              <div class="m2-ripple-pad" id="m2Pad"></div>
+            </div>
+            <div class="context-cell">
+              <div class="context-chrome">
+                <button class="lomus-cta"><span class="cta-pixel-sq"></span><span>Sync Now</span></button>
+                <button class="lomus-cta lomus-cta--ghost"><span>Read Docs</span></button>
+              </div>
+              <div class="context-counter">
+                <span class="context-pixel-num">02</span>
+                <span class="mono-label">verify · 0x62 bits</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="spine-col">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 03 · Calibrated Timing Tape</span>
+          </div>
+          <div class="spine-stage">
+            <div class="spine-node spine-node--cta"><span>Get Lomus</span><span style="color:var(--lomus-cobalt)">→</span></div>
+            <div class="spine-track" id="spine-02"></div>
+            <div class="spine-node"><span>Footer · GPLv3</span><span>0x50</span></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="meta-strip">
+        <div class="meta-cell">
+          <span class="mono-label">Best Fit</span>
+          <span class="meta-val">Technical sections, spec sheets, footer timing tape, and subtle section backdrops.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Strengths</span>
+          <span class="meta-val">Extremely calm, timeless industrial rigor; tactile hover ripple feels unmistakably hardware-grade.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Watch-Out</span>
+          <span class="meta-val">Can read faintly like a dot-matrix LED screen unless kept static &amp; flat between transitions.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Logo Harmony</span>
+          <span class="meta-val">4 / 5 · Industrial Sibling</span>
+          <div class="harmony-bars" aria-hidden="true">
+            <span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar"></span>
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">JS / DOM Cost</span>
+          <span class="meta-val">Low–Med · ~140 lightweight divs</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         MOTIF 03 — ARCHIVAL SLEEVE SPINES
+         ================================================================= -->
+    <section class="motif-section" id="motif-03" data-motif="03">
+      <div class="motif-head">
+        <div class="motif-title-group">
+          <span class="motif-index">03</span>
+          <h2 class="motif-title">Archival Sleeve Spines</h2>
+          <span class="pill">Flat Playlist Order</span>
+        </div>
+        <div class="motif-actions">
+          <button class="mini-btn" data-action="replay-03">Scatter &amp; Sort</button>
+          <button class="select-pill" data-fav-btn="03" aria-pressed="false">Select</button>
+        </div>
+      </div>
+
+      <div class="specimen-grid">
+        <div class="specimen-main">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 01 + 02 · Unsorted → Canonical Shelf Order</span>
+            <span class="stage-status" id="status-03">SORTED · CANONICAL</span>
+          </div>
+          <div class="hero-stage">
+            <div class="hero-copy-col">
+              <div>
+                <div class="hero-eyebrow"><span class="pill-dot" style="color:var(--lomus-cobalt)"></span> Deterministic Order</div>
+                <h3 class="hero-headline">Your music, bit-exact across every device.</h3>
+                <p class="hero-sub">Edge-on archival folder spines with stepped index tabs glide from scattered state into razor-straight canonical shelf sequence.</p>
+              </div>
+              <div class="hero-punct-row">
+                <span>SEQ 001 → 020</span>
+                <span style="color:var(--lomus-cobalt)">CANONICAL FILENAME</span>
+              </div>
+            </div>
+            <div class="hero-art-col">
+              <span class="corner-tick ct-tl"></span><span class="corner-tick ct-tr"></span>
+              <span class="corner-tick ct-bl"></span><span class="corner-tick ct-br"></span>
+              <div class="m3-shelf-wrap">
+                <div class="m3-shelf-meta">
+                  <span>ARCHIVE RACK · FLAT ORDER</span>
+                  <span id="m3ActiveLabel">HOVER A SLEEVE</span>
+                </div>
+                <div class="m3-rack" id="m3Rack"></div>
+                <div class="m3-shelf-meta">
+                  <span>1px GAP · TAB NOTCH INDEX</span>
+                  <span>0% RANDOM DRIFT</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="micro-bar">
+            <div class="micro-cell">
+              <div class="micro-head">
+                <span class="mono-label">Job 04 · Pull Sleeve Detent (Hover / Click Pin)</span>
+                <span class="stage-status" id="m3MicroStatus">SEQ —</span>
+              </div>
+              <div class="m3-micro-rack" id="m3MicroRack"></div>
+            </div>
+            <div class="context-cell">
+              <div class="context-chrome">
+                <button class="lomus-cta"><span class="cta-pixel-sq"></span><span>Sync Now</span></button>
+                <button class="lomus-cta lomus-cta--ghost"><span>Read Docs</span></button>
+              </div>
+              <div class="context-counter">
+                <span class="context-pixel-num">03</span>
+                <span class="mono-label">playlist · flat · 041</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="spine-col">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 03 · Catalog Margin Ribbon</span>
+          </div>
+          <div class="spine-stage">
+            <div class="spine-node spine-node--cta"><span>Get Lomus</span><span style="color:var(--lomus-cobalt)">→</span></div>
+            <div class="spine-track" id="spine-03"></div>
+            <div class="spine-node"><span>Footer · GPLv3</span><span>036</span></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="meta-strip">
+        <div class="meta-cell">
+          <span class="mono-label">Best Fit</span>
+          <span class="meta-val">Playlist/catalog storytelling, /docs side index ribbon, and quiet archival elegance.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Strengths</span>
+          <span class="meta-val">Warmest, most literary music-library metaphor — zero clichés, instantly readable shelf rhythm.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Watch-Out</span>
+          <span class="meta-val">Must keep heights disciplined &amp; tabbed so silhouettes never resemble audio equalizer bars.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Logo Harmony</span>
+          <span class="meta-val">4 / 5 · Archival Mood</span>
+          <div class="harmony-bars" aria-hidden="true">
+            <span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar"></span>
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">JS / DOM Cost</span>
+          <span class="meta-val">Very Low · ~34 CSS-only bars</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         MOTIF 04 — TANGENT KEYSTONES & QUARTER-ARCS (PURE 1A SCULPTURE)
+         ================================================================= -->
+    <section class="motif-section" id="motif-04" data-motif="04">
+      <div class="motif-head">
+        <div class="motif-title-group">
+          <span class="motif-index">04</span>
+          <h2 class="motif-title">Tangent Keystones &amp; Quarter-Arcs</h2>
+          <span class="pill pill--solid">Wildcard · Pure 1A Sculpture</span>
+        </div>
+        <div class="motif-actions">
+          <button class="mini-btn" data-action="scramble-04">Scramble 90°</button>
+          <button class="mini-btn" data-action="replay-04">Snap Aligned</button>
+          <button class="select-pill" data-fav-btn="04" aria-pressed="false">Select</button>
+        </div>
+      </div>
+
+      <div class="specimen-grid">
+        <div class="specimen-main">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 01 + 02 · 90° Hardware Detents → Unbroken Conduit</span>
+            <span class="stage-status" id="status-04">CONDUIT · LOCKED</span>
+          </div>
+          <div class="hero-stage">
+            <div class="hero-copy-col">
+              <div>
+                <div class="hero-eyebrow"><span class="pill-dot" style="color:var(--lomus-cobalt)"></span> 1A Pinch-Arc DNA</div>
+                <h3 class="hero-headline">Your music, bit-exact across every device.</h3>
+                <p class="hero-sub">Built straight from Lomus’s 1A mark: r=50% quarter-arcs, solid L-elbows, and tangent pinch nodes rotate in crisp 90° detents until one continuous conduit locks.</p>
+              </div>
+              <div class="hero-punct-row">
+                <span>CLICK ANY TILE</span>
+                <span style="color:var(--lomus-cobalt)">+90° PATCH DETENT</span>
+              </div>
+            </div>
+            <div class="hero-art-col">
+              <span class="corner-tick ct-tl"></span><span class="corner-tick ct-tr"></span>
+              <span class="corner-tick ct-bl"></span><span class="corner-tick ct-br"></span>
+              <div class="m4-wrap">
+                <div class="m4-grid" id="m4Grid" aria-label="Interactive quarter-arc conduit puzzle grid"></div>
+                <div class="m4-legend">
+                  <span>6 × 3 BAUHAUS / CONDUIT MATRIX</span>
+                  <span id="m4OffCount">0 / 18 OFF</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="micro-bar">
+            <div class="micro-cell">
+              <div class="micro-head">
+                <span class="mono-label">Job 04 · Click Patch Keystones (+90° Detent)</span>
+                <span class="stage-status" id="m4MicroStatus">PATCH READY</span>
+              </div>
+              <div class="m4-micro-strip" id="m4MicroStrip"></div>
+            </div>
+            <div class="context-cell">
+              <div class="context-chrome">
+                <button class="lomus-cta"><span class="cta-pixel-sq"></span><span>Sync Now</span></button>
+                <button class="lomus-cta lomus-cta--ghost"><span>Read Docs</span></button>
+              </div>
+              <div class="context-counter">
+                <span class="context-pixel-num">04</span>
+                <span class="mono-label">tangent · r=50% · 90°</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="spine-col">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 03 · Braided Conduit Spine</span>
+          </div>
+          <div class="spine-stage">
+            <div class="spine-node spine-node--cta"><span>Get Lomus</span><span style="color:var(--lomus-cobalt)">→</span></div>
+            <div class="spine-track" id="spine-04"></div>
+            <div class="spine-node"><span>Footer · GPLv3</span><span>1A</span></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="meta-strip">
+        <div class="meta-cell">
+          <span class="mono-label">Best Fit</span>
+          <span class="meta-val">Iconic hero sculpture, OG cards, release posters, and braided vertical connector spines.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Strengths</span>
+          <span class="meta-val">Most ownable &amp; artistic — literally born from 1A’s pinch geometry; tactile, unforgettable click delight.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Watch-Out</span>
+          <span class="meta-val">Higher visual presence — keep opacity subtle behind dense docs so headlines always lead.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Logo Harmony</span>
+          <span class="meta-val">5 / 5 · Exact 1A DNA</span>
+          <div class="harmony-bars" aria-hidden="true">
+            <span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span>
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">JS / DOM Cost</span>
+          <span class="meta-val">Low · 18 inline tile SVGs</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         MOTIF 05 — ARCHITECTURAL TETRIS (REFERENCE BASELINE)
+         ================================================================= -->
+    <section class="motif-section" id="motif-05" data-motif="05">
+      <div class="motif-head">
+        <div class="motif-title-group">
+          <span class="motif-index">05</span>
+          <h2 class="motif-title">Architectural Tetris</h2>
+          <span class="pill">Reference Baseline · Re-themed</span>
+        </div>
+        <div class="motif-actions">
+          <button class="mini-btn" data-action="replay-05">Replay Drop</button>
+          <button class="select-pill" data-fav-btn="05" aria-pressed="false">Select</button>
+        </div>
+      </div>
+
+      <div class="specimen-grid">
+        <div class="specimen-main">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 01 + 02 · Polyomino Drop Baseline (nualt.fr/en Ref)</span>
+            <span class="stage-status" id="status-05">SEATED · 7 PIECES</span>
+          </div>
+          <div class="hero-stage">
+            <div class="hero-copy-col">
+              <div>
+                <div class="hero-eyebrow"><span class="pill-dot" style="color:var(--lomus-cobalt)"></span> Reference Control</div>
+                <h3 class="hero-headline">Your music, bit-exact across every device.</h3>
+                <p class="hero-sub">Crisp 1px-gap polyomino clusters in Lomus’s exact palette — included honestly to benchmark original Lomus motifs against the Tetris baseline.</p>
+              </div>
+              <div class="hero-punct-row">
+                <span>12 × 6 GRID</span>
+                <span style="color:var(--lomus-muted)">BASELINE CONTROL</span>
+              </div>
+            </div>
+            <div class="hero-art-col">
+              <span class="corner-tick ct-tl"></span><span class="corner-tick ct-tr"></span>
+              <span class="corner-tick ct-bl"></span><span class="corner-tick ct-br"></span>
+              <div class="m5-wrap">
+                <div class="m5-grid" id="m5Grid"></div>
+                <div class="m4-legend">
+                  <span>HOVER TO ISOLATE POLYOMINO</span>
+                  <span id="m5PieceLabel">PIECE —</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="micro-bar">
+            <div class="micro-cell">
+              <div class="micro-head">
+                <span class="mono-label">Job 04 · Hover Polyomino Unit</span>
+                <span class="stage-status" id="m5MicroStatus">REF UNIT</span>
+              </div>
+              <div class="m5-micro-row" id="m5MicroRow"></div>
+            </div>
+            <div class="context-cell">
+              <div class="context-chrome">
+                <button class="lomus-cta"><span class="cta-pixel-sq"></span><span>Sync Now</span></button>
+                <button class="lomus-cta lomus-cta--ghost"><span>Read Docs</span></button>
+              </div>
+              <div class="context-counter">
+                <span class="context-pixel-num">05</span>
+                <span class="mono-label">polyomino · baseline</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="spine-col">
+          <div class="stage-label-row">
+            <span class="mono-label">Job 03 · 3-Col Polyomino Spine</span>
+          </div>
+          <div class="spine-stage">
+            <div class="spine-node spine-node--cta"><span>Get Lomus</span><span style="color:var(--lomus-cobalt)">→</span></div>
+            <div class="spine-track" id="spine-05"></div>
+            <div class="spine-node"><span>Footer · GPLv3</span><span>REF</span></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="meta-strip">
+        <div class="meta-cell">
+          <span class="mono-label">Best Fit</span>
+          <span class="meta-val">Only if you intentionally want playful nualt.fr/en energy over audio-hardware specificity.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Strengths</span>
+          <span class="meta-val">Proven Swiss-editorial pacing, unmistakable pixel-grid rhythm, dead-simple DOM rendering.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Watch-Out</span>
+          <span class="meta-val">Feels borrowed from nualt.fr/en and has zero visual connection to audio or 1A’s curves.</span>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">Logo Harmony</span>
+          <span class="meta-val">2 / 5 · Borrowed</span>
+          <div class="harmony-bars" aria-hidden="true">
+            <span class="harmony-bar is-on"></span><span class="harmony-bar is-on"></span><span class="harmony-bar"></span><span class="harmony-bar"></span><span class="harmony-bar"></span>
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="mono-label">JS / DOM Cost</span>
+          <span class="meta-val">Very Low · 72 grid cells</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         BONUS: 3-SLOT MIX & MATCH COMPOSER
+         ================================================================= -->
+    <section class="mixer-section" id="mixer">
+      <div class="mixer-head">
+        <div>
+          <span class="mono-label">Hybrid Testbench</span>
+          <h2 class="mixer-title">Mix &amp; Match Live Preview</h2>
+        </div>
+        <span class="pill pill--accent">Live Mini Landing Slice</span>
+      </div>
+
+      <div class="mixer-controls">
+        <div class="mixer-slot">
+          <label class="mono-label" for="mixHero">Slot A · Hero Punctuation</label>
+          <select class="mixer-select" id="mixHero">
+            <option value="01">01 · Bitstream &amp; Tri-Lane Tiles</option>
+            <option value="02">02 · Braun Perforation Matrix</option>
+            <option value="03">03 · Archival Sleeve Spines</option>
+            <option value="04" selected>04 · Tangent Keystones (1A)</option>
+            <option value="05">05 · Architectural Tetris (Ref)</option>
+          </select>
+        </div>
+        <div class="mixer-slot">
+          <label class="mono-label" for="mixSpine">Slot B · Vertical Spine (CTA → Footer)</label>
+          <select class="mixer-select" id="mixSpine">
+            <option value="01" selected>01 · 3-Lane Conduit Ribbon</option>
+            <option value="02">02 · Calibrated Timing Tape</option>
+            <option value="03">03 · Catalog Margin Ribbon</option>
+            <option value="04">04 · Braided Conduit Track</option>
+            <option value="05">05 · 3-Col Polyomino Spine</option>
+          </select>
+        </div>
+        <div class="mixer-slot">
+          <label class="mono-label" for="mixMicro">Slot C · Micro-Interaction Accent</label>
+          <select class="mixer-select" id="mixMicro">
+            <option value="01">01 · Detent Lane Snap</option>
+            <option value="02">02 · Aperture Parity Ripple</option>
+            <option value="03" selected>03 · Pull-Sleeve Detent</option>
+            <option value="04">04 · 90° Patch Rotation</option>
+            <option value="05">05 · Polyomino Seat Shift</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="mixer-preview">
+        <div class="mini-site">
+          <div class="mini-site-nav">
+            <div class="brand-lockup">
+              <svg style="width:18px;height:18px;color:var(--lomus-cobalt)" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+                <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+                <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+              </svg>
+              <span style="font-family:var(--font-display);font-weight:700;font-size:15px;letter-spacing:-0.036em">Lomus</span>
+            </div>
+            <span class="mono-label" id="mixBadge">HERO 04 · SPINE 01 · MICRO 03</span>
+          </div>
+
+          <div class="mini-site-hero">
+            <div class="mini-site-hero-left">
+              <div>
+                <span class="mono-label">Linux · Windows · Android</span>
+                <h3 style="margin:8px 0 6px;font-family:var(--font-display);font-size:24px;font-weight:500;letter-spacing:-0.03em;line-height:1.05">Your music, bit-exact across every device.</h3>
+                <p style="margin:0;font-size:12.5px;color:var(--lomus-muted);max-width:34ch">One canonical library. Zero duplicate drift. Offline-first sync with flat playlist order.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="lomus-cta"><span class="cta-pixel-sq"></span><span>Sync Now</span></button>
+                <span class="font-pixel" style="font-size:20px;color:var(--lomus-cobalt)">01</span>
+              </div>
+            </div>
+            <div class="mini-site-hero-right" id="mixHeroRender"></div>
+          </div>
+
+          <div class="mini-site-mid">
+            <div class="mini-site-side">
+              <span class="mono-label">Micro-Interaction Slot</span>
+              <div id="mixMicroRender"></div>
+            </div>
+            <div class="mini-site-spine" id="mixSpineRender"></div>
+            <div class="mini-site-side">
+              <span class="mono-label">Why This Pairing</span>
+              <p id="mixNote" style="margin:0;font-size:12.5px;color:var(--lomus-muted);line-height:1.5"></p>
+            </div>
+          </div>
+
+          <div class="mini-site-foot">
+            <span>Lomus Showcase Mockup</span>
+            <span>Archival Hi-Fi · Throwaway Lab</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =================================================================
+       STICKY SELECTION SUMMARY BAR
+       ================================================================= -->
+  <footer class="summary-bar">
+    <div class="summary-inner">
+      <div class="summary-text" id="summaryText">
+        <span>Favorite:</span> <b>None yet</b> &nbsp;|&nbsp; <span>Mix:</span> Hero <b>04</b> + Spine <b>01</b> + Micro <b>03</b>
+      </div>
+      <button class="ctrl-btn ctrl-btn--primary" id="copySummaryBtn">Copy<span class="ctrl-label-full"> Selection</span></button>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const MOTIF_NAMES = {
+        "01": "Bitstream & Tri-Lane",
+        "02": "Braun Perforation",
+        "03": "Archival Sleeves",
+        "04": "Tangent Keystones",
+        "05": "Architectural Tetris"
+      };
+
+      const html = document.documentElement;
+      const state = {
+        surface: "light",
+        motion: window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduced" : "full",
+        favs: new Set(["04"]),
+        m4Off: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        m4MicroRot: [0, 90, 180, 0, 270, 90],
+        m2Pins: new Set()
+      };
+
+      const isReduced = () => html.getAttribute("data-motion") === "reduced";
+
+      /* -------------------------------------------------------------
+         Surface & Motion Controls
+         ------------------------------------------------------------- */
+      function setSurface(surface) {
+        state.surface = surface;
+        html.setAttribute("data-surface", surface);
+        document.querySelectorAll("[data-set-surface]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.setSurface === surface));
+        });
+      }
+
+      function setMotion(mode) {
+        state.motion = mode;
+        html.setAttribute("data-motion", mode);
+        const btn = document.getElementById("motionToggle");
+        const label = document.getElementById("motionLabel");
+        btn.setAttribute("aria-pressed", String(mode === "reduced"));
+        label.textContent = mode === "reduced" ? "Reduced Motion" : "Full Motion";
+      }
+
+      document.querySelectorAll("[data-set-surface]").forEach((btn) => {
+        btn.addEventListener("click", () => setSurface(btn.dataset.setSurface));
+      });
+
+      document.getElementById("motionToggle").addEventListener("click", () => {
+        setMotion(state.motion === "full" ? "reduced" : "full");
+      });
+
+      // Initialize motion from OS preference
+      setMotion(state.motion);
+
+      /* -------------------------------------------------------------
+         Favorite Bookmarks & Summary Bar
+         ------------------------------------------------------------- */
+      function renderSummary() {
+        const favArr = Array.from(state.favs).sort();
+        const favStr = favArr.length ? favArr.map((id) => `${id} ${MOTIF_NAMES[id]}`).join(", ") : "None selected";
+        const hero = document.getElementById("mixHero").value;
+        const spine = document.getElementById("mixSpine").value;
+        const micro = document.getElementById("mixMicro").value;
+
+        document.querySelectorAll("[data-fav-btn]").forEach((btn) => {
+          const id = btn.dataset.favBtn;
+          const active = state.favs.has(id);
+          btn.setAttribute("aria-pressed", String(active));
+          btn.textContent = active ? "Selected ✓" : "Select";
+        });
+
+        document.querySelectorAll("[data-jump]").forEach((el) => {
+          el.classList.toggle("is-fav", state.favs.has(el.dataset.jump));
+        });
+
+        document.getElementById("summaryText").innerHTML =
+          `<span>Fav:</span> <b>${favStr}</b> &nbsp;|&nbsp; <span>Mix:</span> Hero <b>${hero}</b> + Spine <b>${spine}</b> + Micro <b>${micro}</b>`;
+      }
+
+      document.querySelectorAll("[data-fav-btn]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.favBtn;
+          if (state.favs.has(id)) state.favs.delete(id);
+          else state.favs.add(id);
+          renderSummary();
+        });
+      });
+
+      document.getElementById("copySummaryBtn").addEventListener("click", (e) => {
+        const btn = e.currentTarget;
+        const favArr = Array.from(state.favs).sort();
+        const hero = document.getElementById("mixHero").value;
+        const spine = document.getElementById("mixSpine").value;
+        const micro = document.getElementById("mixMicro").value;
+        const text = `Lomus Motif Selection\n- Favorite(s): ${favArr.map((id) => `${id} ${MOTIF_NAMES[id]}`).join(", ") || "None"}\n- Mix: Hero ${hero} (${MOTIF_NAMES[hero]}) + Spine ${spine} (${MOTIF_NAMES[spine]}) + Micro ${micro} (${MOTIF_NAMES[micro]})\n- Surface tested: ${state.surface}`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(() => {});
+        }
+        const orig = btn.textContent;
+        btn.textContent = "Copied ✓";
+        setTimeout(() => (btn.textContent = orig), 1400);
+      });
+
+      /* -------------------------------------------------------------
+         VERTICAL SPINE SVG GENERATORS (reused in Motif sections & Mixer)
+         ------------------------------------------------------------- */
+      function buildSpineSVG(id, height = 228, compact = false) {
+        const w = compact ? 150 : 196;
+        if (id === "01") {
+          const cx = w / 2;
+          const x1 = cx - 32, x2 = cx, x3 = cx + 32;
+          const pulseDist = Math.max(40, height - 44);
+          return `
+            <svg viewBox="0 0 ${w} ${height}" width="${w}" height="${height}" aria-hidden="true" style="display:block;overflow:hidden;--pulse-dist:${pulseDist}px">
+              <text x="${x1}" y="10" text-anchor="middle" fill="var(--lomus-muted)" font-family="var(--font-mono)" font-size="8">L</text>
+              <text x="${x2}" y="10" text-anchor="middle" fill="var(--lomus-cobalt)" font-family="var(--font-mono)" font-size="8">W</text>
+              <text x="${x3}" y="10" text-anchor="middle" fill="var(--lomus-muted)" font-family="var(--font-mono)" font-size="8">A</text>
+              <line x1="${x1}" y1="18" x2="${x1}" y2="${height}" stroke="var(--lomus-border-strong)" stroke-width="1.5"/>
+              <line x1="${x2}" y1="18" x2="${x2}" y2="${height}" stroke="var(--lomus-ink)" stroke-width="2"/>
+              <line x1="${x3}" y1="18" x2="${x3}" y2="${height}" stroke="var(--lomus-border-strong)" stroke-width="1.5"/>
+              <!-- Cross-lane sync bridges -->
+              <path d="M ${x1} 44 H ${x3}" stroke="var(--lomus-cobalt)" stroke-width="1.5"/>
+              <path d="M ${x1} ${height * 0.52} H ${x2}" stroke="var(--lomus-ink)" stroke-width="1.5"/>
+              <path d="M ${x2} ${height * 0.78} H ${x3}" stroke="var(--lomus-cobalt)" stroke-width="1.5"/>
+              <!-- Frame keystones -->
+              <rect x="${x1 - 7}" y="38" width="14" height="12" fill="var(--lomus-bg)" stroke="var(--lomus-ink)" stroke-width="1.5"/>
+              <rect x="${x2 - 8}" y="36" width="16" height="16" rx="3" fill="var(--lomus-accent-bg)"/>
+              <rect x="${x3 - 7}" y="38" width="14" height="12" fill="var(--lomus-ink)"/>
+              <rect x="${x2 - 12}" y="${height * 0.52 - 7}" width="24" height="14" rx="2" fill="var(--lomus-bg)" stroke="var(--lomus-ink)" stroke-width="1.5"/>
+              <circle cx="${x2}" cy="${height * 0.52}" r="2.2" fill="var(--lomus-cobalt)"/>
+              <rect x="${x3 - 8}" y="${height * 0.78 - 8}" width="16" height="16" fill="var(--lomus-accent-bg)"/>
+              <rect x="${x1 - 5}" y="${height - 34}" width="10" height="10" fill="var(--lomus-ink)"/>
+              <!-- Gentle travelling packet pulse -->
+              <rect class="m1-pulse" x="${x2 - 3.5}" y="22" width="7" height="14" rx="1.5" fill="var(--lomus-cobalt)"/>
+            </svg>`;
+        }
+        if (id === "02") {
+          const cx = w / 2 - 6;
+          let ticks = "";
+          const count = 20;
+          const step = (height - 20) / count;
+          for (let i = 0; i <= count; i++) {
+            const y = 10 + i * step;
+            const major = i % 4 === 0;
+            const len = major ? 26 : (i % 2 === 0 ? 15 : 8);
+            ticks += `<line x1="${cx}" y1="${y}" x2="${cx + len}" y2="${y}" stroke="${major ? 'var(--lomus-ink)' : 'var(--lomus-border-strong)'}" stroke-width="${major ? 1.5 : 1}"/>`;
+            if (major) {
+              const hex = `0x${(i * 4).toString(16).toUpperCase().padStart(2, "0")}`;
+              ticks += `<text x="${cx + 32}" y="${y + 3}" fill="var(--lomus-muted)" font-family="var(--font-mono)" font-size="8.5">${hex}</text>`;
+            }
+            if (i === 4 || i === 12 || i === 16) {
+              ticks += `<circle cx="${cx - 12}" cy="${y}" r="3.5" fill="var(--lomus-accent-bg)"/>`;
+            } else if (i % 2 === 0) {
+              ticks += `<circle cx="${cx - 12}" cy="${y}" r="3" fill="none" stroke="var(--lomus-border-strong)" stroke-width="1"/>`;
+            }
+          }
+          return `
+            <svg viewBox="0 0 ${w} ${height}" width="${w}" height="${height}" aria-hidden="true" style="display:block">
+              <line x1="${cx}" y1="4" x2="${cx}" y2="${height - 4}" stroke="var(--lomus-ink)" stroke-width="1.2"/>
+              <line x1="${cx - 26}" y1="4" x2="${cx - 26}" y2="${height - 4}" stroke="var(--lomus-border)" stroke-width="1" stroke-dasharray="2 4"/>
+              ${ticks}
+            </svg>`;
+        }
+        if (id === "03") {
+          const x0 = w / 2 - 42;
+          const rows = [
+            { y: 12, len: 52, kind: "ink", lbl: "001" },
+            { y: 28, len: 30, kind: "muted" },
+            { y: 40, len: 40, kind: "muted" },
+            { y: 54, len: 68, kind: "cobalt", lbl: "012" },
+            { y: 74, len: 26, kind: "muted" },
+            { y: 86, len: 46, kind: "muted" },
+            { y: 100, len: 34, kind: "ink" },
+            { y: 118, len: 58, kind: "muted", lbl: "024" },
+            { y: 136, len: 32, kind: "muted" },
+            { y: 148, len: 74, kind: "cobalt", lbl: "031" },
+            { y: 170, len: 42, kind: "muted" },
+            { y: 184, len: 28, kind: "ink" },
+            { y: 202, len: 52, kind: "muted", lbl: "036" }
+          ].filter((r) => r.y < height - 10);
+          const rects = rows.map((r) => {
+            const fill = r.kind === "cobalt" ? "var(--lomus-accent-bg)" : r.kind === "ink" ? "var(--lomus-ink)" : "var(--lomus-bg)";
+            const h = r.kind === "cobalt" ? 9 : 6;
+            const stroke = r.kind === "muted" ? "var(--lomus-border-strong)" : fill;
+            const lbl = r.lbl ? `<text x="${x0 - 8}" y="${r.y + h - 0.5}" text-anchor="end" fill="${r.kind === 'cobalt' ? 'var(--lomus-cobalt)' : 'var(--lomus-muted)'}" font-family="var(--font-mono)" font-size="8">${r.lbl}</text>` : "";
+            return `${lbl}<rect x="${x0}" y="${r.y}" width="${r.len}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
+          }).join("");
+          return `
+            <svg viewBox="0 0 ${w} ${height}" width="${w}" height="${height}" aria-hidden="true" style="display:block">
+              <line x1="${x0}" y1="4" x2="${x0}" y2="${height - 4}" stroke="var(--lomus-ink)" stroke-width="1.5"/>
+              ${rects}
+            </svg>`;
+        }
+        if (id === "04") {
+          const cx = w / 2;
+          return `
+            <svg viewBox="0 0 ${w} ${height}" width="${w}" height="${height}" aria-hidden="true" style="display:block">
+              <!-- Outer subtle guide rails -->
+              <path d="M ${cx - 28} 0 V 34 A 28 28 0 0 0 ${cx} 62 A 28 28 0 0 1 ${cx + 28} 90 V 136 A 28 28 0 0 1 ${cx} 164 A 28 28 0 0 0 ${cx - 28} 192 V ${height}" fill="none" stroke="var(--lomus-guide)" stroke-width="1.5"/>
+              <path d="M ${cx + 28} 0 V 34 A 28 28 0 0 1 ${cx} 62 A 28 28 0 0 0 ${cx - 28} 90 V 136 A 28 28 0 0 0 ${cx} 164 A 28 28 0 0 1 ${cx + 28} 192 V ${height}" fill="none" stroke="var(--lomus-ink)" stroke-width="6"/>
+              <!-- Pinch cobalt keystones -->
+              <circle cx="${cx}" cy="62" r="9" fill="var(--lomus-accent-bg)"/>
+              <circle cx="${cx}" cy="62" r="3" fill="var(--lomus-accent-fg)"/>
+              <path d="M ${cx - 28} 102 L ${cx - 10} 102 A 6 6 0 0 1 ${cx - 4} 108 V 126 A 6 6 0 0 1 ${cx - 10} 132 H ${cx - 28} Z" fill="var(--lomus-ink)"/>
+              <rect x="${cx + 4}" y="114" width="22" height="18" rx="4" fill="var(--lomus-accent-bg)"/>
+              <circle cx="${cx}" cy="164" r="9" fill="var(--lomus-ink)"/>
+              <circle cx="${cx}" cy="164" r="3" fill="var(--lomus-bg)"/>
+            </svg>`;
+        }
+        // 05 Architectural Tetris 3-col spine
+        const sz = 20;
+        const ox = w / 2 - (3 * sz + 2) / 2;
+        const blocks = [
+          [0,0,"ink"],[1,0,"ink"],[1,1,"ink"],[2,1,"muted"],
+          [0,2,"cobalt"],[0,3,"cobalt"],[1,3,"cobalt"],[2,3,"muted"],
+          [2,4,"ink"],[2,5,"ink"],[1,5,"ink"],
+          [0,6,"muted"],[0,7,"ink"],[1,7,"ink"],[1,8,"ink"],
+          [2,8,"cobalt"],[2,9,"cobalt"],[1,9,"cobalt"]
+        ].filter((b) => b[1] * (sz + 1) + 12 < height);
+        const rects = blocks.map(([c, r, k]) => {
+          const fill = k === "cobalt" ? "var(--lomus-accent-bg)" : k === "ink" ? "var(--lomus-ink)" : "var(--lomus-bg)";
+          const stroke = k === "muted" ? "var(--lomus-border-strong)" : fill;
+          return `<rect x="${ox + c * (sz + 1)}" y="${8 + r * (sz + 1)}" width="${sz}" height="${sz}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
+        }).join("");
+        return `<svg viewBox="0 0 ${w} ${height}" width="${w}" height="${height}" aria-hidden="true" style="display:block">${rects}</svg>`;
+      }
+
+      function mountSpines() {
+        ["01", "02", "03", "04", "05"].forEach((id) => {
+          const el = document.getElementById(`spine-${id}`);
+          if (el) el.innerHTML = buildSpineSVG(id, 228, false);
+        });
+      }
+
+      /* -------------------------------------------------------------
+         MOTIF 01 — BITSTREAM & TRI-LANE TILES
+         ------------------------------------------------------------- */
+      const M1_DATA = [
+        {
+          dev: "LNX",
+          tiles: [
+            { col: 1, span: 1, kind: "hollow", tag: "01" },
+            { col: 2, span: 1, kind: "soft", tag: "02" },
+            { col: 4, span: 1, kind: "cobalt", tag: "OK", rounded: true },
+            { col: 5, span: 2, kind: "ink", tag: "FLAC" }
+          ]
+        },
+        {
+          dev: "WIN",
+          tiles: [
+            { col: 1, span: 2, kind: "ink", tag: "SYNC", rounded: true },
+            { col: 4, span: 1, kind: "cobalt", tag: "OK", rounded: true },
+            { col: 6, span: 1, kind: "soft", tag: "05" },
+            { col: 7, span: 1, kind: "hollow", tag: "06" }
+          ]
+        },
+        {
+          dev: "AND",
+          tiles: [
+            { col: 2, span: 1, kind: "soft", tag: "02" },
+            { col: 4, span: 1, kind: "cobalt", tag: "OK", rounded: true },
+            { col: 5, span: 1, kind: "hollow", tag: "04" },
+            { col: 6, span: 2, kind: "ink", tag: "MEMO" }
+          ]
+        }
+      ];
+
+      function buildM1() {
+        const lanesEl = document.getElementById("m1Lanes");
+        lanesEl.innerHTML = `<div class="m1-lock-frame" aria-hidden="true"></div>`;
+        M1_DATA.forEach((lane, rowIdx) => {
+          const row = document.createElement("div");
+          row.className = "m1-lane";
+          row.innerHTML = `<span class="m1-dev">${lane.dev}</span><div class="m1-rail"></div>`;
+          const rail = row.querySelector(".m1-rail");
+          lane.tiles.forEach((t, tIdx) => {
+            const tile = document.createElement("div");
+            tile.className = `m1-tile m1-tile--${t.kind}${t.rounded ? " m1-tile--rounded" : ""}`;
+            tile.style.gridColumn = `${t.col} / span ${t.span}`;
+            tile.dataset.col = String(t.col);
+            tile.dataset.row = String(rowIdx);
+            tile.dataset.idx = String(tIdx);
+            tile.innerHTML = `<span class="m1-tile-tag">${t.tag}</span><span class="m1-tile-dot"></span>`;
+            tile.addEventListener("mouseenter", () => highlightM1Col(t.col));
+            tile.addEventListener("mouseleave", () => highlightM1Col(null));
+            rail.appendChild(tile);
+          });
+          lanesEl.appendChild(row);
+        });
+      }
+
+      function highlightM1Col(col) {
+        const st = document.getElementById("m1MicroStatus");
+        document.querySelectorAll("#m1Lanes .m1-tile").forEach((el) => {
+          el.classList.toggle("is-detent", col !== null && el.dataset.col === String(col));
+        });
+        document.querySelectorAll("#m1MicroChips .m1-chip").forEach((el) => {
+          el.classList.toggle("is-active", col !== null && el.dataset.col === String(col));
+        });
+        st.textContent = col === null ? "READY" : `DETENT · COL 0${col}`;
+      }
+
+      document.querySelectorAll("#m1MicroChips .m1-chip").forEach((chip) => {
+        chip.addEventListener("mouseenter", () => highlightM1Col(chip.dataset.col));
+        chip.addEventListener("mouseleave", () => highlightM1Col(null));
+        chip.addEventListener("click", () => highlightM1Col(chip.dataset.col));
+      });
+
+      function playM1Arrival(scatter = true) {
+        const board = document.getElementById("m1Board");
+        const status = document.getElementById("status-01");
+        const tiles = Array.from(document.querySelectorAll("#m1Lanes .m1-tile"));
+
+        if (isReduced()) {
+          tiles.forEach((t) => (t.style.transform = "translateX(0)"));
+          board.classList.add("is-locked");
+          status.textContent = "LOCKED · SHA-256 MATCH";
+          return;
+        }
+
+        board.classList.remove("is-locked");
+        status.textContent = "ALIGNING LANES…";
+        if (scatter) {
+          tiles.forEach((t, i) => {
+            const dir = (i % 2 === 0 ? -1 : 1) * (24 + ((i * 17) % 44));
+            t.style.transition = "none";
+            t.style.transform = `translateX(${dir}px)`;
+          });
+          void board.offsetWidth;
+          tiles.forEach((t, i) => {
+            t.style.transition = "";
+            setTimeout(() => {
+              t.style.transform = "translateX(0)";
+            }, 60 + i * 42);
+          });
+        }
+        setTimeout(() => {
+          board.classList.add("is-locked");
+          status.textContent = "LOCKED · SHA-256 MATCH";
+        }, 720);
+      }
+
+      /* -------------------------------------------------------------
+         MOTIF 02 — BRAUN PERFORATION / CHECK-BIT MATRIX
+         ------------------------------------------------------------- */
+      const M2_COLS = 14, M2_ROWS = 7;
+      // Clean resting L-step aperture pattern echoing 1A silhouette
+      function m2RestClass(r, c) {
+        if ((c === 2 || c === 3) && r >= 1 && r <= 5) return "is-rest-ink";
+        if (r === 5 && c >= 2 && c <= 6) return "is-rest-ink";
+        if ((r === 4 || r === 5) && (c === 7 || c === 8)) return "is-rest-cobalt";
+        if (c === 11 && (r === 1 || r === 3 || r === 5)) return "is-rest-cobalt";
+        if ((r + c) % 3 === 0) return "is-rest-soft";
+        return "is-empty";
+      }
+
+      function buildM2() {
+        const grid = document.getElementById("m2Grid");
+        grid.innerHTML = "";
+        for (let r = 0; r < M2_ROWS; r++) {
+          for (let c = 0; c < M2_COLS; c++) {
+            const cell = document.createElement("button");
+            cell.type = "button";
+            cell.setAttribute("aria-label", `Cell ${r + 1},${c + 1}`);
+            const isRound = (c >= 9 && r >= 1 && r <= 5) || (r === 1 && c === 6);
+            cell.className = `m2-cell ${isRound ? "m2-cell--round" : ""} ${m2RestClass(r, c)}`;
+            cell.dataset.r = String(r);
+            cell.dataset.c = String(c);
+            cell.addEventListener("click", () => {
+              cell.classList.toggle("is-rest-cobalt");
+            });
+            grid.appendChild(cell);
+          }
+        }
+
+        // Job 4 ripple pad (16x3)
+        const pad = document.getElementById("m2Pad");
+        pad.innerHTML = "";
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 16; c++) {
+            const idx = r * 16 + c;
+            const d = document.createElement("button");
+            d.type = "button";
+            d.className = "m2-pad-cell";
+            d.dataset.r = String(r);
+            d.dataset.c = String(c);
+            d.dataset.idx = String(idx);
+            d.setAttribute("aria-label", `Parity bit ${idx}`);
+            d.addEventListener("click", () => {
+              if (state.m2Pins.has(idx)) state.m2Pins.delete(idx);
+              else state.m2Pins.add(idx);
+              d.classList.toggle("is-pinned", state.m2Pins.has(idx));
+              document.getElementById("m2MicroStatus").textContent = `${state.m2Pins.size} PINNED`;
+            });
+            pad.appendChild(d);
+          }
+        }
+
+        pad.addEventListener("mousemove", (e) => {
+          const target = e.target.closest(".m2-pad-cell");
+          if (!target) return;
+          const tr = Number(target.dataset.r), tc = Number(target.dataset.c);
+          pad.querySelectorAll(".m2-pad-cell").forEach((el) => {
+            const dr = Math.abs(Number(el.dataset.r) - tr);
+            const dc = Math.abs(Number(el.dataset.c) - tc);
+            const dist = Math.hypot(dr, dc);
+            el.classList.toggle("is-core", dist < 0.6);
+            el.classList.toggle("is-hot", dist >= 0.6 && dist <= 2.1);
+          });
+        });
+
+        pad.addEventListener("mouseleave", () => {
+          pad.querySelectorAll(".m2-pad-cell").forEach((el) => {
+            el.classList.remove("is-core", "is-hot");
+          });
+        });
+      }
+
+      function playM2Wave() {
+        const status = document.getElementById("status-02");
+        const cells = Array.from(document.querySelectorAll("#m2Grid .m2-cell"));
+        if (isReduced()) {
+          cells.forEach((c) => c.classList.remove("is-sweep"));
+          status.textContent = "CHECK-BIT · 98 OK";
+          return;
+        }
+        status.textContent = "SELF-TEST SWEEP…";
+        cells.forEach((cell) => {
+          const d = Number(cell.dataset.r) + Number(cell.dataset.c);
+          setTimeout(() => cell.classList.add("is-sweep"), d * 32);
+          setTimeout(() => cell.classList.remove("is-sweep"), d * 32 + 260);
+        });
+        setTimeout(() => {
+          status.textContent = "CHECK-BIT · 98 OK";
+        }, (M2_COLS + M2_ROWS) * 32 + 280);
+      }
+
+      /* -------------------------------------------------------------
+         MOTIF 03 — ARCHIVAL SLEEVE SPINES
+         ------------------------------------------------------------- */
+      const M3_SLEEVES = [
+        { w: 12, h: 112, k: "muted", seq: "001" },
+        { w: 18, h: 128, k: "ink", seq: "004" },
+        { w: 9,  h: 116, k: "muted", seq: "007" },
+        { w: 14, h: 122, k: "muted", seq: "009" },
+        { w: 22, h: 138, k: "cobalt", seq: "012" },
+        { w: 10, h: 118, k: "muted", seq: "014" },
+        { w: 16, h: 124, k: "muted", seq: "017" },
+        { w: 11, h: 120, k: "ink", seq: "019" },
+        { w: 20, h: 130, k: "muted", seq: "022" },
+        { w: 8,  h: 114, k: "muted", seq: "025" },
+        { w: 15, h: 126, k: "muted", seq: "028" },
+        { w: 19, h: 140, k: "cobalt", seq: "031" },
+        { w: 11, h: 120, k: "muted", seq: "033" },
+        { w: 16, h: 128, k: "ink", seq: "036" },
+        { w: 12, h: 122, k: "muted", seq: "038" },
+        { w: 14, h: 132, k: "muted", seq: "041" },
+        { w: 10, h: 116, k: "muted", seq: "044" },
+        { w: 17, h: 126, k: "muted", seq: "047" }
+      ];
+
+      function buildM3() {
+        const rack = document.getElementById("m3Rack");
+        const lbl = document.getElementById("m3ActiveLabel");
+        rack.innerHTML = "";
+        M3_SLEEVES.forEach((s) => {
+          const el = document.createElement("div");
+          el.className = `m3-spine m3-spine--${s.k}`;
+          el.style.width = `${s.w}px`;
+          el.style.height = `${s.h}px`;
+          el.title = `seq ${s.seq}`;
+          el.addEventListener("mouseenter", () => (lbl.textContent = `SEQ ${s.seq} · FLAC`));
+          el.addEventListener("mouseleave", () => (lbl.textContent = "HOVER A SLEEVE"));
+          rack.appendChild(el);
+        });
+
+        const micro = document.getElementById("m3MicroRack");
+        const mStatus = document.getElementById("m3MicroStatus");
+        micro.innerHTML = "";
+        const m3Heights = [24, 30, 22, 28, 34, 25, 31, 23, 29, 26, 33, 27];
+        for (let i = 0; i < 12; i++) {
+          const s = document.createElement("button");
+          s.type = "button";
+          s.className = "m3-m-sleeve";
+          s.style.height = `${m3Heights[i]}px`;
+          const code = String(36 + i).padStart(3, "0");
+          s.setAttribute("aria-label", `Sleeve seq ${code}`);
+          s.addEventListener("mouseenter", () => (mStatus.textContent = `SEQ ${code} · FLAC`));
+          s.addEventListener("mouseleave", () => (mStatus.textContent = "SEQ —"));
+          s.addEventListener("click", () => {
+            s.classList.toggle("is-pinned");
+            mStatus.textContent = s.classList.contains("is-pinned") ? `PINNED ${code}` : `SEQ ${code}`;
+          });
+          micro.appendChild(s);
+        }
+      }
+
+      function playM3Sort() {
+        const status = document.getElementById("status-03");
+        const spines = Array.from(document.querySelectorAll("#m3Rack .m3-spine"));
+        if (isReduced()) {
+          spines.forEach((el) => (el.style.transform = "translate(0, 0)"));
+          status.textContent = "SORTED · CANONICAL";
+          return;
+        }
+        status.textContent = "SORTING SHELF…";
+        spines.forEach((el, i) => {
+          const dx = ((i * 37) % 50 - 25) * 1.4;
+          const dy = -((i * 19) % 24);
+          el.style.transition = "none";
+          el.style.transform = `translate(${dx}px, ${dy}px)`;
+        });
+        void document.getElementById("m3Rack").offsetWidth;
+        spines.forEach((el, i) => {
+          el.style.transition = "";
+          setTimeout(() => {
+            el.style.transform = "translate(0, 0)";
+          }, 50 + i * 28);
+        });
+        setTimeout(() => (status.textContent = "SORTED · CANONICAL"), 980);
+      }
+
+      /* -------------------------------------------------------------
+         MOTIF 04 — TANGENT KEYSTONES & QUARTER-ARCS (PURE 1A SCULPTURE)
+         Solved 6x3 grid: every adjacent edge connects seamlessly!
+         Edge coordinates: N(50,0) E(100,50) S(50,100) W(0,50)
+         ------------------------------------------------------------- */
+      function m4TileSVG(type, accent = false) {
+        const main = accent ? "var(--lomus-cobalt)" : "var(--lomus-ink)";
+        const guide = "var(--lomus-guide)";
+        if (type === "se") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 100 32 A 68 68 0 0 0 32 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 68 A 32 32 0 0 0 68 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "sw") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 32 A 68 68 0 0 1 68 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 68 A 32 32 0 0 1 32 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "ne") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 100 32 A 32 32 0 0 1 68 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 68 A 68 68 0 0 1 32 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "nw") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 32 A 32 32 0 0 0 32 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 68 A 68 68 0 0 0 68 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "dual") {
+          // Kissing Truchet double quarter-arc with tangent pinch dot
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="${main}" stroke-width="11"/>
+            <path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="${accent ? 'var(--lomus-ink)' : 'var(--lomus-cobalt)'}" stroke-width="11"/>
+            <circle cx="50" cy="50" r="4.5" fill="var(--lomus-bg)" stroke="${main}" stroke-width="2"/>
+          </svg>`;
+        }
+        if (type === "dual2") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="${main}" stroke-width="11"/>
+            <path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="${accent ? 'var(--lomus-ink)' : 'var(--lomus-cobalt)'}" stroke-width="11"/>
+            <circle cx="50" cy="50" r="4.5" fill="var(--lomus-bg)" stroke="${main}" stroke-width="2"/>
+          </svg>`;
+        }
+        if (type === "h") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <line x1="0" y1="32" x2="100" y2="32" stroke="${guide}" stroke-width="2"/>
+            <line x1="0" y1="68" x2="100" y2="68" stroke="${guide}" stroke-width="2"/>
+            <line x1="0" y1="50" x2="100" y2="50" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "v") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <line x1="32" y1="0" x2="32" y2="100" stroke="${guide}" stroke-width="2"/>
+            <line x1="68" y1="0" x2="68" y2="100" stroke="${guide}" stroke-width="2"/>
+            <line x1="50" y1="0" x2="50" y2="100" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "pinch") {
+          // Direct nod to 1A Pinch L tangent elbow (primary W↔S, guide N↔E, detached foot)
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 50 H 44 A 6 6 0 0 1 50 56 V 100" fill="none" stroke="${main}" stroke-width="11"/>
+            <path d="M 50 0 V 44 A 6 6 0 0 0 56 50 H 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <rect x="53" y="18" width="26" height="22" rx="6" fill="var(--lomus-accent-bg)"/>
+            <circle cx="50" cy="50" r="5" fill="var(--lomus-cobalt)"/>
+          </svg>`;
+        }
+        return "";
+      }
+
+      // 6x3 mathematically continuous conduit graph (zero orphan internal junctions!)
+      const M4_LAYOUT = [
+        // Row 0
+        { t: "se", a: false }, { t: "h", a: false }, { t: "dual", a: true }, { t: "h", a: false }, { t: "sw", a: true }, { t: "se", a: false },
+        // Row 1
+        { t: "v", a: false }, { t: "se", a: true }, { t: "dual", a: false }, { t: "pinch", a: false }, { t: "nw", a: true }, { t: "v", a: false },
+        // Row 2
+        { t: "ne", a: true }, { t: "nw", a: false }, { t: "ne", a: false }, { t: "dual2", a: true }, { t: "h", a: false }, { t: "nw", a: false }
+      ];
+
+      function updateM4Status() {
+        const offCount = state.m4Off.filter((deg) => deg % 360 !== 0).length;
+        document.getElementById("m4OffCount").textContent = `${offCount} / 18 OFF`;
+        document.getElementById("status-04").textContent = offCount === 0 ? "CONDUIT · LOCKED" : `DETENT · ${offCount} OFF`;
+      }
+
+      function buildM4() {
+        const grid = document.getElementById("m4Grid");
+        grid.innerHTML = "";
+        M4_LAYOUT.forEach((item, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "m4-tile";
+          btn.setAttribute("aria-label", `Rotate conduit tile ${idx + 1} by 90 degrees`);
+          btn.innerHTML = m4TileSVG(item.t, item.a);
+          btn.addEventListener("click", () => {
+            state.m4Off[idx] += 90;
+            btn.querySelector("svg").style.transform = `rotate(${state.m4Off[idx]}deg)`;
+            btn.classList.toggle("is-off", state.m4Off[idx] % 360 !== 0);
+            updateM4Status();
+          });
+          grid.appendChild(btn);
+        });
+
+        // Job 4 micro strip
+        const micro = document.getElementById("m4MicroStrip");
+        const mTypes = ["dual", "se", "pinch", "nw", "h", "dual"];
+        micro.innerHTML = "";
+        mTypes.forEach((t, i) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "m4-tile";
+          btn.setAttribute("aria-label", `Rotate mini keystone ${i + 1}`);
+          btn.innerHTML = m4TileSVG(t, i % 2 === 1);
+          btn.querySelector("svg").style.transform = `rotate(${state.m4MicroRot[i]}deg)`;
+          btn.addEventListener("click", () => {
+            state.m4MicroRot[i] += 90;
+            btn.querySelector("svg").style.transform = `rotate(${state.m4MicroRot[i]}deg)`;
+            document.getElementById("m4MicroStatus").textContent = `TILE 0${i + 1} · ${state.m4MicroRot[i] % 360}°`;
+          });
+          micro.appendChild(btn);
+        });
+
+        updateM4Status();
+      }
+
+      function scrambleM4() {
+        const btns = document.querySelectorAll("#m4Grid .m4-tile");
+        state.m4Off = state.m4Off.map((_, i) => (i % 3 === 0 ? 90 : (i % 2 === 0 ? 180 : 0)));
+        btns.forEach((b, i) => {
+          b.querySelector("svg").style.transform = `rotate(${state.m4Off[i]}deg)`;
+          b.classList.toggle("is-off", state.m4Off[i] % 360 !== 0);
+        });
+        updateM4Status();
+      }
+
+      function snapM4Aligned(withScrambleFirst = false) {
+        const btns = Array.from(document.querySelectorAll("#m4Grid .m4-tile"));
+        if (withScrambleFirst && !isReduced()) {
+          btns.forEach((b, i) => {
+            const deg = ((i * 90) % 270) + 90;
+            const svg = b.querySelector("svg");
+            svg.style.transition = "none";
+            svg.style.transform = `rotate(${deg}deg)`;
+          });
+          void document.getElementById("m4Grid").offsetWidth;
+          btns.forEach((b, i) => {
+            const svg = b.querySelector("svg");
+            svg.style.transition = "";
+            setTimeout(() => {
+              state.m4Off[i] = 0;
+              svg.style.transform = "rotate(0deg)";
+              b.classList.remove("is-off");
+              updateM4Status();
+            }, 40 + i * 28);
+          });
+        } else {
+          btns.forEach((b, i) => {
+            state.m4Off[i] = 0;
+            b.querySelector("svg").style.transform = "rotate(0deg)";
+            b.classList.remove("is-off");
+          });
+          updateM4Status();
+        }
+      }
+
+      /* -------------------------------------------------------------
+         MOTIF 05 — ARCHITECTURAL TETRIS (BASELINE)
+         ------------------------------------------------------------- */
+      const M5_PIECES = [
+        { id: "L-01", kind: "ink", cells: [[1,5],[2,5],[3,5],[3,4]] },
+        { id: "T-02", kind: "cobalt", cells: [[5,5],[6,5],[7,5],[6,4]] },
+        { id: "S-03", kind: "muted", cells: [[4,3],[5,3],[5,4],[6,4]] },
+        { id: "I-04", kind: "ink", cells: [[8,5],[9,5],[10,5],[11,5]] },
+        { id: "J-05", kind: "cobalt", cells: [[9,4],[10,4],[11,4],[11,3]] },
+        { id: "O-06", kind: "muted", cells: [[9,2],[10,2],[9,1],[10,1]] },
+        { id: "L-07", kind: "ink", cells: [[11,2],[11,1],[11,0],[10,0]] }
+      ];
+
+      function buildM5() {
+        const grid = document.getElementById("m5Grid");
+        const pieceLbl = document.getElementById("m5PieceLabel");
+        grid.innerHTML = "";
+        const map = new Map();
+        M5_PIECES.forEach((p) => {
+          p.cells.forEach(([x, y]) => map.set(`${x},${y}`, p));
+        });
+
+        for (let y = 0; y < 6; y++) {
+          for (let x = 0; x < 12; x++) {
+            const cell = document.createElement("div");
+            cell.className = "m5-cell";
+            const p = map.get(`${x},${y}`);
+            if (p) {
+              cell.classList.add(`is-${p.kind}`, "is-piece");
+              cell.dataset.piece = p.id;
+              cell.addEventListener("mouseenter", () => {
+                pieceLbl.textContent = `PIECE ${p.id}`;
+                document.querySelectorAll(`#m5Grid [data-piece="${p.id}"]`).forEach((el) => el.classList.add("is-hl"));
+              });
+              cell.addEventListener("mouseleave", () => {
+                pieceLbl.textContent = "PIECE —";
+                document.querySelectorAll("#m5Grid .is-hl").forEach((el) => el.classList.remove("is-hl"));
+              });
+            }
+            grid.appendChild(cell);
+          }
+        }
+
+        // Micro row mini pieces
+        const micro = document.getElementById("m5MicroRow");
+        const shapes = [
+          { code: "L-01", grid: [1,0,0,1,1,1] },
+          { code: "T-02", grid: [0,1,0,1,1,1] },
+          { code: "Z-03", grid: [1,1,0,0,1,1] },
+          { code: "O-04", grid: [1,1,0,1,1,0] }
+        ];
+        micro.innerHTML = "";
+        shapes.forEach((sh) => {
+          const el = document.createElement("button");
+          el.type = "button";
+          el.className = "m5-mini-piece";
+          el.setAttribute("aria-label", `Piece ${sh.code}`);
+          el.innerHTML = sh.grid.map((on) => `<span class="m5-mini-sq${on ? "" : " is-off"}"></span>`).join("");
+          el.addEventListener("mouseenter", () => (document.getElementById("m5MicroStatus").textContent = sh.code));
+          el.addEventListener("mouseleave", () => (document.getElementById("m5MicroStatus").textContent = "REF UNIT"));
+          micro.appendChild(el);
+        });
+      }
+
+      function playM5Drop() {
+        const status = document.getElementById("status-05");
+        const cells = Array.from(document.querySelectorAll("#m5Grid .is-piece"));
+        if (isReduced()) {
+          cells.forEach((c) => {
+            c.style.transform = "translateY(0)";
+            c.style.opacity = "1";
+          });
+          status.textContent = "SEATED · 7 PIECES";
+          return;
+        }
+        status.textContent = "DROPPING PIECES…";
+        cells.forEach((c) => {
+          c.style.transition = "none";
+          c.style.transform = "translateY(-42px)";
+          c.style.opacity = "0";
+        });
+        void document.getElementById("m5Grid").offsetWidth;
+        M5_PIECES.forEach((p, idx) => {
+          setTimeout(() => {
+            document.querySelectorAll(`#m5Grid [data-piece="${p.id}"]`).forEach((c) => {
+              c.style.transition = "";
+              c.style.transform = "translateY(0)";
+              c.style.opacity = "1";
+            });
+          }, idx * 75);
+        });
+        setTimeout(() => (status.textContent = "SEATED · 7 PIECES"), M5_PIECES.length * 75 + 480);
+      }
+
+      /* -------------------------------------------------------------
+         MIX & MATCH LIVE COMPOSER
+         ------------------------------------------------------------- */
+      function renderMixHero(id) {
+        if (id === "01") {
+          return `<div style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:8px">
+            ${["LNX","WIN","AND"].map((d, r) => `
+              <div style="display:grid;grid-template-columns:34px 1fr;gap:6px;align-items:center">
+                <span class="mono-label" style="font-size:9.5px">${d}</span>
+                <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:3px">
+                  ${[0,1,2,3,4,5].map((c) => {
+                    const cls = c === 2 ? "background:var(--lomus-accent-bg);border-color:var(--lomus-accent-bg)" : ((r + c) % 2 === 0 ? "background:var(--lomus-ink);border-color:var(--lomus-ink)" : "background:transparent;border-color:var(--lomus-border-strong)");
+                    return `<span style="height:18px;border:1px solid;${c===2?'border-radius:3px;':''}${cls}"></span>`;
+                  }).join("")}
+                </div>
+              </div>`).join("")}
+          </div>`;
+        }
+        if (id === "02") {
+          let cells = "";
+          for (let r = 0; r < 5; r++) {
+            for (let c = 0; c < 10; c++) {
+              const on = (c === 1 && r < 4) || (r === 3 && c >= 1 && c <= 4) || (c === 5 && r >= 2 && r <= 3) || (c === 8 && r % 2 === 0);
+              const cob = c === 5 && r >= 2 && r <= 3 || (c === 8 && r === 2);
+              const bg = cob ? "var(--lomus-accent-bg)" : on ? "var(--lomus-ink)" : "transparent";
+              const br = c >= 7 ? "9999px" : "0px";
+              cells += `<span style="aspect-ratio:1/1;border-radius:${br};border:1px solid ${on ? bg : 'var(--lomus-border-strong)'};background:${bg}"></span>`;
+            }
+          }
+          return `<div style="display:grid;grid-template-columns:repeat(10,1fr);gap:5px;width:100%;max-width:290px">${cells}</div>`;
+        }
+        if (id === "03") {
+          const hs = [72, 92, 78, 86, 108, 80, 94, 74, 102, 82, 96, 84, 106, 76];
+          return `<div style="display:flex;align-items:flex-end;gap:3px;height:122px;border-bottom:2px solid var(--lomus-ink);padding:0 6px">${hs.map((h, i) => {
+            const cob = i === 4 || i === 12;
+            const ink = i === 1 || i === 8;
+            const bg = cob ? "var(--lomus-accent-bg)" : ink ? "var(--lomus-ink)" : "var(--lomus-bg)";
+            return `<span style="width:12px;height:${h}px;background:${bg};border:1px solid ${cob||ink?bg:'var(--lomus-border-strong)'};border-bottom:0"></span>`;
+          }).join("")}</div>`;
+        }
+        if (id === "04") {
+          const seq = ["se","h","sw","se","ne","nw","ne","nw"];
+          return `<div style="display:grid;grid-template-columns:repeat(4,58px);border-top:1px solid var(--lomus-border);border-left:1px solid var(--lomus-border);background:var(--lomus-bg)">${seq.map((t, i) =>
+            `<div style="width:58px;height:58px;border-right:1px solid var(--lomus-border);border-bottom:1px solid var(--lomus-border)">${m4TileSVG(t, i === 2 || i === 5 || i === 6)}</div>`
+          ).join("")}</div>`;
+        }
+        // 05
+        const blocks = [0,0,0,1,0,0,0,1,1,1,0,1,0,0,2,2,0,0,0,2,1,1,2,2];
+        return `<div style="display:grid;grid-template-columns:repeat(8,24px);gap:1px;background:var(--lomus-border);border:1px solid var(--lomus-border)">${blocks.map((v) =>
+          `<span style="height:24px;background:${v===2?'var(--lomus-accent-bg)':v===1?'var(--lomus-ink)':'var(--lomus-bg)'}"></span>`
+        ).join("")}</div>`;
+      }
+
+      function renderMixMicro(id) {
+        if (id === "01") return `<div style="display:flex;gap:5px"><button class="m1-chip">LNX</button><button class="m1-chip is-active">WIN · LOCK</button><button class="m1-chip">AND</button></div>`;
+        if (id === "02") return `<div style="display:grid;grid-template-columns:repeat(8,16px);gap:4px">${Array.from({length:16},(_,i)=>`<span style="width:16px;height:16px;border-radius:9999px;border:1px solid var(--lomus-border-strong);background:${i===3||i===10?'var(--lomus-accent-bg)':i===4?'var(--lomus-ink)':'transparent'}"></span>`).join("")}</div>`;
+        if (id === "03") return `<div style="display:flex;align-items:flex-end;gap:4px;height:40px;border-bottom:2px solid var(--lomus-ink);width:170px">${[0,1,2,3,4,5,6,7].map((i)=>`<span style="flex:1;height:${i===4?'32px':'22px'};background:${i===4?'var(--lomus-accent-bg)':'var(--lomus-bg)'};border:1px solid ${i===4?'var(--lomus-accent-bg)':'var(--lomus-border-strong)'};border-bottom:0"></span>`).join("")}</div>`;
+        if (id === "04") return `<div style="display:grid;grid-template-columns:repeat(4,36px);border-top:1px solid var(--lomus-border);border-left:1px solid var(--lomus-border)">${["se","dual","pinch","nw"].map((t,i)=>`<span style="width:36px;height:36px;border-right:1px solid var(--lomus-border);border-bottom:1px solid var(--lomus-border);background:var(--lomus-bg)">${m4TileSVG(t,i===1)}</span>`).join("")}</div>`;
+        return `<div style="display:flex;gap:8px"><div class="m5-mini-piece">${[1,0,0,1,1,1].map(x=>`<span class="m5-mini-sq${x?'':' is-off'}"></span>`).join("")}</div><div class="m5-mini-piece">${[0,1,0,1,1,1].map(x=>`<span class="m5-mini-sq${x?'':' is-off'}"></span>`).join("")}</div></div>`;
+      }
+
+      function renderMixer() {
+        const hero = document.getElementById("mixHero").value;
+        const spine = document.getElementById("mixSpine").value;
+        const micro = document.getElementById("mixMicro").value;
+        document.getElementById("mixBadge").textContent = `HERO ${hero} · SPINE ${spine} · MICRO ${micro}`;
+        document.getElementById("mixHeroRender").innerHTML = renderMixHero(hero);
+        document.getElementById("mixSpineRender").innerHTML = buildSpineSVG(spine, 134, true);
+        document.getElementById("mixMicroRender").innerHTML = renderMixMicro(micro);
+
+        const harmonyNote = hero === spine && spine === micro
+          ? `Pure ${MOTIF_NAMES[hero]} system — maximum visual discipline and single-concept coherence.`
+          : `Pairs ${MOTIF_NAMES[hero]} hero presence with a disciplined ${MOTIF_NAMES[spine]} connector spine and tactile ${MOTIF_NAMES[micro]} feedback.`;
+        document.getElementById("mixNote").textContent = harmonyNote;
+        renderSummary();
+      }
+
+      ["mixHero", "mixSpine", "mixMicro"].forEach((id) => {
+        document.getElementById(id).addEventListener("change", renderMixer);
+      });
+
+      /* -------------------------------------------------------------
+         ACTION BUTTONS & REPLAY ALL
+         ------------------------------------------------------------- */
+      document.querySelector('[data-action="shuffle-01"]').addEventListener("click", () => playM1Arrival(true));
+      document.querySelector('[data-action="replay-01"]').addEventListener("click", () => playM1Arrival(true));
+      document.querySelector('[data-action="replay-02"]').addEventListener("click", playM2Wave);
+      document.querySelector('[data-action="clear-02"]').addEventListener("click", () => {
+        state.m2Pins.clear();
+        document.querySelectorAll("#m2Pad .is-pinned").forEach((el) => el.classList.remove("is-pinned"));
+        document.getElementById("m2MicroStatus").textContent = "0 PINNED";
+      });
+      document.querySelector('[data-action="replay-03"]').addEventListener("click", playM3Sort);
+      document.querySelector('[data-action="scramble-04"]').addEventListener("click", scrambleM4);
+      document.querySelector('[data-action="replay-04"]').addEventListener("click", () => snapM4Aligned(true));
+      document.querySelector('[data-action="replay-05"]').addEventListener("click", playM5Drop);
+
+      document.getElementById("replayAllBtn").addEventListener("click", () => {
+        playM1Arrival(true);
+        playM2Wave();
+        playM3Sort();
+        snapM4Aligned(true);
+        playM5Drop();
+      });
+
+      /* -------------------------------------------------------------
+         BOOT
+         ------------------------------------------------------------- */
+      mountSpines();
+      buildM1();
+      buildM2();
+      buildM3();
+      buildM4();
+      buildM5();
+      renderMixer();
+
+      // Gentle initial arrival once fonts/layout settle
+      requestAnimationFrame(() => {
+        playM1Arrival(true);
+        playM2Wave();
+        playM3Sort();
+        snapM4Aligned(true);
+        playM5Drop();
+      });
+    })();
+  </script>
+</body>
+</html>
