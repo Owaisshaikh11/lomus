@@ -83,9 +83,24 @@ Stored in [`captures/`](./captures/) (796K total):
 | `--lomus-cobalt-ink` | `#f4f2e8` | `#f4f2e8` | `#f4f2e8` |
 | `--lomus-focus` | `#0755b5` | `#559bff` | `#f4f2e8` |
 
+## Final Refinement Pass (`tangent-motion-final.html`)
+
+Focused single-file lab executing the locked `04 · Tangent Keystones` picks plus requested polish (no bloat, zero shadows/blur/bounce):
+
+| # | Section | Preserved Baseline | Refinements Built |
+|---|---|---|---|
+| `01` | **Hero Conduit** | `01A` (90° Detent Lock-In) | Seamless `+280ms` handoff → tapered `01F` ambient breath with tangent pinch kiss rings & `Serene 5.2s` / `Brisk 3.4s` cadence (timer-safe replay) |
+| `02` | **Band Dividers** | `02B-0` (Hairline Conduit Draw) | `02B-1` Dual-Ear Pinch Unfold · `02B-2` Datum Pulse Hairline · `02B-3` Editorial Index Double-Rule |
+| `03` | **Braided Spine** | `03C-0` (Original Raw Scrub) | `03C-1` Fluid Damped + Travelling Packets *(recommended)* · `03C-2` Fluid Damped + Harmonic Bead Kiss (bounded wheel capture, velocity-reactive tapered packets, crossing kiss wakes) |
+| `04` | **Patchboard** | `04D` (Coupled Gear Cascade) | Clean click + wheel accumulator (`42px` threshold, `140ms` lock, `±90°`), `Tile Wheel` toggle, `1-Hop` vs `2-Hop Wave`, zero `04E` guide circles |
+| `05` | **Buttons** | `05D-0` (Conduit Perimeter Trace) | `05D-1` Dual-Head Tangent Kiss · `05D-2` Notch-Detent + Micro-Slide · `05D-3` Tapered Signal Comet · `05D-4` Pinch-Squeeze + Polarity Flash · `05D-5` Precision Hatch-Edge Keycap |
+
+Captures in `captures/`: `final-dark-hero-dividers.png`, `final-dark-spines.png`, `final-light-buttons.png`, `final-cobalt-band.png`.
+
 ## Files
 
 - `motif-lab.html` — self-contained 5-motif interactive visual lab (throwaway prototype)
 - `tangent-motion-lab.html` — v1 28-specimen `04 · Tangent Keystones` motion & micro-interaction lab (preserved before final refinement pass)
-- `captures/` — 6 verification screenshots across light, dark, cobalt, mixer, and mobile states
+- `tangent-motion-final.html` — final refinement pass focused on the locked `04 · Tangent Keystones` picks
+- `captures/` — verification screenshots across light, dark, cobalt, mixer, mobile, and final refinement states
 - `README.md` — this archival record

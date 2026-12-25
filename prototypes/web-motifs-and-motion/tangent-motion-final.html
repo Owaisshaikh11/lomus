@@ -1,0 +1,3578 @@
+<!DOCTYPE html>
+<html lang="en" data-surface="dark" data-motion="full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lomus — 04 · Final Motion Refinements</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='%230755b5'%3E%3Cpath d='M19 13L27 13A8 8 0 0 1 35 21L35 46C35 55 40 57 44.5 52C48 48.2 51.2 46.5 55 46.5A5 5 0 0 1 60 51.5L60 62A26 26 0 0 1 34 88L24 88A13 13 0 0 1 11 75L11 21A8 8 0 0 1 19 13Z'/%3E%3Cpath d='M60 62L82 62A7 7 0 0 1 89 69L89 81A7 7 0 0 1 82 88L67 88A7 7 0 0 1 60 81L60 62Z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700&family=Funnel+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Geist+Pixel:wght@400&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    /* =====================================================================
+       LOMUS LOCKED BRAND TOKENS — ARCHIVAL HI-FI
+       04 · Tangent Keystones & Quarter-Arcs — Final Motion Refinements
+       Collapsed 1px hairline grid · 0px panel corners · 0 shadows · 0 blur
+       ===================================================================== */
+    :root {
+      --font-display: "Funnel Display", system-ui, -apple-system, sans-serif;
+      --font-sans: "Funnel Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+      --font-pixel: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
+
+      /* Locked precision curves (zero bounce) */
+      --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-roll: cubic-bezier(0.32, 0, 0.16, 1);
+      --ease-trace: cubic-bezier(0.65, 0, 0.35, 1);
+
+      /* Default Surface: DARK (Mono Dark) */
+      --lomus-bg: #0b0e14;
+      --lomus-surface: #121722;
+      --lomus-surface-alt: #181f2d;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: #98a3b3;
+      --lomus-border: rgba(244, 242, 232, 0.16);
+      --lomus-border-strong: rgba(244, 242, 232, 0.46);
+      --lomus-cobalt: #559bff;
+      --lomus-cobalt-muted: #6c98cc;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0b0e14;
+      --lomus-accent-bg: #559bff;
+      --lomus-accent-fg: #0b0e14;
+      --lomus-guide: rgba(244, 242, 232, 0.22);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.055);
+      --lomus-cobalt-soft: rgba(85, 155, 255, 0.14);
+      --lomus-hatch: rgba(244, 242, 232, 0.26);
+      --lomus-focus: #559bff;
+
+      --topbar-h: 54px;
+      --jump-h: 38px;
+      color-scheme: dark;
+    }
+
+    html[data-surface="light"] {
+      color-scheme: light;
+      --lomus-bg: #f4f2e8;
+      --lomus-surface: #faf8f1;
+      --lomus-surface-alt: #ece9dc;
+      --lomus-ink: #11151b;
+      --lomus-muted: #505863;
+      --lomus-border: rgba(17, 21, 27, 0.16);
+      --lomus-border-strong: rgba(17, 21, 27, 0.44);
+      --lomus-cobalt: #0755b5;
+      --lomus-cobalt-muted: #326daa;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+
+      --lomus-btn-bg: #11151b;
+      --lomus-btn-fg: #f4f2e8;
+      --lomus-accent-bg: #0755b5;
+      --lomus-accent-fg: #f4f2e8;
+      --lomus-guide: rgba(17, 21, 27, 0.20);
+      --lomus-soft-fill: rgba(17, 21, 27, 0.05);
+      --lomus-cobalt-soft: rgba(7, 85, 181, 0.10);
+      --lomus-hatch: rgba(17, 21, 27, 0.26);
+      --lomus-focus: #0755b5;
+    }
+
+    html[data-surface="cobalt"] {
+      color-scheme: dark;
+      --lomus-bg: #0755b5;
+      --lomus-surface: #0755b5;
+      --lomus-surface-alt: #06499e;
+      --lomus-ink: #f4f2e8;
+      /* Strictly solid #f4f2e8 ink on Cobalt Band — never dimmed */
+      --lomus-muted: #f4f2e8;
+      --lomus-border: rgba(244, 242, 232, 0.30);
+      --lomus-border-strong: rgba(244, 242, 232, 0.72);
+      --lomus-cobalt: #f4f2e8;
+      --lomus-cobalt-muted: #f4f2e8;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0755b5;
+      --lomus-accent-bg: #f4f2e8;
+      --lomus-accent-fg: #0755b5;
+      --lomus-guide: rgba(244, 242, 232, 0.34);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.12);
+      --lomus-cobalt-soft: rgba(244, 242, 232, 0.18);
+      --lomus-hatch: rgba(244, 242, 232, 0.44);
+      --lomus-focus: #f4f2e8;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 108px;
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    html[data-motion="reduced"] {
+      scroll-behavior: auto;
+    }
+
+    body {
+      margin: 0;
+      padding-bottom: 64px;
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      overflow-x: hidden;
+    }
+
+    button, input {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--lomus-focus);
+      outline-offset: 2px;
+      z-index: 8;
+    }
+
+    html[data-motion="reduced"] *,
+    html[data-motion="reduced"] *::before,
+    html[data-motion="reduced"] *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      transition-delay: 0ms !important;
+    }
+
+    /* Typography */
+    .font-display { font-family: var(--font-display); }
+    .font-mono { font-family: var(--font-mono); }
+    .font-pixel { font-family: var(--font-pixel); font-variant-numeric: tabular-nums; }
+
+    .mono-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      line-height: 1.25;
+    }
+
+    .shell {
+      max-width: 1360px;
+      margin: 0 auto;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 20px;
+      padding: 0 7px;
+      border: 1px solid var(--lomus-border);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      line-height: 1;
+    }
+
+    .tag--accent {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+    }
+
+    .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    /* =====================================================================
+       STICKY TOPBAR + 01–05 JUMP STRIP
+       ===================================================================== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      background: var(--lomus-surface);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+
+    .topbar-inner {
+      max-width: 1360px;
+      min-height: var(--topbar-h);
+      margin: 0 auto;
+      padding: 8px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      color: var(--lomus-cobalt);
+      flex-shrink: 0;
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.036em;
+      line-height: 1;
+      color: var(--lomus-ink);
+    }
+
+    .topbar-sep {
+      width: 1px;
+      height: 15px;
+      background: var(--lomus-border);
+      margin: 0 3px;
+      flex-shrink: 0;
+    }
+
+    .topbar-title {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--lomus-border);
+      height: 30px;
+      background: var(--lomus-bg);
+    }
+
+    .seg-btn {
+      height: 100%;
+      padding: 0 10px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      color: var(--lomus-muted);
+      border-right: 1px solid var(--lomus-border);
+      transition: background 150ms var(--ease-roll), color 150ms var(--ease-roll);
+      white-space: nowrap;
+    }
+    .seg-btn:last-child { border-right: 0; }
+    .seg-btn:hover { background: var(--lomus-soft-fill); color: var(--lomus-ink); }
+    .seg-btn[aria-pressed="true"] {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 11px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: border-color 150ms var(--ease-roll), background 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .ctrl-btn:hover {
+      border-color: var(--lomus-border-strong);
+      background: var(--lomus-surface-alt);
+    }
+    .ctrl-btn--primary {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border-color: var(--lomus-btn-bg);
+    }
+    .ctrl-btn--primary:hover {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .motion-indicator {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--lomus-cobalt);
+    }
+    html[data-motion="reduced"] .motion-indicator {
+      background: transparent;
+      border: 1px solid var(--lomus-ink);
+    }
+
+    .jump-bar {
+      background: var(--lomus-bg);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+
+    .jump-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+    }
+
+    .jump-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      height: var(--jump-h);
+      padding: 0 14px;
+      border-right: 1px solid var(--lomus-border);
+      color: var(--lomus-ink);
+      transition: background 150ms var(--ease-roll);
+      min-width: 0;
+    }
+    .jump-link:last-child { border-right: 0; }
+    .jump-link:hover { background: var(--lomus-surface); }
+
+    .jump-link-l {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .jump-num {
+      font-family: var(--font-pixel);
+      font-size: 16px;
+      color: var(--lomus-cobalt);
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .jump-name {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .jump-pip {
+      width: 6px;
+      height: 6px;
+      border: 1px solid var(--lomus-border-strong);
+      flex-shrink: 0;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll);
+    }
+    .jump-link.has-pick .jump-pip {
+      background: var(--lomus-cobalt);
+      border-color: var(--lomus-cobalt);
+    }
+
+    /* =====================================================================
+       SECTION HEADERS & SHARED CONTROLS
+       ===================================================================== */
+    .lab-section {
+      border-bottom: 1px solid var(--lomus-border);
+    }
+
+    .sec-head {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .sec-head-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .sec-num {
+      font-family: var(--font-pixel);
+      font-size: 36px;
+      line-height: 0.88;
+      color: var(--lomus-cobalt);
+      flex-shrink: 0;
+    }
+
+    .sec-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .sec-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 21px;
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: var(--lomus-ink);
+    }
+
+    .sec-sub {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--lomus-muted);
+    }
+
+    .sec-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mini-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .mini-btn:hover {
+      border-color: var(--lomus-border-strong);
+      background: var(--lomus-surface-alt);
+    }
+    .mini-btn[aria-pressed="true"] {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .mini-seg {
+      display: inline-flex;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      height: 26px;
+    }
+    .mini-seg button {
+      height: 100%;
+      padding: 0 9px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      border-right: 1px solid var(--lomus-border);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .mini-seg button:last-child { border-right: 0; }
+    .mini-seg button:hover { color: var(--lomus-ink); background: var(--lomus-soft-fill); }
+    .mini-seg button[aria-pressed="true"] {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+    }
+
+    .pick-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border-strong);
+      background: transparent;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .pick-btn:hover {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+    }
+    .pick-btn[aria-pressed="true"] {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    /* Card grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .opt-card {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      min-width: 0;
+      position: relative;
+    }
+    .grid-2 .opt-card:nth-child(2n) { border-right: 0; }
+    .grid-3 .opt-card:nth-child(3n) { border-right: 0; }
+
+    .opt-card.is-picked::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--lomus-cobalt);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .opt-head {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .opt-id-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .opt-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--lomus-cobalt);
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+
+    .opt-name {
+      font-family: var(--font-display);
+      font-size: 14.5px;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .opt-stage {
+      position: relative;
+      padding: 22px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--lomus-surface-alt);
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .opt-foot {
+      padding: 11px 14px;
+      border-top: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .opt-desc {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--lomus-muted);
+    }
+
+    .opt-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .opt-btn-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .opt-status {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-cobalt);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Architectural corner registration ticks */
+    .tick {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      pointer-events: none;
+      opacity: 0.45;
+    }
+    .tick::before, .tick::after {
+      content: "";
+      position: absolute;
+      background: var(--lomus-border-strong);
+    }
+    .tick::before { width: 7px; height: 1px; top: 3px; left: 0; }
+    .tick::after { width: 1px; height: 7px; left: 3px; top: 0; }
+    .tick-tl { top: 8px; left: 8px; }
+    .tick-tr { top: 8px; right: 8px; }
+    .tick-bl { bottom: 8px; left: 8px; }
+    .tick-br { bottom: 8px; right: 8px; }
+
+    /* =====================================================================
+       SECTION 01 — HERO CONDUIT: 01A → 01F UNIFIED STAGE
+       ===================================================================== */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr);
+      background: var(--lomus-bg);
+    }
+
+    .hero-copy-col {
+      padding: 36px 28px 30px;
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 28px;
+    }
+
+    .hero-h1 {
+      margin: 12px 0 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.85rem, 3.2vw, 2.75rem);
+      font-weight: 500;
+      letter-spacing: -0.034em;
+      line-height: 1.03;
+      color: var(--lomus-ink);
+    }
+    .hero-h1 span { color: var(--lomus-cobalt); }
+
+    .hero-lede {
+      margin: 14px 0 0;
+      font-size: 13.5px;
+      line-height: 1.58;
+      color: var(--lomus-muted);
+      max-width: 44ch;
+    }
+
+    .hero-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-top: 1px solid var(--lomus-border);
+      border-left: 1px solid var(--lomus-border);
+    }
+
+    .hero-meta-cell {
+      padding: 10px 12px;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .hero-meta-val {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--lomus-ink);
+      letter-spacing: 0.02em;
+    }
+    .hero-meta-val b { color: var(--lomus-cobalt); font-weight: 500; }
+
+    .hero-stage-col {
+      display: flex;
+      flex-direction: column;
+      background: var(--lomus-surface-alt);
+    }
+
+    .hero-stage-top {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .phase-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 22px;
+      padding: 0 9px;
+      border: 1px solid var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-cobalt);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .phase-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      background: var(--lomus-cobalt);
+    }
+
+    .hero-stage-canvas {
+      position: relative;
+      flex: 1;
+      padding: 36px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 320px;
+    }
+
+    .m4-stage-overlay {
+      position: relative;
+      width: 100%;
+      max-width: 564px;
+    }
+
+    .hero-ruler-x {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      width: 100%;
+      max-width: 564px;
+      margin-bottom: 6px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--lomus-muted);
+      letter-spacing: 0.06em;
+      text-align: center;
+    }
+
+    .m4-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      width: 100%;
+      border-top: 1px solid var(--lomus-border);
+      border-left: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      position: relative;
+    }
+
+    .m4-cell {
+      aspect-ratio: 1 / 1;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      position: relative;
+      overflow: hidden;
+      background: var(--lomus-bg);
+    }
+
+    .m4-cell svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      transform-origin: center center;
+      transition: transform 460ms var(--ease-settle);
+    }
+
+    .m4-ambient-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 3;
+    }
+
+    .hero-stage-foot {
+      padding: 12px 16px;
+      border-top: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hero-ctrl-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hero-seq-track {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      color: var(--lomus-muted);
+      text-transform: uppercase;
+    }
+    .hero-seq-step {
+      padding: 2px 6px;
+      border: 1px solid var(--lomus-border);
+      transition: border-color 180ms var(--ease-roll), color 180ms var(--ease-roll), background 180ms var(--ease-roll);
+    }
+    .hero-seq-step.is-active {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+    }
+
+    /* =====================================================================
+       SECTION 02 — BAND DIVIDERS (02B + 3 REFINEMENTS)
+       ===================================================================== */
+    .div-stage {
+      width: 100%;
+      min-height: 148px;
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .hairline-conduit {
+      width: 100%;
+      max-width: 520px;
+      display: block;
+      overflow: visible;
+    }
+
+    .hairline-conduit .hc-draw {
+      transition: stroke-dashoffset 680ms var(--ease-trace);
+    }
+    .hairline-conduit .hc-node {
+      transition: transform 380ms var(--ease-settle), opacity 280ms var(--ease-roll);
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .hairline-conduit .hc-ear-pivot {
+      transition: transform 520ms var(--ease-settle), opacity 280ms var(--ease-roll);
+    }
+
+    /* 02B-3 Swiss editorial band label */
+    .div-editorial-wrap {
+      width: 100%;
+      max-width: 520px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .div-ed-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      transition: opacity 320ms var(--ease-settle), transform 320ms var(--ease-settle);
+    }
+    .div-ed-meta.is-reset {
+      opacity: 0;
+      transform: translateY(4px);
+      transition: none;
+    }
+    .div-ed-left {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+    }
+    .div-ed-idx {
+      font-family: var(--font-pixel);
+      font-size: 19px;
+      line-height: 1;
+      color: var(--lomus-cobalt);
+    }
+    .div-ed-name {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+    }
+
+    /* =====================================================================
+       SECTION 03 — BRAIDED CONDUIT SPINE (03C-0 / 03C-1 / 03C-2)
+       ===================================================================== */
+    .spine-toolbar {
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .spine-master-scrub {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1 1 280px;
+      min-width: 200px;
+    }
+
+    .scrub-slider {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 22px;
+      background: transparent;
+      cursor: pointer;
+    }
+    .scrub-slider::-webkit-slider-runnable-track {
+      height: 2px;
+      background: var(--lomus-border-strong);
+    }
+    .scrub-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 12px;
+      height: 12px;
+      margin-top: -5px;
+      background: var(--lomus-accent-bg);
+      border: 1px solid var(--lomus-ink);
+      border-radius: 0;
+    }
+    .scrub-slider::-moz-range-track {
+      height: 2px;
+      background: var(--lomus-border-strong);
+    }
+    .scrub-slider::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      background: var(--lomus-accent-bg);
+      border: 1px solid var(--lomus-ink);
+      border-radius: 0;
+    }
+
+    .spine-readout {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.05em;
+      color: var(--lomus-ink);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding: 4px 10px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+    .spine-readout b {
+      color: var(--lomus-cobalt);
+      font-weight: 500;
+    }
+
+    .spine-card-stage {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 18px 14px;
+    }
+
+    .spine-endpoint {
+      width: 100%;
+      max-width: 268px;
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+    }
+
+    .spine-lanes-label {
+      width: 100%;
+      max-width: 268px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+      color: var(--lomus-muted);
+    }
+
+    .spine-svg-wrap {
+      width: 100%;
+      max-width: 268px;
+      height: 316px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      cursor: ns-resize;
+    }
+    .spine-svg-wrap:hover {
+      border-color: var(--lomus-border-strong);
+    }
+
+    .spine-svg-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .spine-wheel-hint {
+      position: absolute;
+      bottom: 6px;
+      right: 7px;
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      pointer-events: none;
+      opacity: 0.72;
+    }
+
+    /* =====================================================================
+       SECTION 04 — PATCHBOARD: 04D CLEAN + WHEEL STEP (ZERO 04E RINGS!)
+       ===================================================================== */
+    .patch-workbench {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+      background: var(--lomus-bg);
+    }
+
+    .patch-stage-col {
+      padding: 34px 26px;
+      border-right: 1px solid var(--lomus-border);
+      background: var(--lomus-surface-alt);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      position: relative;
+    }
+
+    .patch-grid-wrap {
+      width: 100%;
+      max-width: 452px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .patch-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      width: 100%;
+      border-top: 1px solid var(--lomus-border-strong);
+      border-left: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+    }
+
+    .p-tile {
+      aspect-ratio: 1 / 1;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      position: relative;
+      background: var(--lomus-bg);
+      overflow: hidden;
+      cursor: pointer;
+      transition: background 150ms var(--ease-roll);
+    }
+    .p-tile:hover {
+      background: var(--lomus-cobalt-soft);
+    }
+    .p-tile svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      transform-origin: center center;
+      transition: transform 380ms var(--ease-settle);
+    }
+
+    .p-tile.is-torque::after {
+      content: "";
+      position: absolute;
+      inset: 6px;
+      border: 1.5px solid var(--lomus-cobalt);
+      border-radius: 9999px;
+      opacity: 0;
+      pointer-events: none;
+      animation: torqueWave 460ms var(--ease-settle) forwards;
+    }
+    @keyframes torqueWave {
+      0% { transform: scale(0.76); opacity: 0.85; }
+      100% { transform: scale(1.06); opacity: 0; }
+    }
+
+    .patch-status-bar {
+      width: 100%;
+      padding: 8px 11px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .patch-status-bar b {
+      color: var(--lomus-cobalt);
+      font-weight: 500;
+    }
+
+    .patch-spec-col {
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .spec-list {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--lomus-border);
+    }
+
+    .spec-row {
+      padding: 11px 0;
+      border-bottom: 1px solid var(--lomus-border);
+      display: grid;
+      grid-template-columns: 116px minmax(0, 1fr);
+      gap: 12px;
+      align-items: baseline;
+    }
+
+    .spec-k {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-cobalt);
+    }
+
+    .spec-v {
+      font-size: 12.5px;
+      line-height: 1.48;
+      color: var(--lomus-ink);
+    }
+
+    .patch-ctrl-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+
+    .patch-ctrl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* =====================================================================
+       SECTION 05 — BUTTON SYSTEMS (05D-0 .. 05D-5)
+       Exact uniform stroke via JS-measured pixel viewBox + non-scaling-stroke
+       ===================================================================== */
+    .btn-showcase {
+      width: 100%;
+      padding: 24px 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-variant-legend {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      border-top: 1px dashed var(--lomus-border);
+      padding-top: 9px;
+    }
+
+    .lm-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 18px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0em;
+      white-space: nowrap;
+      user-select: none;
+      cursor: pointer;
+      isolation: isolate;
+      vertical-align: middle;
+      transition: color 180ms var(--ease-roll), background 180ms var(--ease-roll), transform 90ms var(--ease-settle), letter-spacing 220ms var(--ease-settle);
+    }
+
+    .lm-btn--primary {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border: 1px solid var(--lomus-btn-bg);
+    }
+    .lm-btn--secondary {
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      border: 1px solid var(--lomus-border-strong);
+    }
+    .lm-btn--tertiary {
+      background: transparent;
+      color: var(--lomus-ink);
+      border: 1px solid transparent;
+      padding: 0 17px 0 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.02em;
+    }
+    .lm-btn--icon {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      border: 1px solid var(--lomus-border-strong);
+    }
+
+    .lm-btn .lbl {
+      position: relative;
+      z-index: 3;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .lm-btn svg.perim {
+      position: absolute;
+      inset: -1px;
+      width: calc(100% + 2px);
+      height: calc(100% + 2px);
+      pointer-events: none;
+      z-index: 2;
+      overflow: visible;
+    }
+
+    .lm-btn .corner-notch {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      z-index: 3;
+      color: var(--lomus-cobalt);
+      transition: transform 280ms var(--ease-settle), color 180ms var(--ease-roll);
+      transform-origin: center;
+    }
+    .lm-btn.lm-btn--primary .corner-notch {
+      color: var(--lomus-btn-fg);
+    }
+
+    .lm-btn:hover.lm-btn--secondary,
+    .lm-btn.is-hovered.lm-btn--secondary,
+    .lm-btn:hover.lm-btn--icon,
+    .lm-btn.is-hovered.lm-btn--icon,
+    .lm-btn:hover.lm-btn--tertiary,
+    .lm-btn.is-hovered.lm-btn--tertiary {
+      color: var(--lomus-cobalt);
+    }
+
+    /* 05D-0 · Original Conduit Perimeter Trace */
+    .btn-d0 .perim-stroke {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 50 100;
+      stroke-dashoffset: 50;
+      transition: stroke-dashoffset 440ms var(--ease-trace), opacity 180ms var(--ease-roll);
+      opacity: 0;
+    }
+    .btn-d0:hover .perim-stroke,
+    .btn-d0.is-hovered .perim-stroke {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    .btn-d0:hover .corner-notch,
+    .btn-d0.is-hovered .corner-notch {
+      transform: rotate(90deg);
+    }
+    .btn-d0:active { transform: scale(0.975); }
+
+    /* 05D-1 · Dual-Head Tangent Kiss (opposing strokes meet at top-right notch) */
+    .btn-d1 .kiss-half {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-linecap: square;
+      stroke-dasharray: 100;
+      stroke-dashoffset: 100;
+      transition: stroke-dashoffset 420ms var(--ease-trace), opacity 160ms var(--ease-roll);
+      opacity: 0;
+    }
+    .btn-d1:hover .kiss-half,
+    .btn-d1.is-hovered .kiss-half {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    .btn-d1:hover .corner-notch,
+    .btn-d1.is-hovered .corner-notch {
+      transform: rotate(90deg);
+    }
+    .btn-d1 .kiss-node {
+      position: absolute;
+      top: -2.5px;
+      right: -2.5px;
+      width: 5px;
+      height: 5px;
+      background: var(--lomus-cobalt);
+      opacity: 0;
+      transform: scale(0.3);
+      transition: opacity 220ms var(--ease-settle) 260ms, transform 280ms var(--ease-settle) 260ms;
+      pointer-events: none;
+      z-index: 4;
+    }
+    .btn-d1:hover .kiss-node,
+    .btn-d1.is-hovered .kiss-node {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .btn-d1:active { transform: scale(0.978); }
+
+    /* 05D-2 · Notch-Detent + Quiet Micro-Slide (+2px, -2px exhale) */
+    .btn-d2 .perim-stroke {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 100;
+      stroke-dashoffset: 100;
+      transition: stroke-dashoffset 460ms var(--ease-settle), opacity 160ms var(--ease-roll);
+      opacity: 0;
+    }
+    .btn-d2:hover .perim-stroke,
+    .btn-d2.is-hovered .perim-stroke {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    .btn-d2 .corner-notch {
+      transform: translate(0, 0);
+      transition: transform 260ms var(--ease-settle), color 180ms var(--ease-roll);
+    }
+    .btn-d2:hover .corner-notch,
+    .btn-d2.is-hovered .corner-notch {
+      transform: translate(2px, -2px);
+    }
+    .btn-d2:active .corner-notch {
+      transform: translate(0, 0);
+      transition-duration: 75ms;
+    }
+    .btn-d2:active {
+      transform: translateY(1px);
+      transition-duration: 75ms;
+    }
+
+    /* 05D-3 · Tapered Signal Comet (quiet fading cobalt highlight glides perimeter) */
+    .btn-d3 .comet-track {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1;
+      vector-effect: non-scaling-stroke;
+      opacity: 0;
+      transition: opacity 220ms var(--ease-roll);
+    }
+    .btn-d3:hover .comet-track,
+    .btn-d3.is-hovered .comet-track {
+      opacity: 0.32;
+    }
+    .btn-d3 .comet-seg {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-linecap: butt;
+      vector-effect: non-scaling-stroke;
+      transition: opacity 160ms var(--ease-roll);
+    }
+    .btn-d3:hover .corner-notch,
+    .btn-d3.is-hovered .corner-notch {
+      transform: rotate(90deg);
+    }
+    .btn-d3:active { transform: scale(0.978); }
+
+    /* 05D-4 · Pinch-Squeeze + Polarity Stamp */
+    .btn-d4 .perim-stroke {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 100;
+      stroke-dashoffset: 100;
+      transition: stroke-dashoffset 400ms var(--ease-trace), opacity 160ms var(--ease-roll);
+      opacity: 0;
+    }
+    .btn-d4:hover .perim-stroke,
+    .btn-d4.is-hovered .perim-stroke {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    .btn-d4:hover,
+    .btn-d4.is-hovered {
+      letter-spacing: -0.012em;
+    }
+    .btn-d4.lm-btn--tertiary:hover,
+    .btn-d4.lm-btn--tertiary.is-hovered {
+      letter-spacing: 0.008em;
+    }
+    .btn-d4 .stamp-corner {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 14px;
+      height: 14px;
+      background: var(--lomus-accent-bg);
+      clip-path: polygon(0 0, 100% 0, 100% 100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 2;
+      transition: opacity 120ms var(--ease-roll);
+    }
+    .btn-d4.lm-btn--primary .stamp-corner {
+      background: var(--lomus-accent-fg);
+    }
+    .btn-d4:hover .corner-notch,
+    .btn-d4.is-hovered .corner-notch {
+      transform: rotate(90deg);
+    }
+    .btn-d4.is-stamping .stamp-corner {
+      animation: cornerStamp 340ms var(--ease-settle) forwards;
+    }
+    @keyframes cornerStamp {
+      0% { opacity: 0.95; }
+      35% { opacity: 0.85; }
+      100% { opacity: 0; }
+    }
+    .btn-d4:active .lbl {
+      transform: translateY(1px);
+    }
+
+    /* 05D-5 · Precision Hatch-Edge Keycap (05D + 4px 135° hatched offset plate) */
+    .keycap-d5-wrap {
+      position: relative;
+      display: inline-flex;
+      padding: 0 3px 3px 0;
+    }
+    .keycap-d5-wrap::before {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      right: 0;
+      bottom: 0;
+      border: 1px solid var(--lomus-border-strong);
+      background-image: repeating-linear-gradient(
+        135deg,
+        var(--lomus-hatch) 0px,
+        var(--lomus-hatch) 1px,
+        transparent 1px,
+        transparent 4.5px
+      );
+      pointer-events: none;
+      transition: border-color 180ms var(--ease-roll), opacity 180ms var(--ease-roll);
+    }
+    .keycap-d5-wrap--tertiary::before {
+      border-color: var(--lomus-cobalt);
+      opacity: 0;
+    }
+    .keycap-d5-wrap--tertiary:hover::before,
+    .keycap-d5-wrap--tertiary.is-hovered::before {
+      opacity: 0.52;
+    }
+    .keycap-d5-wrap:hover::before,
+    .keycap-d5-wrap.is-hovered::before {
+      border-color: var(--lomus-cobalt);
+    }
+    .btn-d5 {
+      position: relative;
+      z-index: 2;
+      transform: translate(0, 0);
+      transition: transform 140ms var(--ease-settle), color 180ms var(--ease-roll), background 180ms var(--ease-roll);
+    }
+    .btn-d5 .perim-stroke {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 50 100;
+      stroke-dashoffset: 50;
+      transition: stroke-dashoffset 440ms var(--ease-trace), opacity 180ms var(--ease-roll);
+      opacity: 0;
+    }
+    .keycap-d5-wrap:hover .btn-d5 .perim-stroke,
+    .keycap-d5-wrap.is-hovered .btn-d5 .perim-stroke,
+    .btn-d5.is-hovered .perim-stroke {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    .keycap-d5-wrap:hover .btn-d5 .corner-notch,
+    .keycap-d5-wrap.is-hovered .btn-d5 .corner-notch,
+    .btn-d5.is-hovered .corner-notch {
+      transform: rotate(90deg);
+    }
+    .keycap-d5-wrap:hover .btn-d5,
+    .keycap-d5-wrap.is-hovered .btn-d5 {
+      transform: translate(-1px, -1px);
+    }
+    .keycap-d5-wrap:active .btn-d5 {
+      transform: translate(3px, 3px);
+      transition-duration: 75ms;
+    }
+
+    /* =====================================================================
+       FIXED BOTTOM SUMMARY BAR
+       ===================================================================== */
+    .summary-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 70;
+      height: 50px;
+      background: var(--lomus-surface);
+      border-top: 1px solid var(--lomus-border-strong);
+    }
+    .summary-inner {
+      max-width: 1360px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+    }
+    .summary-text {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+    }
+    .summary-text b {
+      color: var(--lomus-cobalt);
+      font-weight: 500;
+    }
+
+    /* =====================================================================
+       RESPONSIVE BREAKPOINTS
+       ===================================================================== */
+    @media (max-width: 1080px) {
+      .hero-grid { grid-template-columns: 1fr; }
+      .hero-copy-col { border-right: 0; border-bottom: 1px solid var(--lomus-border); padding: 26px 22px; }
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 .opt-card:nth-child(3n) { border-right: 1px solid var(--lomus-border); }
+      .grid-3 .opt-card:nth-child(2n) { border-right: 0; }
+      .patch-workbench { grid-template-columns: 1fr; }
+      .patch-stage-col { border-right: 0; border-bottom: 1px solid var(--lomus-border); }
+      .topbar-title, .topbar-sep { display: none; }
+    }
+
+    @media (max-width: 780px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .grid-2 .opt-card { border-right: 0; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-3 .opt-card { border-right: 0; }
+      .grid-3 .opt-card:nth-child(3n) { border-right: 0; }
+      .jump-inner { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .jump-link { border-bottom: 1px solid var(--lomus-border); }
+      .jump-link:nth-child(3n) { border-right: 0; }
+      .jump-link:last-child { grid-column: span 2; border-right: 0; }
+    }
+
+    @media (max-width: 640px) {
+      html { scroll-padding-top: 120px; }
+      .topbar-inner { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+      .brand-lockup { flex: 1 1 auto; }
+      .brand-wordmark { font-size: 18px; }
+      .topbar-controls { width: 100%; justify-content: space-between; gap: 5px; }
+      .seg-btn { padding: 0 7px; font-size: 9.5px; }
+      .ctrl-btn { padding: 0 8px; font-size: 9.5px; height: 28px; }
+      .seg-group { height: 28px; }
+      .hide-sm { display: none; }
+      .jump-inner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .jump-link:nth-child(3n) { border-right: 1px solid var(--lomus-border); }
+      .jump-link:nth-child(2n) { border-right: 0; }
+      .jump-link:last-child { grid-column: 1 / -1; border-right: 0; border-bottom: 0; }
+      .sec-head { padding: 14px 16px; }
+      .hero-stage-canvas { padding: 24px 14px; min-height: 220px; }
+      .patch-stage-col { padding: 22px 14px; }
+      .patch-spec-col { padding: 20px 16px; }
+      .spec-row { grid-template-columns: 92px minmax(0, 1fr); }
+      .spine-toolbar { padding: 10px 14px; }
+      .summary-inner { padding: 0 12px; }
+      .summary-text { font-size: 9.5px; }
+      .btn-showcase { padding: 18px 14px; }
+      .lm-btn { padding: 0 14px; font-size: 12.5px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- =================================================================
+       STICKY TOPBAR
+       ================================================================= -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-lockup">
+        <svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+          <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+        </svg>
+        <span class="brand-wordmark">Lomus</span>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <span class="topbar-title">04 · Final Motion Refinements</span>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="seg-group" role="group" aria-label="Surface mode">
+          <button class="seg-btn" data-surface-btn="dark" aria-pressed="true">Dark</button>
+          <button class="seg-btn" data-surface-btn="light" aria-pressed="false">Light</button>
+          <button class="seg-btn" data-surface-btn="cobalt" aria-pressed="false">Cobalt</button>
+        </div>
+        <button class="ctrl-btn" id="motionToggle" aria-pressed="false" title="Toggle full or reduced motion">
+          <span class="motion-indicator" aria-hidden="true"></span>
+          <span id="motionLabel">Full<span class="hide-sm"> Motion</span></span>
+        </button>
+        <button class="ctrl-btn ctrl-btn--primary" id="replayHeroTopBtn">Replay<span class="hide-sm"> Hero</span></button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Compact 01–05 Jump Strip -->
+  <nav class="jump-bar" aria-label="Motion refinement sections">
+    <div class="jump-inner">
+      <a href="#sec-01" class="jump-link has-pick" data-jump-cat="hero"><span class="jump-link-l"><span class="jump-num">01</span><span class="jump-name">Hero 01A+01F</span></span><span class="jump-pip"></span></a>
+      <a href="#sec-02" class="jump-link" data-jump-cat="dividers"><span class="jump-link-l"><span class="jump-num">02</span><span class="jump-name">Dividers</span></span><span class="jump-pip"></span></a>
+      <a href="#sec-03" class="jump-link" data-jump-cat="spine"><span class="jump-link-l"><span class="jump-num">03</span><span class="jump-name">Spine 03C</span></span><span class="jump-pip"></span></a>
+      <a href="#sec-04" class="jump-link has-pick" data-jump-cat="patch"><span class="jump-link-l"><span class="jump-num">04</span><span class="jump-name">Patch 04D</span></span><span class="jump-pip"></span></a>
+      <a href="#sec-05" class="jump-link" data-jump-cat="buttons"><span class="jump-link-l"><span class="jump-num">05</span><span class="jump-name">Buttons 05D</span></span><span class="jump-pip"></span></a>
+    </div>
+  </nav>
+
+  <main class="shell">
+    <!-- =================================================================
+         SECTION 01 — HERO CONDUIT: 01A LOCK-IN → SEAMLESS 01F BREATH
+         ================================================================= -->
+    <section class="lab-section" id="sec-01">
+      <div class="hero-grid">
+        <div class="hero-copy-col">
+          <div>
+            <span class="mono-label">01 · Locked Hero System · 04 Tangent Keystones</span>
+            <h1 class="hero-h1">01A Lock-In.<br /><span>01F Ambient Breath.</span></h1>
+            <p class="hero-lede">
+              Every tile executes the exact staggered 90° detent lock-in on <code>settle</code>. Exactly <code>280ms</code> after the last tile locks, the unbroken conduit seamlessly ignites a silky tapered cobalt whisper that kisses tangent pinch nodes calmly along the path.
+            </p>
+          </div>
+          <div class="hero-meta-grid">
+            <div class="hero-meta-cell">
+              <span class="mono-label">Easing Curve</span>
+              <span class="hero-meta-val"><b>settle</b> (0.22, 1, 0.36, 1)</span>
+            </div>
+            <div class="hero-meta-cell">
+              <span class="mono-label">Choreography</span>
+              <span class="hero-meta-val">01A → <b>+280ms</b> → 01F</span>
+            </div>
+            <div class="hero-meta-cell">
+              <span class="mono-label">Conduit Matrix</span>
+              <span class="hero-meta-val">6×3 · 18 tiles · 1A pinch</span>
+            </div>
+            <div class="hero-meta-cell">
+              <span class="mono-label">Compositor Discipline</span>
+              <span class="hero-meta-val">0 shadows · 0 blur · 0 bounce</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stage-col">
+          <div class="hero-stage-top">
+            <div class="hero-seq-track" aria-hidden="true">
+              <span class="hero-seq-step" id="seqLocking">01A Locking</span>
+              <span>→</span>
+              <span class="hero-seq-step" id="seqLocked">Locked</span>
+              <span>→</span>
+              <span class="hero-seq-step" id="seqBreath">01F Breath</span>
+            </div>
+            <span class="phase-badge" id="heroPhaseBadge" role="status" aria-live="polite">
+              <span class="phase-dot" aria-hidden="true"></span>
+              <span id="heroPhaseText">01A LOCKING…</span>
+            </span>
+          </div>
+
+          <div class="hero-stage-canvas">
+            <span class="tick tick-tl"></span><span class="tick tick-tr"></span>
+            <span class="tick tick-bl"></span><span class="tick tick-br"></span>
+            <div class="hero-ruler-x" aria-hidden="true">
+              <span>C1</span><span>C2</span><span>C3</span><span>C4</span><span>C5</span><span>C6</span>
+            </div>
+            <div class="m4-stage-overlay">
+              <div class="m4-grid" id="heroGrid"></div>
+              <svg class="m4-ambient-svg" id="heroAmbientSvg" viewBox="0 0 600 300" aria-hidden="true">
+                <path id="ambientPath" d="M 50 100 A 50 50 0 0 1 100 50 L 200 50 A 50 50 0 0 0 250 100 A 50 50 0 0 1 200 150 A 50 50 0 0 0 150 200 A 50 50 0 0 1 100 250 A 50 50 0 0 1 50 200 Z" fill="none" stroke="none"/>
+                <!-- Subtle kiss ring pool populated dynamically at exact tangent nodes -->
+                <g id="heroKissLayer"></g>
+                <!-- Multi-segment tapered cobalt whisper -->
+                <g id="heroWhisperGroup" opacity="0"></g>
+                <circle id="ambientHead" cx="50" cy="100" r="5.5" fill="var(--lomus-cobalt)" opacity="0"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="hero-stage-foot">
+            <div class="hero-ctrl-left">
+              <button class="mini-btn" id="replayHeroBtn">Replay Arrival</button>
+              <button class="mini-btn" id="ambientToggleBtn" aria-pressed="true">Ambient Breath: On</button>
+            </div>
+            <div class="mini-seg" role="group" aria-label="Ambient breath cadence">
+              <button data-cadence="5200" aria-pressed="true">Serene 5.2s</button>
+              <button data-cadence="3400" aria-pressed="false">Brisk 3.4s</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 02 — BAND DIVIDERS: 02B + 3 TASTEFUL SUGGESTIONS
+         ================================================================= -->
+    <section class="lab-section" id="sec-02">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">02</span>
+          <div class="sec-title-wrap">
+            <h2 class="sec-title">Band Dividers — 02B &amp; Three Quiet Refinements</h2>
+            <p class="sec-sub">Original Hairline Conduit Draw preserved verbatim alongside three Swiss archival variations.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <button class="mini-btn" id="replayS2Btn">Replay All Dividers</button>
+        </div>
+      </div>
+      <div class="grid-2" id="s2Grid"></div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 03 — BRAIDED SPINE: 03C FLUID DAMPED + TRAVELLING PACKETS
+         ================================================================= -->
+    <section class="lab-section" id="sec-03">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">03</span>
+          <div class="sec-title-wrap">
+            <h2 class="sec-title">Braided Conduit Spine — Fluid Damped 03C</h2>
+            <p class="sec-sub">Exact symmetric 3-strand exits (<code>58, 110, 162</code>) and <code>K-03 (136, 271)</code> crossing. Compare raw vs. weighted liquid silk.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <button class="mini-btn" id="sweep03CBtn" aria-pressed="false">Auto-Sweep</button>
+          <button class="mini-btn" id="resetScrubBtn">Reset 62%</button>
+        </div>
+      </div>
+
+      <div class="spine-toolbar">
+        <div class="spine-master-scrub">
+          <span class="mono-label">Scrub</span>
+          <input type="range" min="0" max="100" value="62" class="scrub-slider" id="scrubSlider" aria-label="Scroll progress along braided conduit spine" />
+          <span class="font-pixel" style="font-size:17px;color:var(--lomus-cobalt);min-width:44px;text-align:right;line-height:1" id="scrubPct">62%</span>
+        </div>
+        <div class="spine-readout" id="spineReadout">PROGRESS <b>062%</b> · VEL <b>0.0×</b></div>
+        <span class="tag">Wheel-over-spine bounded at 0% / 100%</span>
+      </div>
+
+      <div class="grid-3" id="s3Grid"></div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 04 — PATCHBOARD: 04D COUPLED GEAR CASCADE + WHEEL
+         ================================================================= -->
+    <section class="lab-section" id="sec-04">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">04</span>
+          <div class="sec-title-wrap">
+            <h2 class="sec-title">Patchboard — 04D Coupled Gear Cascade + Wheel</h2>
+            <p class="sec-sub">Zero guide circles, zero corner rings, zero tick halos. Crisp mechanical single-detent wheel &amp; click cascade.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <span class="tag tag--accent"><span class="dot"></span>04D + Wheel Locked</span>
+        </div>
+      </div>
+
+      <div class="patch-workbench">
+        <div class="patch-stage-col">
+          <span class="tick tick-tl"></span><span class="tick tick-tr"></span>
+          <span class="tick tick-bl"></span><span class="tick tick-br"></span>
+          <div class="patch-grid-wrap">
+            <div class="patch-grid" id="patch04D" aria-label="Coupled gear cascade 4 by 3 patchboard"></div>
+            <div class="patch-status-bar">
+              <span id="patchActionText">READY · CLICK OR SCROLL ANY TILE</span>
+              <b id="patchAlignCount">12 / 12 ALIGNED</b>
+            </div>
+          </div>
+        </div>
+
+        <div class="patch-spec-col">
+          <div class="patch-ctrl-panel">
+            <div class="patch-ctrl-row">
+              <span class="mono-label">Interactive Controls</span>
+              <button class="mini-btn" id="resetPatchBtn">Reset Alignment</button>
+            </div>
+            <div class="patch-ctrl-row">
+              <button class="mini-btn" id="tileWheelBtn" aria-pressed="true">Tile Wheel: On</button>
+              <div class="mini-seg" role="group" aria-label="Cascade ripple depth">
+                <button data-hop="1" aria-pressed="true">1-Hop (45ms)</button>
+                <button data-hop="2" aria-pressed="false">2-Hop Wave</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="spec-list">
+            <div class="spec-row">
+              <span class="spec-k">Click</span>
+              <span class="spec-v"><code>+90°</code> primary tile turn + <code>45ms</code>-staggered <code>−90°</code> counter-turn on orthogonal neighbors.</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-k">Wheel ↓</span>
+              <span class="spec-v">Accumulator (<code>42px</code> threshold, <code>140ms</code> lock) fires clean <code>+90°</code> forward cascade per detent.</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-k">Wheel ↑</span>
+              <span class="spec-v">Clean <code>−90°</code> reverse cascade with opposing neighbor turn. Trackpads never over-spin.</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-k">2-Hop Wave</span>
+              <span class="spec-v">Optional depth comparison: center <code>+90°</code> → ring-1 <code>−90°</code> (<code>45ms</code>) → ring-2 <code>+90°</code> (<code>90ms</code>).</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-k">Visual Purity</span>
+              <span class="spec-v">Exact <code>04D</code> geometry on <code>settle</code> ease — all <code>04E</code> dial circles &amp; tick halos omitted.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 05 — BUTTON SYSTEMS: 05D-0 .. 05D-5
+         ================================================================= -->
+    <section class="lab-section" id="sec-05">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">05</span>
+          <div class="sec-title-wrap">
+            <h2 class="sec-title">Buttons — 05D Original &amp; Five In-Family Refinements</h2>
+            <p class="sec-sub">Every system stays strictly inside <code>05D</code>’s hairline structure + top-right notch language with pixel-measured uniform borders.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <span class="tag">Uniform 1.75px Stroke</span>
+          <span class="tag">4 Live Variants Each</span>
+        </div>
+      </div>
+      <div class="grid-2" id="s5Grid"></div>
+    </section>
+  </main>
+
+  <!-- =================================================================
+       FIXED BOTTOM SELECTION SUMMARY BAR
+       ================================================================= -->
+  <footer class="summary-bar">
+    <div class="summary-inner">
+      <div class="summary-text" id="summaryText"></div>
+      <button class="ctrl-btn ctrl-btn--primary" id="copySummaryBtn">Copy<span class="hide-sm"> Summary</span></button>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const html = document.documentElement;
+      const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const isReduced = () => html.getAttribute("data-motion") === "reduced";
+      const SVG_NS = "http://www.w3.org/2000/svg";
+
+      const state = {
+        surface: "dark",
+        motion: prefersReduced ? "reduced" : "full",
+        picks: {
+          hero: { code: "01A+01F", name: "90° Detent Lock-In → Calm Ambient Breath" },
+          dividers: null,
+          spine: null,
+          patch: { code: "04D+Wheel", name: "Coupled Gear Cascade + Wheel Detent" },
+          buttons: null,
+          ease: { code: "settle", name: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        },
+        ambientOn: true,
+        ambientCadence: 5200,
+        dividerPulseOn: true,
+        tileWheelOn: true,
+        patchHops: 1,
+        scrubTarget: 0.62,
+        scrubCurrent: 0.62,
+        scrubVelocity: 0,
+        autoSweeping: false,
+        sweepDir: 1
+      };
+
+      /* ---------------------------------------------------------------
+         EXACT MOTIF 04 PRIMITIVES & LAYOUTS FROM tangent-motion-lab.html
+         --------------------------------------------------------------- */
+      function m4TileSVG(type, accent = false) {
+        const main = accent ? "var(--lomus-cobalt)" : "var(--lomus-ink)";
+        const sec = accent ? "var(--lomus-ink)" : "var(--lomus-cobalt)";
+        const guide = "var(--lomus-guide)";
+        if (type === "se") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 100 32 A 68 68 0 0 0 32 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 68 A 32 32 0 0 0 68 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "sw") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 32 A 68 68 0 0 1 68 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 68 A 32 32 0 0 1 32 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "ne") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 100 32 A 32 32 0 0 1 68 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 68 A 68 68 0 0 1 32 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "nw") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 32 A 32 32 0 0 0 32 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 68 A 68 68 0 0 0 68 0" fill="none" stroke="${guide}" stroke-width="2"/>
+            <path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "dual") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="${main}" stroke-width="11"/>
+            <path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="${sec}" stroke-width="11"/>
+            <circle cx="50" cy="50" r="4.5" fill="var(--lomus-bg)" stroke="${main}" stroke-width="2"/>
+          </svg>`;
+        }
+        if (type === "dual2") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="${main}" stroke-width="11"/>
+            <path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="${sec}" stroke-width="11"/>
+            <circle cx="50" cy="50" r="4.5" fill="var(--lomus-bg)" stroke="${main}" stroke-width="2"/>
+          </svg>`;
+        }
+        if (type === "h") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <line x1="0" y1="32" x2="100" y2="32" stroke="${guide}" stroke-width="2"/>
+            <line x1="0" y1="68" x2="100" y2="68" stroke="${guide}" stroke-width="2"/>
+            <line x1="0" y1="50" x2="100" y2="50" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "v") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <line x1="32" y1="0" x2="32" y2="100" stroke="${guide}" stroke-width="2"/>
+            <line x1="68" y1="0" x2="68" y2="100" stroke="${guide}" stroke-width="2"/>
+            <line x1="50" y1="0" x2="50" y2="100" stroke="${main}" stroke-width="11"/>
+          </svg>`;
+        }
+        if (type === "pinch") {
+          return `<svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 0 50 H 44 A 6 6 0 0 1 50 56 V 100" fill="none" stroke="${main}" stroke-width="11"/>
+            <path d="M 50 0 V 44 A 6 6 0 0 0 56 50 H 100" fill="none" stroke="${guide}" stroke-width="2"/>
+            <rect x="53" y="18" width="26" height="22" rx="6" fill="var(--lomus-accent-bg)"/>
+            <circle cx="50" cy="50" r="5" fill="var(--lomus-cobalt)"/>
+          </svg>`;
+        }
+        return "";
+      }
+
+      const M4_LAYOUT = [
+        { t: "se", a: false }, { t: "h", a: false }, { t: "dual", a: true }, { t: "h", a: false }, { t: "sw", a: true }, { t: "se", a: false },
+        { t: "v", a: false }, { t: "se", a: true }, { t: "dual", a: false }, { t: "pinch", a: false }, { t: "nw", a: true }, { t: "v", a: false },
+        { t: "ne", a: true }, { t: "nw", a: false }, { t: "ne", a: false }, { t: "dual2", a: true }, { t: "h", a: false }, { t: "nw", a: false }
+      ];
+
+      const BASE_4X3 = ["se", "h", "sw", "se", "v", "se", "dual", "pinch", "ne", "nw", "ne", "nw"];
+
+      /* ---------------------------------------------------------------
+         TOPBAR CONTROLS: SURFACE & MOTION
+         --------------------------------------------------------------- */
+      function setSurface(s) {
+        state.surface = s;
+        html.setAttribute("data-surface", s);
+        document.querySelectorAll("[data-surface-btn]").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.surfaceBtn === s));
+        });
+      }
+
+      function setMotion(m) {
+        state.motion = m;
+        html.setAttribute("data-motion", m);
+        const btn = document.getElementById("motionToggle");
+        const lbl = document.getElementById("motionLabel");
+        btn.setAttribute("aria-pressed", String(m === "reduced"));
+        lbl.innerHTML = m === "reduced" ? `Reduced<span class="hide-sm"> Motion</span>` : `Full<span class="hide-sm"> Motion</span>`;
+        if (m === "reduced") {
+          stopHeroTimers();
+          snapHeroLocked("LOCKED · REDUCED");
+          hideAmbientWhisper();
+          stopDividerPulseVisuals();
+          state.scrubCurrent = state.scrubTarget;
+          state.scrubVelocity = 0;
+          renderAllSpines(state.scrubCurrent, 0, performance.now());
+        } else {
+          // Resume calm ambient cleanly when returning from reduced motion
+          if (heroPhase === "reduced" || heroPhase === "locked" || heroPhase === "breath") {
+            ambientStart = performance.now();
+            lastAmbientCycle = -1;
+            setHeroPhase("breath");
+          }
+        }
+      }
+
+      document.querySelectorAll("[data-surface-btn]").forEach((b) => {
+        b.addEventListener("click", () => setSurface(b.dataset.surfaceBtn));
+      });
+      document.getElementById("motionToggle").addEventListener("click", () => {
+        setMotion(state.motion === "full" ? "reduced" : "full");
+      });
+
+      /* ---------------------------------------------------------------
+         SUMMARY BAR & PICK SYSTEM
+         --------------------------------------------------------------- */
+      function updateSummary() {
+        const p = state.picks;
+        const summary = [
+          `<b>${p.hero.code}</b> Locked`,
+          `Dividers: <b>${p.dividers ? p.dividers.code : "—"}</b>`,
+          `Spine: <b>${p.spine ? p.spine.code : "—"}</b>`,
+          `Patch: <b>${p.patch.code}</b>`,
+          `Buttons: <b>${p.buttons ? p.buttons.code : "—"}</b>`,
+          `Ease: <b>${p.ease.code}</b>`
+        ].join(" · ");
+        document.getElementById("summaryText").innerHTML = summary;
+
+        document.querySelectorAll("[data-pick-cat]").forEach((btn) => {
+          const cat = btn.dataset.pickCat;
+          const code = btn.dataset.pickCode;
+          const active = p[cat] && p[cat].code === code;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.textContent = active ? "Picked ✓" : "Pick";
+          const card = btn.closest(".opt-card");
+          if (card) card.classList.toggle("is-picked", active);
+        });
+
+        document.querySelectorAll("[data-jump-cat]").forEach((a) => {
+          a.classList.toggle("has-pick", Boolean(p[a.dataset.jumpCat]));
+        });
+      }
+
+      function bindPickButtons() {
+        document.querySelectorAll("[data-pick-cat]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const cat = btn.dataset.pickCat;
+            const code = btn.dataset.pickCode;
+            const name = btn.dataset.pickName;
+            if (state.picks[cat] && state.picks[cat].code === code) {
+              state.picks[cat] = null;
+            } else {
+              state.picks[cat] = { code, name };
+            }
+            updateSummary();
+          });
+        });
+      }
+
+      document.getElementById("copySummaryBtn").addEventListener("click", (e) => {
+        const btn = e.currentTarget;
+        const p = state.picks;
+        const lines = [
+          "## Lomus · 04 Tangent Keystones — Final Motion Picks",
+          `- **Hero:** \`${p.hero.code}\` (${p.hero.name})`,
+          `- **Dividers:** ${p.dividers ? `\`${p.dividers.code}\` (${p.dividers.name})` : "—"}`,
+          `- **Braided Spine:** ${p.spine ? `\`${p.spine.code}\` (${p.spine.name})` : "—"}`,
+          `- **Patchboard:** \`${p.patch.code}\` (${p.patch.name} · ${state.patchHops}-hop)`,
+          `- **Buttons:** ${p.buttons ? `\`${p.buttons.code}\` (${p.buttons.name})` : "—"}`,
+          `- **Easing:** \`${p.ease.code}\` (${p.ease.name})`,
+          `- **Surface:** ${state.surface} · **Motion:** ${state.motion}`
+        ];
+        const md = lines.join("\n");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(md).catch(() => {});
+        }
+        const orig = btn.innerHTML;
+        btn.textContent = "Copied ✓";
+        setTimeout(() => { btn.innerHTML = orig; }, 1400);
+      });
+
+      /* ---------------------------------------------------------------
+         SECTION 01 — HERO CONDUIT: 01A → 01F SEAMLESS CHOREOGRAPHY
+         Timer-safe: heroRunId + cleared timeout array prevents stacking
+         --------------------------------------------------------------- */
+      let heroRunId = 0;
+      let heroTimers = [];
+      let heroPhase = "locking"; // locking | locked | breath | paused | reduced
+      let ambientStart = 0;
+      let ambientTotalLen = 0;
+      let ambientKissSamples = []; // { u, x, y, triggeredCycle }
+      let lastAmbientCycle = -1;
+      const kissWaves = []; // active hairline ring animations { el, start, x, y }
+
+      function stopHeroTimers() {
+        heroTimers.forEach((id) => clearTimeout(id));
+        heroTimers = [];
+      }
+
+      function scheduleHero(fn, ms, runId) {
+        const id = setTimeout(() => {
+          if (runId === heroRunId) fn();
+        }, ms);
+        heroTimers.push(id);
+      }
+
+      function setHeroPhase(phase, customLabel) {
+        heroPhase = phase;
+        const textEl = document.getElementById("heroPhaseText");
+        const sLocking = document.getElementById("seqLocking");
+        const sLocked = document.getElementById("seqLocked");
+        const sBreath = document.getElementById("seqBreath");
+        sLocking.classList.toggle("is-active", phase === "locking");
+        sLocked.classList.toggle("is-active", phase === "locked");
+        sBreath.classList.toggle("is-active", phase === "breath");
+
+        if (customLabel) {
+          textEl.textContent = customLabel;
+        } else if (phase === "locking") {
+          textEl.textContent = "01A LOCKING…";
+        } else if (phase === "locked") {
+          textEl.textContent = "LOCKED";
+        } else if (phase === "breath") {
+          textEl.textContent = state.ambientOn ? "01F BREATH" : "LOCKED · REST";
+        } else if (phase === "paused") {
+          textEl.textContent = "LOCKED · PAUSED";
+        } else {
+          textEl.textContent = "LOCKED · REDUCED";
+        }
+      }
+
+      function hideAmbientWhisper() {
+        const grp = document.getElementById("heroWhisperGroup");
+        const head = document.getElementById("ambientHead");
+        if (grp) grp.setAttribute("opacity", "0");
+        if (head) head.setAttribute("opacity", "0");
+        kissWaves.forEach((w) => w.el.setAttribute("opacity", "0"));
+        kissWaves.length = 0;
+      }
+
+      function snapHeroLocked(label) {
+        const grid = document.getElementById("heroGrid");
+        grid.querySelectorAll(".m4-cell svg").forEach((s) => {
+          s.style.transition = "none";
+          s.style.transform = "rotate(0deg)";
+        });
+        setHeroPhase("reduced", label);
+      }
+
+      function buildHero() {
+        const grid = document.getElementById("heroGrid");
+        grid.innerHTML = M4_LAYOUT.map((item, idx) =>
+          `<div class="m4-cell" data-idx="${idx}">${m4TileSVG(item.t, item.a)}</div>`
+        ).join("");
+
+        // Build 5-segment tapered whisper path stack for silky fade tail
+        const pAmb = document.getElementById("ambientPath");
+        ambientTotalLen = pAmb.getTotalLength();
+        const wg = document.getElementById("heroWhisperGroup");
+        const dAttr = pAmb.getAttribute("d");
+        const segSpecs = [
+          { len: 0.14, width: 3.5, alpha: 0.18 },
+          { len: 0.10, width: 5.5, alpha: 0.34 },
+          { len: 0.068, width: 7.5, alpha: 0.56 },
+          { len: 0.04, width: 9.5, alpha: 0.80 },
+          { len: 0.018, width: 11, alpha: 1.0 }
+        ];
+        wg.innerHTML = segSpecs.map((s, i) =>
+          `<path id="ambSeg-${i}" d="${dAttr}" fill="none" stroke="var(--lomus-cobalt)" stroke-width="${s.width}" stroke-linecap="round" data-frac="${s.len}" data-alpha="${s.alpha}"/>`
+        ).join("");
+
+        // Exact tangent pinch nodes positioned along ambientPath
+        const targetPinches = [
+          { x: 200, y: 50 },
+          { x: 250, y: 100 },
+          { x: 200, y: 150 },
+          { x: 150, y: 200 }
+        ];
+        ambientKissSamples = targetPinches.map((tp) => {
+          let bestU = 0;
+          let bestD = Infinity;
+          for (let i = 0; i <= 240; i++) {
+            const u = i / 240;
+            const pt = pAmb.getPointAtLength(u * ambientTotalLen);
+            const dist = Math.hypot(pt.x - tp.x, pt.y - tp.y);
+            if (dist < bestD) { bestD = dist; bestU = u; }
+          }
+          return { u: bestU, x: tp.x, y: tp.y };
+        });
+
+        // Pre-allocate kiss ring SVG circles
+        const kl = document.getElementById("heroKissLayer");
+        kl.innerHTML = "";
+        ambientKissSamples.forEach((ks, i) => {
+          const c = document.createElementNS(SVG_NS, "circle");
+          c.setAttribute("id", `heroKiss-${i}`);
+          c.setAttribute("cx", String(ks.x));
+          c.setAttribute("cy", String(ks.y));
+          c.setAttribute("r", "6");
+          c.setAttribute("fill", "none");
+          c.setAttribute("stroke", "var(--lomus-cobalt)");
+          c.setAttribute("stroke-width", "1.5");
+          c.setAttribute("opacity", "0");
+          kl.appendChild(c);
+          ks.el = c;
+        });
+
+        document.getElementById("replayHeroBtn").addEventListener("click", replayHero);
+        document.getElementById("replayHeroTopBtn").addEventListener("click", () => {
+          document.getElementById("sec-01").scrollIntoView({ behavior: isReduced() ? "auto" : "smooth", block: "start" });
+          replayHero();
+        });
+
+        document.getElementById("ambientToggleBtn").addEventListener("click", (e) => {
+          state.ambientOn = !state.ambientOn;
+          const btn = e.currentTarget;
+          btn.setAttribute("aria-pressed", String(state.ambientOn));
+          btn.textContent = state.ambientOn ? "Ambient Breath: On" : "Ambient Breath: Off";
+          if (!state.ambientOn) {
+            hideAmbientWhisper();
+            if (heroPhase === "breath") setHeroPhase("paused");
+          } else if (!isReduced() && (heroPhase === "paused" || heroPhase === "locked" || heroPhase === "breath")) {
+            ambientStart = performance.now();
+            lastAmbientCycle = -1;
+            setHeroPhase("breath");
+          }
+        });
+
+        document.querySelectorAll("[data-cadence]").forEach((b) => {
+          b.addEventListener("click", () => {
+            state.ambientCadence = Number(b.dataset.cadence);
+            document.querySelectorAll("[data-cadence]").forEach((x) => {
+              x.setAttribute("aria-pressed", String(x === b));
+            });
+            if (heroPhase === "breath" && state.ambientOn && !isReduced()) {
+              ambientStart = performance.now();
+              lastAmbientCycle = -1;
+            }
+          });
+        });
+      }
+
+      function replayHero() {
+        heroRunId += 1;
+        const runId = heroRunId;
+        stopHeroTimers();
+        hideAmbientWhisper();
+        lastAmbientCycle = -1;
+
+        const grid = document.getElementById("heroGrid");
+        const svgs = Array.from(grid.querySelectorAll(".m4-cell svg"));
+
+        if (isReduced()) {
+          snapHeroLocked("LOCKED · REDUCED");
+          return;
+        }
+
+        setHeroPhase("locking");
+
+        // Exact 01A initial detent angles
+        svgs.forEach((s, i) => {
+          const deg = ((i * 90) % 270) + 90;
+          s.style.transition = "none";
+          s.style.transform = `rotate(${deg}deg)`;
+        });
+        void grid.offsetWidth;
+
+        svgs.forEach((s, i) => {
+          scheduleHero(() => {
+            s.style.transition = "transform 460ms var(--ease-settle)";
+            s.style.transform = "rotate(0deg)";
+          }, 30 + i * 28, runId);
+        });
+
+        const lastSettlesAt = 30 + (svgs.length - 1) * 28 + 460;
+        scheduleHero(() => {
+          setHeroPhase("locked");
+        }, lastSettlesAt, runId);
+
+        // +280ms calm beat -> ignite 01F ambient breath seamlessly
+        scheduleHero(() => {
+          if (state.ambientOn && !isReduced()) {
+            ambientStart = performance.now();
+            lastAmbientCycle = -1;
+            setHeroPhase("breath");
+          } else {
+            setHeroPhase("paused");
+          }
+        }, lastSettlesAt + 280, runId);
+      }
+
+      function updateHeroAmbient(now) {
+        if (heroPhase !== "breath" || !state.ambientOn || isReduced()) return;
+        const pAmb = document.getElementById("ambientPath");
+        const grp = document.getElementById("heroWhisperGroup");
+        const head = document.getElementById("ambientHead");
+        if (!pAmb || !grp || !head || !ambientTotalLen) return;
+
+        const cycleDur = state.ambientCadence;
+        const activeDur = cycleDur === 3400 ? 1550 : 2050;
+        const totalElapsed = Math.max(0, now - ambientStart);
+        const cycleIdx = Math.floor(totalElapsed / cycleDur);
+        const elapsed = totalElapsed % cycleDur;
+
+        if (cycleIdx !== lastAmbientCycle) {
+          lastAmbientCycle = cycleIdx;
+          ambientKissSamples.forEach((ks) => { ks.fired = false; });
+        }
+
+        if (elapsed < activeDur) {
+          const u = elapsed / activeDur;
+          const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const env = u < 0.12 ? u / 0.12 : (u > 0.84 ? (1 - u) / 0.16 : 1);
+          const headDist = eased * ambientTotalLen;
+
+          grp.setAttribute("opacity", env.toFixed(3));
+          for (let i = 0; i < 5; i++) {
+            const seg = document.getElementById(`ambSeg-${i}`);
+            const frac = Number(seg.dataset.frac);
+            const alpha = Number(seg.dataset.alpha);
+            const dashLen = frac * ambientTotalLen;
+            seg.setAttribute("stroke-dasharray", `${dashLen.toFixed(1)} ${ambientTotalLen.toFixed(1)}`);
+            seg.setAttribute("stroke-dashoffset", (dashLen - headDist).toFixed(1));
+            seg.setAttribute("opacity", alpha.toFixed(2));
+          }
+
+          const pt = pAmb.getPointAtLength(headDist);
+          head.setAttribute("cx", pt.x.toFixed(1));
+          head.setAttribute("cy", pt.y.toFixed(1));
+          head.setAttribute("opacity", (env * 0.94).toFixed(3));
+
+          // Trigger delicate expanding hairline rings when passing pinch nodes
+          ambientKissSamples.forEach((ks) => {
+            if (!ks.fired && eased >= ks.u) {
+              ks.fired = true;
+              kissWaves.push({ el: ks.el, start: now });
+            }
+          });
+        } else {
+          grp.setAttribute("opacity", "0");
+          head.setAttribute("opacity", "0");
+        }
+
+        // Animate active hairline kiss rings (clamped to avoid negative r on rAF clock skew)
+        for (let i = kissWaves.length - 1; i >= 0; i--) {
+          const kw = kissWaves[i];
+          const p = Math.max(0, (now - kw.start) / 620);
+          if (p >= 1) {
+            kw.el.setAttribute("opacity", "0");
+            kissWaves.splice(i, 1);
+          } else {
+            const e = 1 - Math.pow(1 - p, 3);
+            kw.el.setAttribute("r", Math.max(0, 5.5 + e * 21).toFixed(1));
+            kw.el.setAttribute("opacity", ((1 - p) * 0.72).toFixed(3));
+          }
+        }
+      }
+
+      /* ---------------------------------------------------------------
+         SECTION 02 — BAND DIVIDERS: 02B-0 .. 02B-3
+         --------------------------------------------------------------- */
+      const S2_DIVIDERS = [
+        {
+          code: "02B-0",
+          name: "Original Hairline Conduit Draw",
+          badge: "Preserved v1",
+          desc: "Exact v1 baseline: 1.5px rules draw symmetrically outward from center pinch simultaneously with twin quarter-arc ears.",
+          render: () => `
+            <svg class="hairline-conduit" id="div-02B-0" viewBox="0 0 480 64" fill="none" aria-hidden="true">
+              <line class="hc-draw" data-l x1="240" y1="32" x2="12" y2="32" stroke="var(--lomus-border-strong)" stroke-width="1.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <line class="hc-draw" data-l x1="240" y1="32" x2="468" y2="32" stroke="var(--lomus-border-strong)" stroke-width="1.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <path class="hc-draw" data-l d="M 12 32 A 16 16 0 0 1 28 16" stroke="var(--lomus-cobalt)" stroke-width="2" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <path class="hc-draw" data-l d="M 468 32 A 16 16 0 0 0 452 48" stroke="var(--lomus-cobalt)" stroke-width="2" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <circle class="hc-node" data-c cx="240" cy="32" r="7" fill="var(--lomus-accent-bg)"/>
+              <circle class="hc-node" data-c cx="240" cy="32" r="2.2" fill="var(--lomus-accent-fg)"/>
+              <circle cx="28" cy="16" r="2.5" fill="var(--lomus-cobalt)"/>
+              <circle cx="452" cy="48" r="2.5" fill="var(--lomus-cobalt)"/>
+            </svg>`
+        },
+        {
+          code: "02B-1",
+          name: "Dual-Ear Pinch Unfold",
+          badge: "Suggested",
+          desc: "Center pinch opens gently first, dual hairlines glide outward, then two 1A-derived quarter-arc corner ears pivot 90° into rest.",
+          render: () => `
+            <svg class="hairline-conduit" id="div-02B-1" viewBox="0 0 480 64" fill="none" aria-hidden="true">
+              <line class="hc-draw" data-l x1="240" y1="32" x2="28" y2="32" stroke="var(--lomus-border-strong)" stroke-width="1.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <line class="hc-draw" data-l x1="240" y1="32" x2="452" y2="32" stroke="var(--lomus-border-strong)" stroke-width="1.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <g class="hc-ear-pivot" data-ear="left" style="transform-origin: 28px 32px; transform: rotate(0deg);">
+                <path d="M 28 32 A 16 16 0 0 1 12 16" stroke="var(--lomus-cobalt)" stroke-width="2" stroke-linecap="square"/>
+                <circle cx="12" cy="16" r="2.5" fill="var(--lomus-cobalt)"/>
+              </g>
+              <g class="hc-ear-pivot" data-ear="right" style="transform-origin: 452px 32px; transform: rotate(0deg);">
+                <path d="M 452 32 A 16 16 0 0 1 468 48" stroke="var(--lomus-cobalt)" stroke-width="2" stroke-linecap="square"/>
+                <circle cx="468" cy="48" r="2.5" fill="var(--lomus-cobalt)"/>
+              </g>
+              <!-- Center split pinch halves -->
+              <path class="hc-node" data-half="l" d="M 239 25 A 7 7 0 0 0 239 39 Z" fill="var(--lomus-accent-bg)"/>
+              <path class="hc-node" data-half="r" d="M 241 25 A 7 7 0 0 1 241 39 Z" fill="var(--lomus-accent-bg)"/>
+              <circle class="hc-node" data-core cx="240" cy="32" r="2.2" fill="var(--lomus-bg)"/>
+            </svg>`
+        },
+        {
+          code: "02B-2",
+          name: "Datum Pulse Hairline",
+          badge: "Calm Sister to 01F",
+          desc: "Crisp hairline draws outward, then emits an ultra-quiet single 12px cobalt whisper from center pinch → edges every ~6s.",
+          render: () => `
+            <svg class="hairline-conduit" id="div-02B-2" viewBox="0 0 480 64" fill="none" aria-hidden="true">
+              <line class="hc-draw" data-l x1="240" y1="32" x2="12" y2="32" stroke="var(--lomus-border-strong)" stroke-width="1.25" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <line class="hc-draw" data-l x1="240" y1="32" x2="468" y2="32" stroke="var(--lomus-border-strong)" stroke-width="1.25" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+              <line x1="12" y1="26" x2="12" y2="38" stroke="var(--lomus-border-strong)" stroke-width="1.25"/>
+              <line x1="468" y1="26" x2="468" y2="38" stroke="var(--lomus-border-strong)" stroke-width="1.25"/>
+              <!-- Quiet dual-direction 12px whisper pulses -->
+              <rect id="dpLeft" x="228" y="30.75" width="12" height="2.5" rx="1" fill="var(--lomus-cobalt)" opacity="0"/>
+              <rect id="dpRight" x="240" y="30.75" width="12" height="2.5" rx="1" fill="var(--lomus-cobalt)" opacity="0"/>
+              <circle class="hc-node" data-c cx="240" cy="32" r="5" fill="var(--lomus-accent-bg)"/>
+              <circle class="hc-node" data-c cx="240" cy="32" r="1.8" fill="var(--lomus-accent-fg)"/>
+            </svg>`
+        },
+        {
+          code: "02B-3",
+          name: "Editorial Index Double-Rule",
+          badge: "Swiss Monograph",
+          desc: "Tiny Geist Pixel index marker anchored at left pinch with a staggered double-hairline conduit draw (1px strong + 24% offset rule).",
+          render: () => `
+            <div class="div-editorial-wrap" id="div-02B-3">
+              <div class="div-ed-meta" id="edMeta03">
+                <span class="div-ed-left"><span class="div-ed-idx">02</span><span class="div-ed-name">Canonical Archive</span></span>
+                <span class="mono-label" style="font-size:9px">1A · SEC</span>
+              </div>
+              <svg class="hairline-conduit" viewBox="0 0 480 28" fill="none" aria-hidden="true">
+                <line class="hc-draw" data-primary x1="12" y1="8" x2="468" y2="8" stroke="var(--lomus-border-strong)" stroke-width="1.25" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+                <line class="hc-draw" data-secondary x1="12" y1="15" x2="468" y2="15" stroke="var(--lomus-ink)" stroke-width="1" stroke-opacity="0.24" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+                <path class="hc-draw" data-tick d="M 468 8 A 7 7 0 0 1 461 15" stroke="var(--lomus-cobalt)" stroke-width="1.75" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+                <circle class="hc-node" data-c cx="12" cy="8" r="4" fill="var(--lomus-accent-bg)"/>
+                <circle class="hc-node" data-c cx="12" cy="8" r="1.4" fill="var(--lomus-accent-fg)"/>
+              </svg>
+            </div>`
+        }
+      ];
+
+      function buildS2() {
+        const host = document.getElementById("s2Grid");
+        host.innerHTML = S2_DIVIDERS.map((d) => `
+          <article class="opt-card" id="card-${d.code}">
+            <div class="opt-head">
+              <div class="opt-id-group">
+                <span class="opt-code">${d.code}</span>
+                <span class="opt-name">${d.name}</span>
+              </div>
+              <button class="pick-btn" data-pick-cat="dividers" data-pick-code="${d.code}" data-pick-name="${d.name}" aria-pressed="false">Pick</button>
+            </div>
+            <div class="opt-stage div-stage">
+              ${d.render()}
+            </div>
+            <div class="opt-foot">
+              <p class="opt-desc">${d.desc}</p>
+              <div class="opt-controls">
+                <div class="opt-btn-row">
+                  <button class="mini-btn" data-replay-s2="${d.code}">Replay</button>
+                  ${d.code === "02B-2" ? `<button class="mini-btn" id="divPulseToggle" aria-pressed="true">Pulse: On</button>` : `<span class="tag">${d.badge}</span>`}
+                </div>
+                <span class="opt-status" id="st-${d.code}">READY</span>
+              </div>
+            </div>
+          </article>
+        `).join("");
+
+        host.querySelectorAll("[data-replay-s2]").forEach((b) => {
+          b.addEventListener("click", () => replayS2(b.dataset.replayS2));
+        });
+
+        const pt = document.getElementById("divPulseToggle");
+        if (pt) {
+          pt.addEventListener("click", () => {
+            state.dividerPulseOn = !state.dividerPulseOn;
+            pt.setAttribute("aria-pressed", String(state.dividerPulseOn));
+            pt.textContent = state.dividerPulseOn ? "Pulse: On" : "Pulse: Off";
+            if (!state.dividerPulseOn) stopDividerPulseVisuals();
+            else datumPulseStart = performance.now();
+            document.getElementById("st-02B-2").textContent = state.dividerPulseOn ? "PULSE · 6.0S" : "STATIC · REST";
+          });
+        }
+      }
+
+      let datumPulseStart = performance.now();
+      function stopDividerPulseVisuals() {
+        const l = document.getElementById("dpLeft");
+        const r = document.getElementById("dpRight");
+        if (l) l.setAttribute("opacity", "0");
+        if (r) r.setAttribute("opacity", "0");
+      }
+
+      function updateDatumPulse(now) {
+        if (!state.dividerPulseOn || isReduced()) return;
+        const l = document.getElementById("dpLeft");
+        const r = document.getElementById("dpRight");
+        if (!l || !r) return;
+        const cycle = 6000;
+        const active = 1400;
+        const elapsed = (now - datumPulseStart) % cycle;
+        if (elapsed < active) {
+          const u = elapsed / active;
+          const e = 1 - Math.pow(1 - u, 3);
+          const alpha = u < 0.14 ? u / 0.14 : (u > 0.72 ? (1 - u) / 0.28 : 1);
+          const dist = e * 214;
+          l.setAttribute("x", (228 - dist).toFixed(1));
+          r.setAttribute("x", (240 + dist).toFixed(1));
+          l.setAttribute("opacity", (alpha * 0.92).toFixed(3));
+          r.setAttribute("opacity", (alpha * 0.92).toFixed(3));
+        } else {
+          l.setAttribute("opacity", "0");
+          r.setAttribute("opacity", "0");
+        }
+      }
+
+      function replayS2(code) {
+        const st = document.getElementById(`st-${code}`);
+        if (code === "02B-0") {
+          const svg = document.getElementById("div-02B-0");
+          const lines = svg.querySelectorAll("[data-l]");
+          const cs = svg.querySelectorAll("[data-c]");
+          if (isReduced()) { lines.forEach((l) => (l.style.strokeDashoffset = "0")); st.textContent = "DRAWN · REDUCED"; return; }
+          lines.forEach((l) => { l.style.transition = "none"; l.style.strokeDashoffset = "100"; });
+          cs.forEach((c) => { c.style.transition = "none"; c.style.transform = "scale(0.35)"; c.style.opacity = "0"; });
+          void svg.getBoundingClientRect();
+          st.textContent = "DRAWING…";
+          cs.forEach((c) => { c.style.transition = ""; c.style.transform = "scale(1)"; c.style.opacity = "1"; });
+          setTimeout(() => {
+            lines.forEach((l) => { l.style.transition = ""; l.style.strokeDashoffset = "0"; });
+            st.textContent = "DRAWN · TRACE";
+          }, 90);
+        } else if (code === "02B-1") {
+          const svg = document.getElementById("div-02B-1");
+          const lines = svg.querySelectorAll("[data-l]");
+          const earL = svg.querySelector('[data-ear="left"]');
+          const earR = svg.querySelector('[data-ear="right"]');
+          const hL = svg.querySelector('[data-half="l"]');
+          const hR = svg.querySelector('[data-half="r"]');
+          const core = svg.querySelector("[data-core]");
+          if (isReduced()) {
+            lines.forEach((l) => (l.style.strokeDashoffset = "0"));
+            earL.style.transform = "rotate(0deg)"; earR.style.transform = "rotate(0deg)";
+            hL.style.transform = "translateX(0)"; hR.style.transform = "translateX(0)";
+            st.textContent = "UNFOLDED · REDUCED"; return;
+          }
+          lines.forEach((l) => { l.style.transition = "none"; l.style.strokeDashoffset = "100"; });
+          earL.style.transition = "none"; earL.style.transform = "rotate(-90deg)"; earL.style.opacity = "0";
+          earR.style.transition = "none"; earR.style.transform = "rotate(90deg)"; earR.style.opacity = "0";
+          hL.style.transition = "none"; hL.style.transform = "translateX(0)";
+          hR.style.transition = "none"; hR.style.transform = "translateX(0)";
+          core.style.transition = "none"; core.style.transform = "scale(0.3)"; core.style.opacity = "0";
+          void svg.getBoundingClientRect();
+          st.textContent = "UNFOLDING…";
+          setTimeout(() => {
+            hL.style.transition = ""; hL.style.transform = "translateX(-1.5px)";
+            hR.style.transition = ""; hR.style.transform = "translateX(1.5px)";
+            core.style.transition = ""; core.style.transform = "scale(1)"; core.style.opacity = "1";
+          }, 40);
+          setTimeout(() => {
+            lines.forEach((l) => { l.style.transition = ""; l.style.strokeDashoffset = "0"; });
+          }, 120);
+          setTimeout(() => {
+            earL.style.transition = ""; earL.style.transform = "rotate(0deg)"; earL.style.opacity = "1";
+            earR.style.transition = ""; earR.style.transform = "rotate(0deg)"; earR.style.opacity = "1";
+            st.textContent = "UNFOLDED · 90°";
+          }, 520);
+        } else if (code === "02B-2") {
+          const svg = document.getElementById("div-02B-2");
+          const lines = svg.querySelectorAll("[data-l]");
+          if (isReduced()) { lines.forEach((l) => (l.style.strokeDashoffset = "0")); st.textContent = "STATIC · REDUCED"; return; }
+          lines.forEach((l) => { l.style.transition = "none"; l.style.strokeDashoffset = "100"; });
+          stopDividerPulseVisuals();
+          void svg.getBoundingClientRect();
+          st.textContent = "DRAWING…";
+          setTimeout(() => {
+            lines.forEach((l) => { l.style.transition = ""; l.style.strokeDashoffset = "0"; });
+          }, 60);
+          setTimeout(() => {
+            datumPulseStart = performance.now();
+            st.textContent = state.dividerPulseOn ? "PULSE · 6.0S" : "STATIC · REST";
+          }, 720);
+        } else if (code === "02B-3") {
+          const wrap = document.getElementById("div-02B-3");
+          const meta = document.getElementById("edMeta03");
+          const p = wrap.querySelector("[data-primary]");
+          const s = wrap.querySelector("[data-secondary]");
+          const tk = wrap.querySelector("[data-tick]");
+          const cs = wrap.querySelectorAll("[data-c]");
+          if (isReduced()) {
+            [p, s, tk].forEach((el) => (el.style.strokeDashoffset = "0"));
+            meta.classList.remove("is-reset");
+            st.textContent = "INDEXED · REDUCED"; return;
+          }
+          [p, s, tk].forEach((el) => { el.style.transition = "none"; el.style.strokeDashoffset = "100"; });
+          cs.forEach((c) => { c.style.transition = "none"; c.style.transform = "scale(0.35)"; c.style.opacity = "0"; });
+          meta.classList.add("is-reset");
+          void wrap.offsetWidth;
+          st.textContent = "TYPESETTING…";
+          cs.forEach((c) => { c.style.transition = ""; c.style.transform = "scale(1)"; c.style.opacity = "1"; });
+          meta.classList.remove("is-reset");
+          setTimeout(() => { p.style.transition = ""; p.style.strokeDashoffset = "0"; }, 70);
+          setTimeout(() => { s.style.transition = "stroke-dashoffset 740ms var(--ease-trace)"; s.style.strokeDashoffset = "0"; }, 180);
+          setTimeout(() => { tk.style.transition = "stroke-dashoffset 320ms var(--ease-settle)"; tk.style.strokeDashoffset = "0"; st.textContent = "INDEXED · SWISS"; }, 640);
+        }
+      }
+
+      document.getElementById("replayS2Btn").addEventListener("click", () => {
+        S2_DIVIDERS.forEach((d) => replayS2(d.code));
+      });
+
+      /* ---------------------------------------------------------------
+         SECTION 03 — BRAIDED SPINE: 03C-0 / 03C-1 / 03C-2
+         Exact symmetric 3-strand exits (58, 110, 162) + K-03 (136, 271)
+         --------------------------------------------------------------- */
+      const SPINE_PATHS = {
+        lnx: "M 58 0 V 42 C 58 76, 110 76, 110 110 V 142 C 110 176, 162 176, 162 210 V 242 C 162 272, 110 272, 110 300",
+        win: "M 110 0 V 42 C 110 76, 162 76, 162 110 V 142 C 162 176, 58 176, 58 210 V 242 C 58 272, 58 272, 58 300",
+        and: "M 162 0 V 42 C 162 76, 58 76, 58 110 V 142 C 58 176, 110 176, 110 210 V 242 C 110 272, 162 272, 162 300"
+      };
+      const SPINE_NODES = [
+        { x: 110, y: 76, thresh: 0.28, label: "K-01" },
+        { x: 110, y: 176, thresh: 0.56, label: "K-02" },
+        { x: 136, y: 271, thresh: 0.84, label: "K-03" }
+      ];
+
+      const S3_CARDS = [
+        { code: "03C-0", name: "Original Raw Scrub", badge: "Preserved v1", desc: "Direct instant dashoffset scrub without damping interpolation or travelling packets. Baseline control." },
+        { code: "03C-1", name: "Fluid Damped + Packets", badge: "Recommended", desc: "Weighted rAF damped lerp (0.10) + velocity-reactive tapered packets gliding inside each drawn lane with kiss wakes." },
+        { code: "03C-2", name: "Fluid Damped + Bead Kiss", badge: "Calm Single", desc: "Same liquid damped lerp paired with one serene cobalt relay bead sweeping the drawn span and pulsing tangent crossings." }
+      ];
+
+      const spinePathEls = {};
+      const spineLens = {};
+      const spineNodeLastLit = { "03C-1": [false, false, false], "03C-2": [false, false, false] };
+      const spineKissRings = []; // { el, start, dur }
+
+      function buildS3() {
+        const host = document.getElementById("s3Grid");
+        host.innerHTML = S3_CARDS.map((o) => {
+          let svg = "";
+          if (o.code === "03C-0") {
+            svg = `
+              <svg viewBox="0 0 220 300" id="svg-03C-0" aria-hidden="true">
+                <path d="${SPINE_PATHS.lnx}" fill="none" stroke="var(--lomus-border)" stroke-width="2" stroke-dasharray="3 4"/>
+                <path d="${SPINE_PATHS.win}" fill="none" stroke="var(--lomus-border)" stroke-width="2" stroke-dasharray="3 4"/>
+                <path d="${SPINE_PATHS.and}" fill="none" stroke="var(--lomus-border)" stroke-width="2" stroke-dasharray="3 4"/>
+                <path class="s03c0-draw" d="${SPINE_PATHS.lnx}" fill="none" stroke="var(--lomus-cobalt)" stroke-width="4.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38"/>
+                <path class="s03c0-draw" d="${SPINE_PATHS.win}" fill="none" stroke="var(--lomus-ink)" stroke-width="4.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38"/>
+                <path class="s03c0-draw" d="${SPINE_PATHS.and}" fill="none" stroke="var(--lomus-cobalt)" stroke-width="3" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38"/>
+                ${SPINE_NODES.map((n, i) => `
+                  <g class="s03c0-node" data-idx="${i}">
+                    <circle cx="${n.x}" cy="${n.y}" r="9" fill="var(--lomus-bg)" stroke="var(--lomus-border-strong)" stroke-width="1.5"/>
+                    <circle cx="${n.x}" cy="${n.y}" r="3.2" fill="var(--lomus-muted)"/>
+                  </g>`).join("")}
+              </svg>`;
+          } else if (o.code === "03C-1") {
+            const segs = ["lnx", "win", "and"].map((lane) => {
+              const color = lane === "win" ? "var(--lomus-ink)" : "var(--lomus-cobalt)";
+              return [0, 1, 2, 3].map((si) =>
+                `<path id="pk1-${lane}-${si}" d="${SPINE_PATHS[lane]}" fill="none" stroke="${color}" stroke-linecap="round" opacity="0"/>`
+              ).join("") + `<circle id="bd1-${lane}" r="3.2" fill="${color}" stroke="var(--lomus-bg)" stroke-width="1" opacity="0"/>`;
+            }).join("");
+            svg = `
+              <svg viewBox="0 0 220 300" id="svg-03C-1" aria-hidden="true">
+                <path d="${SPINE_PATHS.lnx}" fill="none" stroke="var(--lomus-border)" stroke-width="1.75" stroke-dasharray="3 4"/>
+                <path d="${SPINE_PATHS.win}" fill="none" stroke="var(--lomus-border)" stroke-width="1.75" stroke-dasharray="3 4"/>
+                <path d="${SPINE_PATHS.and}" fill="none" stroke="var(--lomus-border)" stroke-width="1.75" stroke-dasharray="3 4"/>
+                <path id="m1-lnx" class="s03c1-draw" d="${SPINE_PATHS.lnx}" fill="none" stroke="var(--lomus-cobalt)" stroke-width="3.4" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38"/>
+                <path id="m1-win" class="s03c1-draw" d="${SPINE_PATHS.win}" fill="none" stroke="var(--lomus-ink)" stroke-width="3.4" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38"/>
+                <path id="m1-and" class="s03c1-draw" d="${SPINE_PATHS.and}" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2.4" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38"/>
+                ${segs}
+                ${SPINE_NODES.map((n, i) => `
+                  <circle id="wake1-${i}" cx="${n.x}" cy="${n.y}" r="9" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.4" opacity="0"/>
+                  <g class="s03c1-node" data-idx="${i}">
+                    <circle cx="${n.x}" cy="${n.y}" r="8.5" fill="var(--lomus-bg)" stroke="var(--lomus-border-strong)" stroke-width="1.5"/>
+                    <circle cx="${n.x}" cy="${n.y}" r="3" fill="var(--lomus-muted)"/>
+                  </g>`).join("")}
+              </svg>`;
+          } else {
+            svg = `
+              <svg viewBox="0 0 220 300" id="svg-03C-2" aria-hidden="true">
+                <path d="${SPINE_PATHS.lnx}" fill="none" stroke="var(--lomus-border)" stroke-width="1.75" stroke-dasharray="3 4"/>
+                <path d="${SPINE_PATHS.win}" fill="none" stroke="var(--lomus-border)" stroke-width="1.75" stroke-dasharray="3 4"/>
+                <path d="${SPINE_PATHS.and}" fill="none" stroke="var(--lomus-border)" stroke-width="1.75" stroke-dasharray="3 4"/>
+                <path class="s03c2-draw" d="${SPINE_PATHS.lnx}" fill="none" stroke="var(--lomus-cobalt)" stroke-width="3.6" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38" opacity="0.88"/>
+                <path class="s03c2-draw" d="${SPINE_PATHS.win}" fill="none" stroke="var(--lomus-ink)" stroke-width="3.6" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38" opacity="0.88"/>
+                <path class="s03c2-draw" d="${SPINE_PATHS.and}" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2.4" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38" opacity="0.72"/>
+                ${SPINE_NODES.map((n, i) => `
+                  <circle id="wake2-${i}" cx="${n.x}" cy="${n.y}" r="9" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.4" opacity="0"/>
+                  <g class="s03c2-node" data-idx="${i}">
+                    <circle cx="${n.x}" cy="${n.y}" r="8.5" fill="var(--lomus-bg)" stroke="var(--lomus-border-strong)" stroke-width="1.5"/>
+                    <circle cx="${n.x}" cy="${n.y}" r="3" fill="var(--lomus-muted)"/>
+                  </g>`).join("")}
+                <circle id="bead2-ring" cx="110" cy="76" r="6" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.6" opacity="0"/>
+                <circle id="bead2-core" cx="58" cy="0" r="6" fill="var(--lomus-accent-bg)" stroke="var(--lomus-bg)" stroke-width="1.8" opacity="0"/>
+              </svg>`;
+          }
+
+          return `
+            <article class="opt-card" id="card-${o.code}">
+              <div class="opt-head">
+                <div class="opt-id-group">
+                  <span class="opt-code">${o.code}</span>
+                  <span class="opt-name">${o.name}</span>
+                </div>
+                <button class="pick-btn" data-pick-cat="spine" data-pick-code="${o.code}" data-pick-name="${o.name}" aria-pressed="false">Pick</button>
+              </div>
+              <div class="opt-stage spine-card-stage">
+                <div class="spine-endpoint"><span>CTA · Get Lomus</span><span style="color:var(--lomus-cobalt)">↓</span></div>
+                <div class="spine-lanes-label"><span>LNX</span><span>WIN</span><span>AND</span></div>
+                <div class="spine-svg-wrap" data-spine-wheel="${o.code}">
+                  ${svg}
+                  <span class="spine-wheel-hint">SCROLL</span>
+                </div>
+                <div class="spine-endpoint"><span>Footer · GPLv3</span><span>1A</span></div>
+              </div>
+              <div class="opt-foot">
+                <p class="opt-desc">${o.desc}</p>
+                <div class="opt-controls">
+                  <span class="tag${o.code === "03C-1" ? " tag--accent" : ""}">${o.badge}</span>
+                  <span class="opt-status" id="st-${o.code}">${o.code === "03C-0" ? "RAW · 062%" : "SILK · 062%"}</span>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join("");
+
+        ["lnx", "win", "and"].forEach((lane) => {
+          const el = document.getElementById(`m1-${lane}`);
+          spinePathEls[lane] = el;
+          spineLens[lane] = el.getTotalLength();
+        });
+
+        // Bounded wheel-over-spine capture: lets page scroll naturally at 0% / 100%!
+        host.querySelectorAll("[data-spine-wheel]").forEach((wrap) => {
+          wrap.addEventListener("wheel", (e) => {
+            const dy = e.deltaY;
+            if (Math.abs(dy) < 0.1) return;
+            const goingDown = dy > 0;
+            const atBottom = state.scrubTarget >= 0.999;
+            const atTop = state.scrubTarget <= 0.001;
+            if ((goingDown && atBottom) || (!goingDown && atTop)) {
+              return; // Allow natural page scroll past bounds
+            }
+            e.preventDefault();
+            state.autoSweeping = false;
+            document.getElementById("sweep03CBtn").setAttribute("aria-pressed", "false");
+            document.getElementById("sweep03CBtn").textContent = "Auto-Sweep";
+            const delta = Math.max(-0.14, Math.min(0.14, dy * 0.00115));
+            setScrubTarget(Math.max(0, Math.min(1, state.scrubTarget + delta)));
+          }, { passive: false });
+        });
+
+        const slider = document.getElementById("scrubSlider");
+        slider.addEventListener("input", () => {
+          state.autoSweeping = false;
+          document.getElementById("sweep03CBtn").setAttribute("aria-pressed", "false");
+          document.getElementById("sweep03CBtn").textContent = "Auto-Sweep";
+          setScrubTarget(Number(slider.value) / 100);
+        });
+
+        document.getElementById("sweep03CBtn").addEventListener("click", (e) => {
+          state.autoSweeping = !state.autoSweeping;
+          const btn = e.currentTarget;
+          btn.setAttribute("aria-pressed", String(state.autoSweeping));
+          btn.textContent = state.autoSweeping ? "Stop Sweep" : "Auto-Sweep";
+          if (state.autoSweeping && state.scrubTarget > 0.95) state.sweepDir = -1;
+          else if (state.autoSweeping && state.scrubTarget < 0.05) state.sweepDir = 1;
+        });
+
+        document.getElementById("resetScrubBtn").addEventListener("click", () => {
+          state.autoSweeping = false;
+          document.getElementById("sweep03CBtn").setAttribute("aria-pressed", "false");
+          document.getElementById("sweep03CBtn").textContent = "Auto-Sweep";
+          setScrubTarget(0.62);
+        });
+
+        // Initial render at 62%
+        setScrubTarget(0.62, true);
+      }
+
+      function setScrubTarget(t, instant = false) {
+        state.scrubTarget = Math.max(0, Math.min(1, t));
+        const slider = document.getElementById("scrubSlider");
+        const pct = Math.round(state.scrubTarget * 100);
+        slider.value = String(pct);
+        document.getElementById("scrubPct").textContent = `${pct}%`;
+
+        // 03C-0 updates raw instantly
+        const dash0 = (100 - state.scrubTarget * 100).toFixed(2);
+        document.querySelectorAll(".s03c0-draw").forEach((p) => { p.style.strokeDashoffset = dash0; });
+        document.querySelectorAll(".s03c0-node").forEach((g) => {
+          const idx = Number(g.dataset.idx);
+          const lit = state.scrubTarget >= SPINE_NODES[idx].thresh;
+          g.querySelector("circle:first-child").setAttribute("fill", lit ? "var(--lomus-accent-bg)" : "var(--lomus-bg)");
+          g.querySelector("circle:first-child").setAttribute("stroke", lit ? "var(--lomus-accent-bg)" : "var(--lomus-border-strong)");
+          g.querySelector("circle:last-child").setAttribute("fill", lit ? "var(--lomus-accent-fg)" : "var(--lomus-muted)");
+        });
+        document.getElementById("st-03C-0").textContent = `RAW · ${String(pct).padStart(3, "0")}%`;
+
+        if (instant || isReduced()) {
+          state.scrubCurrent = state.scrubTarget;
+          state.scrubVelocity = 0;
+          renderAllSpines(state.scrubCurrent, 0, performance.now());
+        }
+      }
+
+      function triggerSpineWake(id, now) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        spineKissRings.push({ el, start: now, dur: 540 });
+      }
+
+      function renderAllSpines(progress, vel, now) {
+        const pctStr = String(Math.round(progress * 100)).padStart(3, "0");
+        const velDisplay = Math.min(9.9, Math.abs(vel) * 18).toFixed(1);
+        document.getElementById("spineReadout").innerHTML = `PROGRESS <b>${pctStr}%</b> · VEL <b>${velDisplay}×</b>`;
+        document.getElementById("st-03C-1").textContent = `SILK · ${pctStr}%`;
+        document.getElementById("st-03C-2").textContent = `SILK · ${pctStr}%`;
+
+        const dash = (100 - progress * 100).toFixed(2);
+        document.querySelectorAll(".s03c1-draw").forEach((p) => { p.style.strokeDashoffset = dash; });
+        document.querySelectorAll(".s03c2-draw").forEach((p) => { p.style.strokeDashoffset = dash; });
+
+        // Update crossing nodes + emit kiss wake once on crossing threshold
+        SPINE_NODES.forEach((n, idx) => {
+          const lit = progress >= n.thresh;
+          ["03C-1", "03C-2"].forEach((key, ki) => {
+            const cls = ki === 0 ? ".s03c1-node" : ".s03c2-node";
+            const g = document.querySelector(`${cls}[data-idx="${idx}"]`);
+            if (g) {
+              g.querySelector("circle:first-child").setAttribute("fill", lit ? "var(--lomus-accent-bg)" : "var(--lomus-bg)");
+              g.querySelector("circle:first-child").setAttribute("stroke", lit ? "var(--lomus-accent-bg)" : "var(--lomus-border-strong)");
+              g.querySelector("circle:last-child").setAttribute("fill", lit ? "var(--lomus-accent-fg)" : "var(--lomus-muted)");
+            }
+            if (!isReduced() && lit !== spineNodeLastLit[key][idx]) {
+              spineNodeLastLit[key][idx] = lit;
+              if (lit) triggerSpineWake(ki === 0 ? `wake1-${idx}` : `wake2-${idx}`, now);
+            }
+          });
+        });
+
+        // 03C-1: Tapered velocity-reactive travelling packets inside drawn [0, progress] span
+        const tSec = now / 1000;
+        const speedBoost = 1 + Math.min(2.6, Math.abs(vel) * 28);
+        const lanes = [
+          { id: "lnx", speed: 0.25, phase: 0.0, baseLen: 0.14 },
+          { id: "win", speed: 0.19, phase: 0.34, baseLen: 0.12 },
+          { id: "and", speed: 0.15, phase: 0.68, baseLen: 0.10 }
+        ];
+        lanes.forEach((l) => {
+          const total = spineLens[l.id];
+          const path = spinePathEls[l.id];
+          const drawnLen = progress * total;
+          const bd = document.getElementById(`bd1-${l.id}`);
+          if (progress < 0.03 || isReduced()) {
+            for (let si = 0; si < 4; si++) {
+              document.getElementById(`pk1-${l.id}-${si}`).setAttribute("opacity", "0");
+            }
+            bd.setAttribute("opacity", "0");
+            return;
+          }
+          const spanU = (l.phase + tSec * l.speed) % 1;
+          const headPos = Math.min(drawnLen, spanU * drawnLen);
+          const packetTailScale = Math.min(2.4, 1 + (speedBoost - 1) * 0.55);
+          const segDefs = [
+            { f: 1.0, w: 3.0, a: 0.22 },
+            { f: 0.68, w: 4.0, a: 0.45 },
+            { f: 0.40, w: 4.8, a: 0.72 },
+            { f: 0.18, w: 5.5, a: 0.96 }
+          ];
+          const fadeAtEnds = Math.min(1, headPos / 22) * Math.min(1, (drawnLen - headPos) / 14 + 0.18);
+          segDefs.forEach((s, si) => {
+            const el = document.getElementById(`pk1-${l.id}-${si}`);
+            const len = Math.min(headPos, total * l.baseLen * packetTailScale * s.f);
+            el.setAttribute("stroke-width", String(s.w));
+            el.setAttribute("stroke-dasharray", `${len.toFixed(1)} ${total.toFixed(1)}`);
+            el.setAttribute("stroke-dashoffset", (len - headPos).toFixed(1));
+            el.setAttribute("opacity", (s.a * fadeAtEnds).toFixed(2));
+          });
+          const pt = path.getPointAtLength(headPos);
+          bd.setAttribute("cx", pt.x.toFixed(1));
+          bd.setAttribute("cy", pt.y.toFixed(1));
+          bd.setAttribute("opacity", Math.min(1, fadeAtEnds + 0.1).toFixed(2));
+        });
+
+        // 03C-2: Single calm cobalt relay bead sweeping drawn span + crossing kiss
+        const beadCore = document.getElementById("bead2-core");
+        const beadRing = document.getElementById("bead2-ring");
+        if (progress < 0.04 || isReduced()) {
+          beadCore.setAttribute("opacity", "0");
+          beadRing.setAttribute("opacity", "0");
+        } else {
+          const cyc = (now % 4600) / 4600;
+          const u = Math.min(progress, cyc * progress * 1.05);
+          const pL = spinePathEls.lnx;
+          const pW = spinePathEls.win;
+          const pA = spinePathEls.and;
+          let pt = { x: 58, y: 0 };
+          let ringA = 0;
+          let ringR = 6;
+          if (u < 0.28) {
+            pt = pL.getPointAtLength(u * spineLens.lnx);
+          } else if (u < 0.56) {
+            pt = pW.getPointAtLength(u * spineLens.win);
+            if (Math.abs(u - 0.28) < 0.04) {
+              const k = Math.abs(u - 0.28) / 0.04;
+              ringR = 6 + (1 - k) * 14; ringA = (1 - k) * 0.7;
+            }
+          } else {
+            pt = pA.getPointAtLength(u * spineLens.and);
+            if (Math.abs(u - 0.56) < 0.04) {
+              const k = Math.abs(u - 0.56) / 0.04;
+              ringR = 6 + (1 - k) * 14; ringA = (1 - k) * 0.7;
+            }
+          }
+          beadCore.setAttribute("cx", pt.x.toFixed(1));
+          beadCore.setAttribute("cy", pt.y.toFixed(1));
+          beadCore.setAttribute("opacity", "0.95");
+          beadRing.setAttribute("cx", pt.x.toFixed(1));
+          beadRing.setAttribute("cy", pt.y.toFixed(1));
+          beadRing.setAttribute("r", ringR.toFixed(1));
+          beadRing.setAttribute("opacity", ringA.toFixed(2));
+        }
+
+        // Active kiss wake rings (clamped to prevent negative r from clock skew)
+        for (let i = spineKissRings.length - 1; i >= 0; i--) {
+          const kr = spineKissRings[i];
+          const p = Math.max(0, (now - kr.start) / kr.dur);
+          if (p >= 1) {
+            kr.el.setAttribute("opacity", "0");
+            spineKissRings.splice(i, 1);
+          } else {
+            const e = 1 - Math.pow(1 - p, 3);
+            kr.el.setAttribute("r", Math.max(0, 8.5 + e * 17).toFixed(1));
+            kr.el.setAttribute("opacity", ((1 - p) * 0.75).toFixed(3));
+          }
+        }
+      }
+
+      /* ---------------------------------------------------------------
+         SECTION 04 — PATCHBOARD: 04D + CLEAN WHEEL ACCUMULATOR
+         Zero 04E guide circles, zero corner rings, zero tick halos!
+         --------------------------------------------------------------- */
+      const patchAngles = new Array(12).fill(0);
+      const patchWheelAccum = new Array(12).fill(0);
+      const patchWheelLockUntil = new Array(12).fill(0);
+      let patchTimers = [];
+
+      function updatePatchAlignCount() {
+        const aligned = patchAngles.filter((d) => ((d % 360) + 360) % 360 === 0).length;
+        document.getElementById("patchAlignCount").textContent = aligned === 12 ? "12 / 12 ALIGNED" : `${aligned} / 12 ALIGNED`;
+      }
+
+      function triggerPatchCascade(idx, dirSign, sourceLabel) {
+        const grid = document.getElementById("patch04D");
+        const pulse = (i, delta) => {
+          patchAngles[i] += delta;
+          const tile = grid.children[i];
+          const svg = tile.querySelector("svg");
+          svg.style.transform = `rotate(${patchAngles[i]}deg)`;
+          if (!isReduced()) {
+            tile.classList.remove("is-torque");
+            void tile.offsetWidth;
+            tile.classList.add("is-torque");
+          }
+          updatePatchAlignCount();
+        };
+
+        const r0 = Math.floor(idx / 4);
+        const c0 = idx % 4;
+        const primaryDelta = dirSign * 90;
+        pulse(idx, primaryDelta);
+
+        let adjCount = 0;
+        let hop2Count = 0;
+        for (let i = 0; i < 12; i++) {
+          if (i === idx) continue;
+          const dist = Math.abs(Math.floor(i / 4) - r0) + Math.abs((i % 4) - c0);
+          if (dist === 1) {
+            adjCount++;
+            const t = setTimeout(() => pulse(i, -primaryDelta), isReduced() ? 0 : 45);
+            patchTimers.push(t);
+          } else if (state.patchHops === 2 && dist === 2) {
+            hop2Count++;
+            const t = setTimeout(() => pulse(i, primaryDelta), isReduced() ? 0 : 90);
+            patchTimers.push(t);
+          }
+        }
+
+        const dirTxt = primaryDelta > 0 ? "+90°" : "−90°";
+        const adjTxt = primaryDelta > 0 ? "−90°" : "+90°";
+        const suffix = state.patchHops === 2 ? ` → ${hop2Count} H2 ${dirTxt}` : "";
+        document.getElementById("patchActionText").textContent = `T${idx + 1} · ${sourceLabel} ${dirTxt} → ${adjCount} ADJ ${adjTxt}${suffix}`;
+      }
+
+      function buildS4() {
+        const grid = document.getElementById("patch04D");
+        grid.innerHTML = "";
+        BASE_4X3.forEach((t, i) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "p-tile";
+          btn.setAttribute("aria-label", `Patch tile ${i + 1}. Click or scroll to cascade.`);
+          btn.innerHTML = m4TileSVG(t, i % 2 === 1);
+
+          btn.addEventListener("click", () => {
+            triggerPatchCascade(i, 1, "CLICK");
+          });
+
+          btn.addEventListener("wheel", (e) => {
+            if (!state.tileWheelOn) return;
+            e.preventDefault();
+            const now = performance.now();
+            if (now < patchWheelLockUntil[i]) return;
+            patchWheelAccum[i] += e.deltaY;
+            if (Math.abs(patchWheelAccum[i]) >= 42) {
+              const dir = patchWheelAccum[i] > 0 ? 1 : -1;
+              patchWheelAccum[i] = 0;
+              patchWheelLockUntil[i] = now + 140;
+              triggerPatchCascade(i, dir, dir > 0 ? "WHEEL ↓" : "WHEEL ↑");
+            }
+          }, { passive: false });
+
+          grid.appendChild(btn);
+        });
+
+        document.getElementById("tileWheelBtn").addEventListener("click", (e) => {
+          state.tileWheelOn = !state.tileWheelOn;
+          const b = e.currentTarget;
+          b.setAttribute("aria-pressed", String(state.tileWheelOn));
+          b.textContent = state.tileWheelOn ? "Tile Wheel: On" : "Tile Wheel: Off";
+          document.getElementById("patchActionText").textContent = state.tileWheelOn
+            ? "WHEEL CAPTURE ARMED (42PX · 140MS LOCK)"
+            : "WHEEL OFF · PAGE SCROLL UNOBSTRUCTED";
+        });
+
+        document.querySelectorAll("[data-hop]").forEach((b) => {
+          b.addEventListener("click", () => {
+            state.patchHops = Number(b.dataset.hop);
+            document.querySelectorAll("[data-hop]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+            document.getElementById("patchActionText").textContent = state.patchHops === 1
+              ? "MODE: 1-HOP CASCADE (45MS)"
+              : "MODE: 2-HOP WAVE (45MS → 90MS)";
+          });
+        });
+
+        document.getElementById("resetPatchBtn").addEventListener("click", () => {
+          patchTimers.forEach((id) => clearTimeout(id));
+          patchTimers = [];
+          patchAngles.fill(0);
+          patchWheelAccum.fill(0);
+          Array.from(grid.children).forEach((b) => {
+            b.querySelector("svg").style.transform = "rotate(0deg)";
+            b.classList.remove("is-torque");
+          });
+          updatePatchAlignCount();
+          document.getElementById("patchActionText").textContent = "RESET · 12 / 12 ALIGNED";
+        });
+      }
+
+      /* ---------------------------------------------------------------
+         SECTION 05 — BUTTONS: 05D-0 .. 05D-5 (PIXEL-EXACT PERIMETERS)
+         --------------------------------------------------------------- */
+      const ICON_SYNC_SVG = `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true"><path d="M 13.5 8 A 5.5 5.5 0 1 1 11.9 4.1"/><polyline points="11.2 1.8 12.1 4.3 9.6 5.1"/></svg>`;
+      const NOTCH_SVG = `<svg class="corner-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/></svg>`;
+
+      const S5_BUTTONS = [
+        {
+          code: "05D-0",
+          cls: "btn-d0",
+          name: "Original Conduit Perimeter Trace",
+          badge: "Preserved v1",
+          desc: "Exact v1 behavior: 1.75px cobalt perimeter stroke races smoothly into lock while the top-right 1A corner notch rotates 90°."
+        },
+        {
+          code: "05D-1",
+          cls: "btn-d1",
+          name: "Dual-Head Tangent Kiss",
+          badge: "Refinement",
+          desc: "Two opposing strokes launch symmetrically from bottom-left and race along both halves, kissing cleanly at the top-right notch."
+        },
+        {
+          code: "05D-2",
+          cls: "btn-d2",
+          name: "Notch-Detent + Quiet Micro-Slide",
+          badge: "Refinement",
+          desc: "Full crisp perimeter trace paired with a delicate (+2px, −2px) top-right notch exhale on hover and instant (0, 0) press detent."
+        },
+        {
+          code: "05D-3",
+          cls: "btn-d3",
+          name: "Tapered Signal Comet",
+          badge: "Refinement",
+          desc: "A sleek fading tapered cobalt highlight glides calmly around the button perimeter over a subtle hairline track while hovered."
+        },
+        {
+          code: "05D-4",
+          cls: "btn-d4",
+          name: "Pinch-Squeeze + Polarity Flash",
+          badge: "Refinement",
+          desc: "Perimeter trace locks onto the notch; :active stamps a single-frame cobalt corner fill pulse with whisper-light tracking settle."
+        },
+        {
+          code: "05D-5",
+          cls: "btn-d5",
+          name: "Precision Hatch-Edge Keycap",
+          badge: "TUI Synergy",
+          desc: "Exact 05D trace + turning notch paired with a razor-thin 4px 135° diagonal-hatched offset plate clicking flush on press."
+        }
+      ];
+
+      const cometButtons = []; // active 05D-3 button descriptors
+
+      function buildBtnHTML(sys, variant, label, aria) {
+        const isIcon = variant === "icon";
+        const content = isIcon ? ICON_SYNC_SVG : label;
+        const vCls = `lm-btn lm-btn--${variant} ${sys.cls}`;
+        let extra = "";
+        let svgInner = "";
+
+        if (sys.code === "05D-0" || sys.code === "05D-2" || sys.code === "05D-4" || sys.code === "05D-5") {
+          svgInner = `<rect class="perim-stroke" data-perim-rect x="0.9" y="0.9" width="98" height="38" pathLength="100"/>`;
+        } else if (sys.code === "05D-1") {
+          svgInner = `<path class="kiss-half" data-kiss-a d="" pathLength="100"/><path class="kiss-half" data-kiss-b d="" pathLength="100"/>`;
+          extra = `<span class="kiss-node" aria-hidden="true"></span>`;
+        } else if (sys.code === "05D-3") {
+          svgInner = `<rect class="comet-track" data-comet-track x="0.9" y="0.9" width="98" height="38"/>
+            <rect class="comet-seg" data-comet-seg="0" x="0.9" y="0.9" width="98" height="38"/>
+            <rect class="comet-seg" data-comet-seg="1" x="0.9" y="0.9" width="98" height="38"/>
+            <rect class="comet-seg" data-comet-seg="2" x="0.9" y="0.9" width="98" height="38"/>
+            <rect class="comet-seg" data-comet-seg="3" x="0.9" y="0.9" width="98" height="38"/>`;
+        }
+        if (sys.code === "05D-4") {
+          extra = `<span class="stamp-corner" aria-hidden="true"></span>`;
+        }
+
+        const btn = `<button type="button" class="${vCls}" data-btn-sys="${sys.code}" aria-label="${aria}">
+          <svg class="perim" viewBox="0 0 100 40" aria-hidden="true">${svgInner}</svg>
+          ${NOTCH_SVG}${extra}<span class="lbl">${content}</span>
+        </button>`;
+
+        if (sys.code === "05D-5") {
+          return `<span class="keycap-d5-wrap${variant === "tertiary" ? " keycap-d5-wrap--tertiary" : ""}">${btn}</span>`;
+        }
+        return btn;
+      }
+
+      function syncButtonGeometry(btn) {
+        const w = Math.max(20, Math.round(btn.offsetWidth) + 2);
+        const h = Math.max(20, Math.round(btn.offsetHeight) + 2);
+        const svg = btn.querySelector("svg.perim");
+        if (!svg) return;
+        svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        const ins = 0.9;
+        const rw = w - ins * 2;
+        const rh = h - ins * 2;
+
+        const rect = svg.querySelector("[data-perim-rect]");
+        if (rect) {
+          rect.setAttribute("x", String(ins));
+          rect.setAttribute("y", String(ins));
+          rect.setAttribute("width", String(rw));
+          rect.setAttribute("height", String(rh));
+        }
+
+        const kissA = svg.querySelector("[data-kiss-a]");
+        const kissB = svg.querySelector("[data-kiss-b]");
+        if (kissA && kissB) {
+          // Both paths originate at bottom-left corner (ins, h-ins) and meet at top-right (w-ins, ins)
+          kissA.setAttribute("d", `M ${ins} ${h - ins} L ${ins} ${ins} L ${w - ins} ${ins}`);
+          kissB.setAttribute("d", `M ${ins} ${h - ins} L ${w - ins} ${h - ins} L ${w - ins} ${ins}`);
+        }
+
+        const ct = svg.querySelector("[data-comet-track]");
+        if (ct) {
+          ct.setAttribute("x", String(ins));
+          ct.setAttribute("y", String(ins));
+          ct.setAttribute("width", String(rw));
+          ct.setAttribute("height", String(rh));
+          const segs = Array.from(svg.querySelectorAll("[data-comet-seg]"));
+          segs.forEach((s) => {
+            s.setAttribute("x", String(ins));
+            s.setAttribute("y", String(ins));
+            s.setAttribute("width", String(rw));
+            s.setAttribute("height", String(rh));
+            s.style.opacity = "0";
+          });
+          const perim = 2 * (rw + rh);
+          btn.dataset.perimLen = String(perim);
+        }
+      }
+
+      function buildS5() {
+        const host = document.getElementById("s5Grid");
+        host.innerHTML = S5_BUTTONS.map((s) => `
+          <article class="opt-card" id="card-${s.code}">
+            <div class="opt-head">
+              <div class="opt-id-group">
+                <span class="opt-code">${s.code}</span>
+                <span class="opt-name">${s.name}</span>
+              </div>
+              <button class="pick-btn" data-pick-cat="buttons" data-pick-code="${s.code}" data-pick-name="${s.name}" aria-pressed="false">Pick</button>
+            </div>
+            <div class="opt-stage btn-showcase">
+              <div class="btn-row">
+                ${buildBtnHTML(s, "primary", "Sync Now", `${s.name} primary Sync Now`)}
+                ${buildBtnHTML(s, "secondary", "Read Docs", `${s.name} secondary Read Docs`)}
+                ${buildBtnHTML(s, "tertiary", "Pair Device →", `${s.name} tertiary Pair Device`)}
+                ${buildBtnHTML(s, "icon", "", `${s.name} sync icon action`)}
+              </div>
+              <div class="btn-variant-legend">
+                <span>Primary</span><span>Secondary</span><span>Tertiary</span><span>Icon 40×40</span>
+              </div>
+            </div>
+            <div class="opt-foot">
+              <p class="opt-desc">${s.desc}</p>
+              <div class="opt-controls">
+                <div class="opt-btn-row">
+                  <button class="mini-btn" data-hold-hover="${s.code}" aria-pressed="false">Hold Hover</button>
+                  <span class="tag">${s.badge}</span>
+                </div>
+                <span class="opt-status">4 VARIANTS</span>
+              </div>
+            </div>
+          </article>
+        `).join("");
+
+        // Measure pixel-exact SVG perimeters on build and resize
+        const allBtns = Array.from(host.querySelectorAll(".lm-btn"));
+        allBtns.forEach(syncButtonGeometry);
+
+        if (window.ResizeObserver) {
+          const ro = new ResizeObserver((entries) => {
+            entries.forEach((en) => syncButtonGeometry(en.target));
+          });
+          allBtns.forEach((b) => ro.observe(b));
+        } else {
+          window.addEventListener("resize", () => allBtns.forEach(syncButtonGeometry));
+        }
+
+        // 05D-3 tapered signal comet registration
+        host.querySelectorAll(".btn-d3").forEach((btn) => {
+          const item = {
+            btn,
+            segs: Array.from(btn.querySelectorAll("[data-comet-seg]")),
+            active: false,
+            start: 0,
+            pos: 0
+          };
+          cometButtons.push(item);
+          btn.addEventListener("pointerenter", () => {
+            item.active = true;
+            item.start = performance.now();
+          });
+          btn.addEventListener("pointerleave", () => {
+            item.active = btn.classList.contains("is-hovered");
+            if (!item.active) item.segs.forEach((s) => { s.style.opacity = "0"; });
+          });
+          btn.addEventListener("focus", () => {
+            item.active = true;
+            item.start = performance.now();
+          });
+          btn.addEventListener("blur", () => {
+            item.active = btn.classList.contains("is-hovered");
+            if (!item.active) item.segs.forEach((s) => { s.style.opacity = "0"; });
+          });
+        });
+
+        // 05D-4 tactile polarity corner-stamp flash on click / pointerdown
+        host.querySelectorAll(".btn-d4").forEach((btn) => {
+          const flash = () => {
+            if (isReduced()) return;
+            btn.classList.remove("is-stamping");
+            void btn.offsetWidth;
+            btn.classList.add("is-stamping");
+          };
+          btn.addEventListener("pointerdown", flash);
+          btn.addEventListener("click", flash);
+        });
+
+        // Hold Hover preview toggle (great for touch screens & side-by-side comparison)
+        host.querySelectorAll("[data-hold-hover]").forEach((toggle) => {
+          toggle.addEventListener("click", () => {
+            const code = toggle.dataset.holdHover;
+            const card = document.getElementById(`card-${code}`);
+            const held = toggle.getAttribute("aria-pressed") !== "true";
+            toggle.setAttribute("aria-pressed", String(held));
+            toggle.textContent = held ? "Release Hover" : "Hold Hover";
+            card.querySelectorAll(".lm-btn").forEach((b) => b.classList.toggle("is-hovered", held));
+            card.querySelectorAll(".keycap-d5-wrap").forEach((w) => w.classList.toggle("is-hovered", held));
+            if (code === "05D-3") {
+              cometButtons.filter((cb) => card.contains(cb.btn)).forEach((cb) => {
+                cb.active = held;
+                if (held) cb.start = performance.now();
+                else cb.segs.forEach((s) => { s.style.opacity = "0"; });
+              });
+            }
+          });
+        });
+      }
+
+      function updateCometButtons(now) {
+        if (isReduced()) return;
+        const segSpecs = [
+          { len: 0.30, w: 1.5, a: 0.24 },
+          { len: 0.20, w: 1.9, a: 0.48 },
+          { len: 0.12, w: 2.2, a: 0.76 },
+          { len: 0.05, w: 2.6, a: 1.0 }
+        ];
+        cometButtons.forEach((cb) => {
+          if (!cb.active) return;
+          const perim = Number(cb.btn.dataset.perimLen || 280);
+          const elapsed = Math.max(0, (now - cb.start) / 1000);
+          const head = (elapsed * perim * 0.56) % perim;
+          segSpecs.forEach((s, i) => {
+            const el = cb.segs[i];
+            const dLen = perim * s.len;
+            el.setAttribute("stroke-width", String(s.w));
+            el.setAttribute("stroke-dasharray", `${dLen.toFixed(1)} ${(perim - dLen).toFixed(1)}`);
+            el.setAttribute("stroke-dashoffset", (dLen - head).toFixed(1));
+            el.style.opacity = s.a.toFixed(2);
+          });
+        });
+      }
+
+      /* ---------------------------------------------------------------
+         UNIFIED 60FPS rAF LOOP
+         Hero 01F + Divider 02B-2 + Spine 03C damped lerp + 05D-3 comet
+         --------------------------------------------------------------- */
+      let lastFrameNow = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameNow) / 1000));
+        lastFrameNow = now;
+
+        // 01F Hero ambient breath
+        updateHeroAmbient(now);
+
+        // 02B-2 Datum quiet pulse
+        updateDatumPulse(now);
+
+        // 03C auto-sweep driving scrubTarget
+        if (state.autoSweeping && !isReduced()) {
+          let next = state.scrubTarget + state.sweepDir * dt * 0.28;
+          if (next >= 1) { next = 1; state.sweepDir = -1; }
+          else if (next <= 0) { next = 0; state.sweepDir = 1; }
+          setScrubTarget(next);
+        }
+
+        // 03C weighted damped lerp (0.10 per 16.6ms normalized frame)
+        const diff = state.scrubTarget - state.scrubCurrent;
+        if (!isReduced() && Math.abs(diff) > 0.0004) {
+          const factor = 1 - Math.pow(1 - 0.10, dt * 60);
+          const step = diff * factor;
+          state.scrubCurrent += step;
+          state.scrubVelocity = step / dt;
+          renderAllSpines(state.scrubCurrent, state.scrubVelocity, now);
+        } else {
+          if (state.scrubCurrent !== state.scrubTarget) {
+            state.scrubCurrent = state.scrubTarget;
+            state.scrubVelocity = 0;
+          } else {
+            state.scrubVelocity *= 0.88;
+            if (Math.abs(state.scrubVelocity) < 0.005) state.scrubVelocity = 0;
+          }
+          renderAllSpines(state.scrubCurrent, state.scrubVelocity, now);
+        }
+
+        // 05D-3 hover comet
+        updateCometButtons(now);
+
+        requestAnimationFrame(tick);
+      }
+
+      /* ---------------------------------------------------------------
+         BOOT
+         --------------------------------------------------------------- */
+      buildHero();
+      buildS2();
+      buildS3();
+      buildS4();
+      buildS5();
+      bindPickButtons();
+      setMotion(state.motion);
+      updateSummary();
+
+      requestAnimationFrame(() => {
+        replayHero();
+        S2_DIVIDERS.forEach((d) => replayS2(d.code));
+      });
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
