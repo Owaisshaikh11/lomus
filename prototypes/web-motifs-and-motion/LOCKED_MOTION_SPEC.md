@@ -239,3 +239,346 @@ Stored in [`captures/`](./captures/):
 - `final-dark-spines.png` — Mono Dark · `03C-*` Braided Conduit Spines
 - `final-light-buttons.png` — Mono Light · `05D-*` Button Systems (all 4 variants)
 - `final-cobalt-band.png` — Cobalt Band (`#0755b5`) with solid `#f4f2e8` ink verification
+
+---
+
+## Addendum — Theme Toggle, Page Transition, Quiet Footer Control & Rough-Scroll Prompt (Locked)
+
+> **Status:** `LOCKED — AUTHORITATIVE ADDENDUM FOR #152 / #154 / #155 / web/DESIGN.md`
+>
+> **Supersedes:** Earlier draft notes suggesting a `Shift+M` keyboard shortcut in `archive/toggle-motion-lab.html`. **NO keyboard shortcut (`Shift+M` omitted) exists anywhere** — motion is controlled strictly by the quiet `03A` footer control, the `04C` rough-scroll prompt, and OS `prefers-reduced-motion` when no manual override is stored.
+>
+> Source of truth extracted verbatim from [`archive/scroll-prompt-lab.html`](./archive/scroll-prompt-lab.html) (latest integrated reference) and [`archive/toggle-motion-lab.html`](./archive/toggle-motion-lab.html) (archived comparison lab).
+
+### 1. Locked Picks Summary
+
+| Slot | Locked Pick | Name | Key Verbatim Parameter |
+|---|---|---|---|
+| **Theme Toggle** | **`01F`** | Braided Bus Rocker | `98×36px` · `LT`/`DK` + `90°` elbow SVG (`30×22`) · `300ms settle` · `localStorage["lomus-theme"]` |
+| **Page Transition** | **`02E`** | Pinch-Seam Split | `clip-path: inset(50% 0 50% 0) → inset(0 0 0 0)` · `480ms settle` · twin `1px` cobalt seam edges · `0ms` when reduced |
+| **Footer Motion Control** | **`03A`** | Live Conduit Waveform → Flatline | `viewBox="0 0 58 18"` (`52×18px` rendered) · `0.08` lerp damping · `localStorage["lomus-motion"]` → OS → `"full"` |
+| **Rough-Scroll Prompt UI** | **`04C`** | Pinch-Corner Specimen Card | Bottom-left · `min(302px, calc(100vw - 24px))` · `05D-0` notch · `02E` seam unfold `380ms settle` · `9000ms` auto-dismiss |
+| **Acknowledgment Style** | **`ACK-1`** | Calm In-Place Confirmation + Undo | `2800ms` hold (pauses on hover/focus) · flattened strip + `Undo` + `3200ms` footer sync dot |
+| **Sensitivity Preset** | **`Balanced`** | Default Heuristic Profile | `1800ms` window · burst `≥ 1900 px/s` (`+30`) · reversal `≥ 65px` (`+38`) · single-glide cap `68` · threshold `100` |
+| **Keyboard Shortcut** | **NONE** | Explicit Amendment | **NO `Shift+M` or any other motion keybind anywhere** |
+
+---
+
+### 2. `01F` · Braided Bus Rocker (Theme Toggle)
+
+- **Shared Placement & Sticky Header Heights:** Mounted identically in the sticky header on both `/` and `/docs`:
+  - Desktop (`>= 1024px`): **`49px`**
+  - Tablet (`768px – 1023px`): **`81px`**
+  - Mobile (`<= 767px`): **`65px`**
+- **Container & Hit Target:**
+  - `button.lm-tg.tg-01f` (`type="button"`): `height: 36px; min-width: 98px; padding: 0 10px; gap: 6px; border: 1px solid var(--lomus-border-strong); background: var(--lomus-bg);` (`0px` corners; `98×36px` exceeds the `>= 32px` hit-target minimum).
+  - Hover: `border-color: var(--lomus-cobalt)`.
+  - `:active` press detent: `transform: scale(0.975)` (`90ms var(--ease-settle)`).
+  - Transitions: `color 180ms var(--ease-roll), border-color 180ms var(--ease-roll), background 180ms var(--ease-roll), transform 90ms var(--ease-settle)`.
+- **Labels (`LT` / `DK`):**
+  - `aria-hidden="true"`, `--font-mono`, `9.5px`, weight `500`, `letter-spacing: 0.06em`, `line-height: 1`, `transition: color 180ms var(--ease-roll)`.
+  - **Dark (`data-theme="dark"`):** `LT` = `--lomus-muted` (`#98a3b3`) · `DK` = `--lomus-ink` (`#f4f2e8`) with `text-decoration: underline; text-decoration-color: var(--lomus-cobalt); text-underline-offset: 4px;` (`#559bff`).
+  - **Light (`data-theme="light"`):** `LT` = `--lomus-ink` (`#11151b`) with cobalt underline (`#0755b5`) · `DK` = `--lomus-muted` (`#505863`).
+- **SVG Geometry (`viewBox="0 0 30 22"`, rendered `width: 30px; height: 22px; display: block; flex-shrink: 0`):**
+  ```html
+  <svg viewBox="0 0 30 22" aria-hidden="true">
+    <path d="M 6 6 H 13 A 2 2 0 0 1 15 8 V 14 A 2 2 0 0 0 17 16 H 24"
+          fill="none" stroke="var(--lomus-border-strong)" stroke-width="1.4"
+          vector-effect="non-scaling-stroke"/>
+    <path class="bus-preview"
+          d="M 6 6 H 13 A 2 2 0 0 1 15 8 V 14 A 2 2 0 0 0 17 16 H 24"
+          fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.6"
+          vector-effect="non-scaling-stroke"/>
+    <circle cx="6" cy="6" r="1.5" fill="var(--lomus-guide)"/>
+    <circle cx="24" cy="16" r="1.5" fill="var(--lomus-guide)"/>
+    <circle class="bus-node" cx="24" cy="16" r="3.4" fill="var(--lomus-cobalt)"/>
+  </svg>
+  ```
+- **Hover & Toggle Travel Choreography:**
+  - Hover preview stroke `.bus-preview`: `opacity: 0 → 0.45` (`transition: opacity 200ms var(--ease-roll)`).
+  - Cobalt bus node `.bus-node`: `transition: cx 300ms var(--ease-settle), cy 300ms var(--ease-settle)`:
+    - Light (`data-theme="light"`): `cx: 6px; cy: 6px;`
+    - Dark (`data-theme="dark"`): `cx: 24px; cy: 16px;`
+  - *Implementation note:* The visual rail is the exact `90°` elbow path above; the lab animates straight CSS `cx`/`cy` between `(6, 6)` and `(24, 16)` in `300ms var(--ease-settle)`. Production may animate the node along the `90°` elbow path (or via `cx`/`cy`) provided it keeps the exact endpoints, `300ms var(--ease-settle)`, and `0ms` instant snap under `data-motion="reduced"`.
+- **ARIA Attributes:**
+  - `aria-label="Route theme bus between LT and DK"`
+  - `aria-pressed="false"` in Dark · `aria-pressed="true"` in Light (matches lab `String(nextTheme === "light")`).
+  - Focus ring: global `:focus-visible { outline: 2px solid var(--lomus-focus); outline-offset: 2px; z-index: 20; }`.
+- **Persistence, OS Default & Zero-FOUC Inline `<head>` Script:**
+  - Storage key: **`localStorage["lomus-theme"]`** (`"light"` | `"dark"`).
+  - Default precedence when absent: OS `window.matchMedia("(prefers-color-scheme: dark)")` → `"dark"` if matched, else **`"light"` fallback**.
+  - Production **must** run a synchronous inline script in `<head>` (before CSS paint / first render) setting both `data-theme` and `data-surface` on `<html>` to guarantee **zero FOUC**. *(Note: `scroll-prompt-lab.html` and `toggle-motion-lab.html` initialized `state.theme = "dark"` purely for lab display.)*
+
+---
+
+### 3. `02E` · Pinch-Seam Split (Page Transition)
+
+- **Trigger:** Fired whenever `01F` switches theme polarity (`dark ↔ light`).
+- **Duration & Easing:** **`480ms`** · **`cubic-bezier(0.22, 1, 0.36, 1)`** (`--ease-settle`).
+- **View Transition Rules:**
+  ```css
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+    display: block;
+  }
+  ::view-transition-old(root) { z-index: 1; }
+  ::view-transition-new(root) { z-index: 2; }
+  ```
+- **Choreography (`document.startViewTransition` path):**
+  1. Swap `data-theme` and `data-surface` inside the `startViewTransition` callback.
+  2. Animate `::view-transition-new(root)` from `{ clipPath: "inset(50% 0 50% 0)" }` → `{ clipPath: "inset(0 0 0 0)" }` (`duration: 480`, `easing: "cubic-bezier(0.22, 1, 0.36, 1)"`).
+  3. Mount twin transient seam edges (`.vt-seam-edge`) inside `#vtOverlayLayer` (`position: fixed; inset: 0; z-index: 9999; pointer-events: none; overflow: hidden;`):
+     - CSS: `position: fixed; left: 0; right: 0; height: 1px; background: var(--lomus-cobalt); top: 50%; will-change: transform, opacity;`
+     - Top edge: `translateY(0), opacity: 1` → `translateY(-vh/2 px), opacity: 0.2` (`480ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `fill: "forwards"`).
+     - Bottom edge: `translateY(0), opacity: 1` → `translateY(+vh/2 px), opacity: 0.2` (`480ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `fill: "forwards"`).
+- **Fallback (browsers without `document.startViewTransition`):** Apply `data-theme` / `data-surface` directly, run the twin `.vt-seam-edge` animations, and clear `#vtOverlayLayer` after `540ms`.
+- **Concurrency & Zero Leftover Overlays:** Maintain a monotonic `transitionRunId`; cancel prior cleanup timers and empty `#vtOverlayLayer` before every transition, in `vt.finished.finally(...)`, and via a safety timeout (`700ms`). If `startViewTransition` throws, apply theme directly and return.
+- **Reduced Motion (MANDATORY):** When `<html data-motion="reduced">`, perform a **`0ms` instant snap** — apply theme directly, clear overlays, and skip both `startViewTransition` and `.vt-seam-edge` creation.
+
+---
+
+### 4. `03A` · Live Conduit Waveform → Flatline (Quiet Footer Control)
+
+- **Placement:** Quiet right side of the site footer colophon (`#realFooter`), never in the sticky header or floating chrome.
+- **Container & Hit Target:**
+  - `button.m-ctrl-03a.m-ctrl-03a--quiet` (`type="button"`): `height: 32px; padding: 0 8px; gap: 8px; border: 1px solid transparent; display: inline-flex; align-items: center; flex-shrink: 0;`
+  - Hover: `border-color: var(--lomus-border-strong); background: var(--lomus-soft-fill);` (`transition: border-color 160ms var(--ease-roll), background 160ms var(--ease-roll)`).
+- **SVG Geometry:**
+  - `viewBox="0 0 58 18"`, rendered `width: 52px; height: 18px` in the integrated footer (`scroll-prompt-lab.html`; `58px` in earlier `toggle-motion-lab.html`).
+  - Path: `<path data-wave-path="footer" d="M 1 9 H 57" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.4" stroke-linecap="square" vector-effect="non-scaling-stroke"/>` (`stroke-width="1.5"` inside the `04C` offer prompt; `1.6` at `42×16px` inside `ACK-1`).
+- **Waveform & Flatline Damping Math (verbatim from `scroll-prompt-lab.html`):**
+  - Initial amplitude: `waveAmp = state.motion === "full" ? 4.2 : 0`.
+  - Per-frame target & exponential damping:
+    ```js
+    const targetAmp = reduced ? 0 : 4.2;
+    waveAmp += (targetAmp - waveAmp) * (reduced ? 1 : 0.08);
+    ```
+  - Flatline snap when `waveAmp < 0.05`: `d = "M 1 9 H 57"`.
+  - Active wave path (`x = 1, 3, ..., 57`, `t` in elapsed seconds):
+    ```js
+    const norm = (x - 1) / 56;
+    const env = Math.sin(norm * Math.PI);
+    const y = 9 + Math.sin(norm * Math.PI * 3.5 - t * 3.2) * waveAmp * env;
+    ```
+- **Quiet Cue Label (`.wave-cue`):**
+  - `--font-mono`, `9px`, weight `500`, `letter-spacing: 0.05em`, uppercase, `color: var(--lomus-cobalt)`, `white-space: nowrap`.
+  - At rest (`.m-ctrl-03a--quiet`): `opacity: 0.72`; on `:hover` / `:focus-visible`: `opacity: 1` (`transition: opacity 160ms var(--ease-roll)`).
+  - Copy: `MOTION · LIVE` (`full`) / `MOTION · STILL` (`reduced`).
+- **Global DOM Attribute & Precedence:**
+  - Attribute: `<html data-motion="full" | "reduced">`.
+  - Precedence: `localStorage["lomus-motion"]` (`"full"` | `"reduced"`, manual override) → OS `window.matchMedia("(prefers-reduced-motion: reduce)")` → **`"full"`**.
+  - **Live OS sync:** Attach `addEventListener("change", ...)` on the `(prefers-reduced-motion: reduce)` media query. When **no** manual `localStorage["lomus-motion"]` override is stored, update `data-motion` immediately when the OS setting changes; when a manual override exists, preserve the manual setting.
+- **Footer Cobalt Sync Pulse (when flipped via `04C` prompt or `Undo`):**
+  - Adds `.is-synced` to `.real-footer` (`border-top-color: var(--lomus-cobalt)`).
+  - Reveals `.footer-sync-note` (`opacity: 0 → 1`, `220ms var(--ease-roll)`) containing a `6×6px` cobalt dot (`border-radius: 9999px; background: var(--lomus-cobalt);`) + text `"Still mode on · Lives here"` (when confirming `04C`) or `"Restored · Lives here"` (when clicking `Undo`). Clears automatically after **`3200ms`**.
+- **ARIA & Reduced-Motion Scope:**
+  - `aria-label="Toggle motion preference"` (no shortcut mentioned in label or `title`).
+  - `aria-pressed="false"` when `full` · `aria-pressed="true"` when `reduced`.
+  - When `html[data-motion="reduced"]`, set `scroll-behavior: auto` and clamp CSS animations/transitions to `0.001ms !important` with `0ms` delay (`animation-iteration-count: 1 !important`).
+  - **NO keyboard shortcut / NO `Shift+M` keybind anywhere.**
+
+---
+
+### 5. `04C` · Pinch-Corner Specimen Card (Rough-Scroll Prompt)
+
+- **Anchor & Dimensions:**
+  - `position: fixed; left: 16px; bottom: 12px;` in production *(note: `scroll-prompt-lab.html` offsets `bottom: calc(var(--summary-h) + 12px)` solely to clear its `42px` lab-only picks bar; use `calc(12px + env(safe-area-inset-bottom))` in production)*.
+  - `width: min(302px, calc(100vw - 24px));`
+  - `0px` structural border-radius, `0` shadow, `0` blur, `0` backdrop dim.
+  - `background: var(--lomus-surface); border: 1px solid var(--lomus-border-strong); padding: 12px 14px 13px; display: flex; flex-direction: column; gap: 9px; overflow: hidden;`
+- **Top-Right Cobalt Corner Notch (`05D-0` echo):**
+  - `position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; color: var(--lomus-cobalt); pointer-events: none;`
+  - SVG `viewBox="0 0 10 10"`: `<path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6" fill="none"/>`.
+- **`02E`-Echo Horizontal Seam Unfold / Retract:**
+  - `transform-origin: left bottom;`
+  - Enter (`lp04cIn`, **`380ms var(--ease-settle) forwards`**): `from { opacity: 0; clip-path: inset(48% 0 48% 0); } to { opacity: 1; clip-path: inset(0 0 0 0); }`
+  - Exit (`lp04cOut`, **`280ms var(--ease-settle) forwards`**): `from { opacity: 1; clip-path: inset(0 0 0 0); } to { opacity: 0; clip-path: inset(48% 0 48% 0); }` (unmounted after `320ms`, or `10ms` when reduced).
+- **Exact Live Copy Strings (`PROMPTS[2]` in `scroll-prompt-lab.html`):**
+  - Index eyebrow (`.lp-sub`): **`MOTION`** (`--font-mono`, `9.5px`, `letter-spacing: 0.04em`, uppercase, `--lomus-muted`)
+  - Headline (`.lp-copy`): **`Short on time? Keep the page still.`** (`--font-sans`, `12.5px`, `line-height: 1.38`, `--lomus-ink`)
+  - Embedded `03A` primary button (`[data-prompt-toggle]`): **`Go still`** (`aria-label="Turn on reduced motion (Go still)"`, live `03A` wave SVG `stroke-width="1.5"`)
+  - Dismiss button (`.lp-dismiss`, `[data-prompt-dismiss]`): **`Keep moving`** (`min-width: 32px; height: 32px; padding: 0 7px; border: 1px solid transparent;`, `aria-label="Keep moving and dismiss"`)
+  - *(Note: the static mini anatomy preview inside `scroll-prompt-lab.html`'s gallery card abbreviated the headline to `"Short on time? Stay still."`; production uses the **live** `PROMPTS` strings verbatim above.)*
+- **Auto-Dismiss Countdown Hairline Bar:**
+  - `.lp-progress`: `position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--lomus-border); pointer-events: none;`
+  - `.lp-progress > i`: `display: block; height: 100%; width: 100%; background: var(--lomus-cobalt); transform-origin: left center; will-change: transform;`
+  - Offer duration: **`9000ms`** (`dt` clamped to `[0, 80]` ms per tick; scales via `scaleX(remainingMs / totalMs)`).
+  - **Pause on hover/focus:** pauses on `mouseenter` and `focusin`; resumes on `mouseleave` and `focusout` (when `!el.contains(e.relatedTarget)`).
+  - Expiring unhandled closes with `markDismissed: true` (sets `sessionStorage["lomus-scroll-prompt-seen"] = "1"`).
+- **Non-Blocking Accessibility:**
+  - Wrapper `#livePromptRoot`: `position: fixed; inset: 0; pointer-events: none; z-index: 88; aria-live="polite";`
+  - Card: `<aside class="lp lp-04c" role="status" aria-live="polite" data-prompt-code="04C">` with `pointer-events: auto`.
+  - Non-modal, no backdrop, **never steals focus**, **never blocks scrolling**.
+- **Mobile `390px` Responsive Rule:**
+  - `width: min(302px, calc(100vw - 24px))` anchored `left: 16px` (`318px` right edge — clears `390px` viewport cleanly with `72px` right margin; on ultra-narrow viewports `< 342px`, shift `left: 12px` for symmetric `12px` gutters).
+  - Action row uses `display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;` so `Go still` and `Keep moving` never collide or clip.
+
+---
+
+### 6. `ACK-1` · Calm In-Place Confirmation + Undo
+
+- **Trigger:** User clicks `Go still` inside `04C`.
+- **State Transition:**
+  1. Call `applyMotion("reduced", "MANUAL", { fromPrompt: true })` → sets `<html data-motion="reduced">`, persists `localStorage["lomus-motion"] = "reduced"`, clears any active `02E` overlays, updates footer `03A` to flatline (`MOTION · STILL`), and triggers the `3200ms` cobalt footer sync note (`"Still mode on · Lives here"`).
+  2. Set `sessionStorage["lomus-scroll-prompt-seen"] = "1"`.
+  3. Replace card content in place with `.lp-04c.is-ack`.
+- **Flattened Specimen Strip Style (`.lp-04c.is-ack`):**
+  - `gap: 6px; padding: 9px 12px 11px;` (keeps `.corner-notch` and `.lp-progress` countdown bar).
+  - Static flatline SVG: `viewBox="0 0 58 18"`, `width: 42px; height: 16px; flex-shrink: 0;`, `<path d="M 1 9 H 57" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.6" stroke-linecap="square" vector-effect="non-scaling-stroke"/>`.
+- **Exact Copy & Controls:**
+  - Message: **`STILL · Toggle anytime in footer`** (`font-size: 12px`, `var(--lomus-ink)`).
+  - Undo button (`.lp-undo`, `[data-prompt-undo]`): **`Undo`** (`height: 32px; padding: 0 10px; --font-mono 9.5px / 500 / 0.05em uppercase; color: var(--lomus-cobalt); border: 1px solid var(--lomus-cobalt); background: var(--lomus-cobalt-soft);`, hover swaps to `--lomus-accent-bg` / `--lomus-accent-fg`; `aria-label="Undo reduced motion and restore full motion"`).
+- **Hold Duration & Hover/Focus Pause:** **`2800ms`** (`ACK-1.holdMs = 2800`); pauses countdown on hover/focus identically to the offer phase.
+- **`Undo` Behavior:** Calls `applyMotion("full", "DEFAULT", { fromPrompt: true })` (sets `<html data-motion="full">`, removes `localStorage["lomus-motion"]`, restores footer `03A` wave + `MOTION · LIVE`, triggers `3200ms` footer sync note **`"Restored · Lives here"`**), and immediately unmounts the prompt.
+  - *Implementation nuance:* If the user's OS has `prefers-reduced-motion: reduce`, removing `localStorage["lomus-motion"]` restores full motion for the current session and reverts to OS-reduced on next reload — intentional in the lab; preserve or explicitly decide in `#155` if session-long `"full"` override is preferred.
+- **Retraction:** When `2800ms` expires, retracts back into the horizontal seam via `.is-exiting` (`lp04cOut`: `280ms var(--ease-settle)`, or `10ms` when reduced) and empties `#livePromptRoot`.
+
+---
+
+### 7. `Balanced` Rough-Scroll Detection Heuristic (Verbatim)
+
+Extracted verbatim from `PRESETS.balanced` and `processScrollDelta()` in [`archive/scroll-prompt-lab.html`](./archive/scroll-prompt-lab.html):
+
+```js
+const STORAGE_KEY = "lomus-motion";
+const SESSION_SEEN_KEY = "lomus-scroll-prompt-seen";
+
+const BALANCED = {
+  label: "Balanced",
+  windowMs: 1800,         // rolling time window (ms)
+  burstVel: 1900,         // minimum velocity (px/s) for a flick burst
+  minBurstDelta: 150,     // burst gate uses minBurstDelta * 0.45 = 67.5px
+  reversalMinDelta: 65,   // prior direction travel >= 65px; opposite step >= 65 * 0.45 = 29.25px
+  pointsPerBurst: 30,     // score per counted burst in window
+  pointsPerReversal: 38,  // score per counted reversal in window
+  singleGlideCap: 68,     // monotonic glide (0 reversals) capped below threshold
+  threshold: 100          // triggers prompt when score >= 100
+};
+```
+
+#### Reference Pseudocode
+
+```js
+// Scroll listener MUST be { passive: true }
+function onScroll() {
+  const now = performance.now();
+  const y = window.scrollY;
+  const dy = y - lastY;
+  const dt = now - lastT;
+  lastY = y;
+  lastT = now;
+
+  if (now < programmaticIgnoreUntil) return; // anchor jumps ignore for +1100ms
+  processScrollDelta(dy, dt, now);
+}
+
+function processScrollDelta(dy, dtMs, now) {
+  if (Math.abs(dy) < 2) return;
+  const dt = Math.max(8, dtMs);
+  const vel = (Math.abs(dy) / dt) * 1000;
+  speed = vel;
+
+  const dir = dy > 0 ? 1 : -1;
+  if (lastDir === dir) {
+    lastDirDelta += Math.abs(dy);
+  } else {
+    if (
+      lastDir !== 0 &&
+      lastDirDelta >= BALANCED.reversalMinDelta &&
+      Math.abs(dy) >= BALANCED.reversalMinDelta * 0.45
+    ) {
+      reversals.push({ t: now });
+    }
+    lastDir = dir;
+    lastDirDelta = Math.abs(dy);
+  }
+
+  const isBurst =
+    vel >= BALANCED.burstVel &&
+    Math.abs(dy) >= BALANCED.minBurstDelta * 0.45;
+  if (isBurst && now - lastBurstTime >= 95) {
+    bursts.push({ t: now, dir });
+    lastBurstTime = now;
+  }
+
+  evaluateHeuristic(now);
+}
+
+function evaluateHeuristic(now) {
+  const cutoff = now - BALANCED.windowMs;
+  bursts = bursts.filter((b) => b.t >= cutoff);
+  reversals = reversals.filter((r) => r.t >= cutoff);
+
+  let rawScore =
+    bursts.length * BALANCED.pointsPerBurst +
+    reversals.length * BALANCED.pointsPerReversal;
+
+  // False-positive guard: single smooth monotonic glide cannot trigger
+  if (reversals.length === 0) {
+    rawScore = Math.min(rawScore, BALANCED.singleGlideCap);
+  }
+  score = Math.min(100, rawScore);
+
+  if (score >= BALANCED.threshold && isArmed()) {
+    sessionStorage.setItem(SESSION_SEEN_KEY, "1"); // max 1x/session
+    mountPrompt04C();
+  }
+}
+
+// Eligibility gates: ALL must pass
+function isArmed() {
+  if (activePrompt) return false;                                 // already visible
+  if (document.documentElement.dataset.motion === "reduced") return false; // already reduced
+  if (localStorage.getItem(STORAGE_KEY) !== null) return false;   // manual override exists
+  if (sessionStorage.getItem(SESSION_SEEN_KEY) === "1") return false; // max 1x/session
+  return true;
+}
+
+// Anchor / programmatic jump guard
+document.querySelectorAll('a[href^="#"]').forEach((a) => {
+  a.addEventListener("click", () => {
+    programmaticIgnoreUntil = performance.now() + 1100;
+  });
+});
+
+// Idle decay (inside rAF when now - lastT > 160ms):
+// speed *= 0.86; if (speed < 8) speed = 0; prune bursts/reversals to now - 1800.
+```
+
+---
+
+### 8. Ground-Truth Visual Captures & Archived Reference Labs
+
+Stored in [`captures/`](./captures/):
+
+- [`captures/prompt-04c-live.png`](./captures/prompt-04c-live.png) — Mono Dark · **live `04C` Pinch-Corner Specimen Card** anchored bottom-left with `05D-0` cobalt corner notch, live `03A` wave, `Go still` / `Keep moving`, and countdown hairline bar.
+- [`captures/prompt-ack-1-reduced.png`](./captures/prompt-ack-1-reduced.png) — Mono Dark · **live `ACK-1` confirmation strip** (`flatline` + message + `Undo` + countdown bar). *(Captured while `04A` was active in the lab; `04C`'s `ACK-1` strip uses the same flatline + `Undo` pattern plus `04C`'s corner notch and `"STILL · Toggle anytime in footer"` copy.)*
+- [`captures/toggle-01f-03a-light-cobalt.png`](./captures/toggle-01f-03a-light-cobalt.png) — Mono Light + solid Cobalt Band (`#0755b5` / `#f4f2e8` ink) · **`01F` Braided Bus Rocker** in header (`LT` active) and **`03A` footer control** with cobalt sync dot.
+- [`captures/prompt-mobile-390.png`](./captures/prompt-mobile-390.png) — Mobile `390px` layout verification showing `01F` in the `65px` mobile header and bottom-inset prompt behavior. *(Captured while `04A` was active in the lab; `04C` shares the exact `calc(100vw - 24px)` responsive width cap and wrapped action row.)*
+
+Archived exploratory labs (reference only — **do not implement unpicked options**):
+
+- [`archive/scroll-prompt-lab.html`](./archive/scroll-prompt-lab.html) — Latest integrated reference lab (`01F` + `02E` + `03A` + `04C` + `ACK-1` + `Balanced`, zero keybind).
+- [`archive/toggle-motion-lab.html`](./archive/toggle-motion-lab.html) — Earlier 19-option toggle/transition/footer-control comparison lab (contains superseded `Shift+M` keybind — **ignored**).
+
+---
+
+### 9. Production Implementation Rule
+
+`archive/scroll-prompt-lab.html` and `archive/toggle-motion-lab.html` specify exact **geometry, visuals, copy, timings, state machine, and heuristics** — production `web/` implements them cleanly using the locked stack (`#154`) with proper lifecycle cleanup, zero global un-cleaned `rAF`/timer leaks, zero FOUC `<head>` theme script, and strict adherence to `data-motion="reduced"`. Do **not** copy-paste lab `<script>` blocks verbatim.
+
+---
+
+### 10. Rejected / Do-Not-Implement List
+
+Future agents **MUST NOT** implement or reintroduce any of the following:
+
+- **Rejected Theme Toggles:** `01A`, `01B`, `01C`, `01D`, `01E`, `01G`
+- **Rejected Page Transitions:** `02A`, `02B`, `02C`, `02D`, `02F`
+- **Rejected Footer Motion Controls:** `03B`, `03C`, `03D`, `03E`, `03F`
+- **Rejected Rough-Scroll Prompts:** `04A`, `04B`, `04D`, `04E`, `04F`
+- **Rejected Acknowledgment Styles:** `ACK-2`, `ACK-3`
+- **Rejected Default Sensitivity Presets:** `Strict` and `Sensitive` as defaults *(default is strictly **`Balanced`**)*
+- **Rejected Keyboard Shortcuts:** **`Shift+M`** and **any other keyboard shortcut** for toggling motion

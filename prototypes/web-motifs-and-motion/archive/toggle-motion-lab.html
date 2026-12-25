@@ -1,0 +1,3448 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-surface="dark" data-motion="full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lomus — Theme Toggle &amp; Quiet Motion Lab</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='%230755b5'%3E%3Cpath d='M19 13L27 13A8 8 0 0 1 35 21L35 46C35 55 40 57 44.5 52C48 48.2 51.2 46.5 55 46.5A5 5 0 0 1 60 51.5L60 62A26 26 0 0 1 34 88L24 88A13 13 0 0 1 11 75L11 21A8 8 0 0 1 19 13Z'/%3E%3Cpath d='M60 62L82 62A7 7 0 0 1 89 69L89 81A7 7 0 0 1 82 88L67 88A7 7 0 0 1 60 81L60 62Z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700&family=Funnel+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Geist+Pixel:wght@400&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    /* =====================================================================
+       LOMUS — THEME TOGGLE & QUIET MOTION LAB
+       Locked: Archival Hi-Fi · 04 Tangent Keystones & Quarter-Arcs
+       Zero shadows · Zero blur · Zero glows · Zero bounce · 1px hairlines
+       ===================================================================== */
+    :root {
+      --font-display: "Funnel Display", system-ui, -apple-system, sans-serif;
+      --font-sans: "Funnel Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+      --font-pixel: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
+
+      --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-roll: cubic-bezier(0.32, 0, 0.16, 1);
+      --ease-trace: cubic-bezier(0.65, 0, 0.35, 1);
+
+      /* Locked Header Heights */
+      --header-h: 49px;
+      --labbar-h: 38px;
+      --summary-h: 50px;
+
+      /* Mono Dark (Default) */
+      color-scheme: dark;
+      --lomus-bg: #0b0e14;
+      --lomus-surface: #121722;
+      --lomus-surface-alt: #181f2d;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: #98a3b3;
+      --lomus-border: rgba(244, 242, 232, 0.16);
+      --lomus-border-strong: rgba(244, 242, 232, 0.46);
+      --lomus-cobalt: #559bff;
+      --lomus-cobalt-muted: #6c98cc;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0b0e14;
+      --lomus-accent-bg: #559bff;
+      --lomus-accent-fg: #0b0e14;
+      --lomus-guide: rgba(244, 242, 232, 0.22);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.055);
+      --lomus-cobalt-soft: rgba(85, 155, 255, 0.14);
+      --lomus-focus: #559bff;
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --lomus-bg: #f4f2e8;
+      --lomus-surface: #faf8f1;
+      --lomus-surface-alt: #ece9dc;
+      --lomus-ink: #11151b;
+      --lomus-muted: #505863;
+      --lomus-border: rgba(17, 21, 27, 0.16);
+      --lomus-border-strong: rgba(17, 21, 27, 0.44);
+      --lomus-cobalt: #0755b5;
+      --lomus-cobalt-muted: #326daa;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+      --lomus-btn-bg: #11151b;
+      --lomus-btn-fg: #f4f2e8;
+      --lomus-accent-bg: #0755b5;
+      --lomus-accent-fg: #f4f2e8;
+      --lomus-guide: rgba(17, 21, 27, 0.20);
+      --lomus-soft-fill: rgba(17, 21, 27, 0.05);
+      --lomus-cobalt-soft: rgba(7, 85, 181, 0.10);
+      --lomus-focus: #0755b5;
+    }
+
+    /* Locked Cobalt Band scope — solid #0755b5 + solid #f4f2e8 ink, NEVER dimmed */
+    [data-surface="cobalt"] {
+      --lomus-bg: #0755b5;
+      --lomus-surface: #0755b5;
+      --lomus-surface-alt: #06499e;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: #f4f2e8;
+      --lomus-border: rgba(244, 242, 232, 0.30);
+      --lomus-border-strong: rgba(244, 242, 232, 0.72);
+      --lomus-cobalt: #f4f2e8;
+      --lomus-cobalt-muted: #f4f2e8;
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0755b5;
+      --lomus-accent-bg: #f4f2e8;
+      --lomus-accent-fg: #0755b5;
+      --lomus-guide: rgba(244, 242, 232, 0.34);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.12);
+      --lomus-cobalt-soft: rgba(244, 242, 232, 0.18);
+      --lomus-focus: #f4f2e8;
+      background: var(--lomus-cobalt-band);
+      color: var(--lomus-cobalt-ink);
+    }
+
+    /* Tablet & Mobile locked header heights */
+    @media (min-width: 768px) and (max-width: 1023px) {
+      :root { --header-h: 81px; }
+    }
+    @media (max-width: 767px) {
+      :root { --header-h: 65px; }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: calc(var(--header-h) + var(--labbar-h) + 12px);
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    html[data-motion="reduced"] { scroll-behavior: auto; }
+
+    body {
+      margin: 0;
+      padding-bottom: calc(var(--summary-h) + 20px);
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      overflow-x: hidden;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      color: var(--lomus-ink);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--lomus-focus);
+      outline-offset: 2px;
+      z-index: 10;
+    }
+
+    html[data-motion="reduced"] *,
+    html[data-motion="reduced"] *::before,
+    html[data-motion="reduced"] *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      transition-delay: 0ms !important;
+    }
+
+    /* =====================================================================
+       VIEW TRANSITIONS — 02A / 02B / 02C / 02E
+       ===================================================================== */
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+      display: block;
+    }
+    ::view-transition-old(root) { z-index: 1; }
+    ::view-transition-new(root) { z-index: 2; }
+
+    /* Transient geometric transition overlay layer (strictly pointer-events: none) */
+    #vtOverlayLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .vt-blade {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: var(--lomus-cobalt);
+      will-change: transform;
+    }
+
+    .vt-ring {
+      position: fixed;
+      border: 1px solid var(--lomus-cobalt);
+      border-radius: 9999px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      will-change: width, height, opacity;
+    }
+
+    .vt-seam-edge {
+      position: fixed;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: var(--lomus-cobalt);
+      will-change: transform, opacity;
+    }
+
+    .vt-louver {
+      position: fixed;
+      left: 0;
+      right: 0;
+      will-change: transform;
+      display: block;
+    }
+    .vt-louver-edge {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      width: 1px;
+      background: var(--lomus-cobalt);
+    }
+
+    /* =====================================================================
+       TYPOGRAPHY & SHARED CHROME
+       ===================================================================== */
+    .font-display { font-family: var(--font-display); }
+    .font-mono { font-family: var(--font-mono); }
+    .font-pixel { font-family: var(--font-pixel); font-variant-numeric: tabular-nums; }
+
+    .mono-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      line-height: 1.25;
+    }
+
+    .shell {
+      max-width: 1360px;
+      margin: 0 auto;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 20px;
+      padding: 0 7px;
+      border: 1px solid var(--lomus-border);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      line-height: 1;
+    }
+    .tag--accent {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+    }
+    .tag--solid {
+      border-color: var(--lomus-accent-bg);
+      background: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .mini-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 11px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .mini-btn:hover {
+      border-color: var(--lomus-border-strong);
+      background: var(--lomus-surface-alt);
+    }
+    .mini-btn[aria-pressed="true"] {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .ctrl-btn:hover {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+    }
+    .ctrl-btn--primary {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border-color: var(--lomus-btn-bg);
+    }
+    .ctrl-btn--primary:hover {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .pick-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 11px;
+      border: 1px solid var(--lomus-border-strong);
+      background: transparent;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .pick-btn:hover {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+    }
+    .pick-btn[aria-pressed="true"] {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    /* Corner ticks */
+    .tick {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      pointer-events: none;
+      opacity: 0.45;
+    }
+    .tick::before, .tick::after {
+      content: "";
+      position: absolute;
+      background: var(--lomus-border-strong);
+    }
+    .tick::before { width: 7px; height: 1px; top: 3px; left: 0; }
+    .tick::after { width: 1px; height: 7px; left: 3px; top: 0; }
+    .tick-tl { top: 8px; left: 8px; }
+    .tick-tr { top: 8px; right: 8px; }
+    .tick-bl { bottom: 8px; left: 8px; }
+    .tick-br { bottom: 8px; right: 8px; }
+
+    /* =====================================================================
+       STICKY REPLICA HEADER (49px desktop · 81px tablet · 65px mobile)
+       ===================================================================== */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 80;
+      height: var(--header-h);
+      background: var(--lomus-surface);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .site-header-inner {
+      max-width: 1360px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-shrink: 0;
+    }
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      color: var(--lomus-cobalt);
+      display: block;
+      flex-shrink: 0;
+    }
+    .brand-wordmark {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.036em;
+      line-height: 1;
+      color: var(--lomus-ink);
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-width: 0;
+    }
+    .header-nav {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .header-nav a {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--lomus-muted);
+      transition: color 150ms var(--ease-roll);
+      white-space: nowrap;
+    }
+    .header-nav a:hover { color: var(--lomus-ink); }
+    .header-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--lomus-border);
+      flex-shrink: 0;
+    }
+    #headerToggleMount {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+
+    @media (min-width: 768px) and (max-width: 1023px) {
+      .site-header-inner { padding: 0 20px; }
+      .brand-mark { width: 25px; height: 25px; }
+      .brand-wordmark { font-size: 21px; }
+    }
+    @media (max-width: 767px) {
+      .site-header-inner { padding: 0 12px; gap: 8px; }
+      .header-nav, .header-sep { display: none; }
+      .brand-wordmark { font-size: 18px; }
+    }
+
+    /* Lab Control Bar (compact below sticky header) */
+    .lab-bar {
+      position: sticky;
+      top: var(--header-h);
+      z-index: 75;
+      min-height: var(--labbar-h);
+      background: var(--lomus-bg);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .lab-bar-inner {
+      max-width: 1360px;
+      min-height: var(--labbar-h);
+      margin: 0 auto;
+      padding: 4px 20px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .lab-jumps {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .lab-jump {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      transition: color 150ms var(--ease-roll);
+      white-space: nowrap;
+    }
+    .lab-jump:hover { color: var(--lomus-ink); }
+    .lab-jump .jnum {
+      font-family: var(--font-pixel);
+      font-size: 14px;
+      color: var(--lomus-cobalt);
+      line-height: 1;
+    }
+    .lab-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .lab-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 8px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .lab-chip b { color: var(--lomus-cobalt); font-weight: 500; }
+    .lab-action {
+      height: 24px;
+      padding: 0 9px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: border-color 150ms var(--ease-roll), color 150ms var(--ease-roll), background 150ms var(--ease-roll);
+    }
+    .lab-action:hover {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+    }
+
+    @media (max-width: 767px) {
+      .lab-bar { position: relative; top: 0; }
+      .lab-bar-inner { padding: 8px 12px; gap: 8px; }
+      .lab-jumps { gap: 10px; }
+      .lab-tools { width: 100%; justify-content: flex-start; }
+    }
+
+    /* =====================================================================
+       INTRO BAND
+       ===================================================================== */
+    .intro-band {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+    .intro-left {
+      padding: 28px 24px 24px;
+      border-right: 1px solid var(--lomus-border);
+    }
+    .intro-h1 {
+      margin: 8px 0 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.7rem, 2.9vw, 2.45rem);
+      font-weight: 500;
+      letter-spacing: -0.034em;
+      line-height: 1.05;
+      color: var(--lomus-ink);
+    }
+    .intro-h1 span { color: var(--lomus-cobalt); }
+    .intro-lede {
+      margin: 12px 0 0;
+      font-size: 13.5px;
+      line-height: 1.56;
+      color: var(--lomus-muted);
+      max-width: 60ch;
+    }
+    .intro-right {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .intro-meta {
+      padding: 14px 16px;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+    }
+    .intro-meta:nth-child(2n) { border-right: 0; }
+    .intro-meta:nth-child(n+3) { border-bottom: 0; }
+    .intro-meta-v {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--lomus-ink);
+    }
+    .intro-meta-v b { color: var(--lomus-cobalt); font-weight: 500; }
+
+    @media (max-width: 960px) {
+      .intro-band { grid-template-columns: 1fr; }
+      .intro-left { border-right: 0; border-bottom: 1px solid var(--lomus-border); padding: 22px 18px; }
+    }
+
+    /* =====================================================================
+       SECTION HEADERS & GRIDS
+       ===================================================================== */
+    .lab-section { border-bottom: 1px solid var(--lomus-border); }
+
+    .sec-head {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .sec-head-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .sec-num {
+      font-family: var(--font-pixel);
+      font-size: 36px;
+      line-height: 0.88;
+      color: var(--lomus-cobalt);
+      flex-shrink: 0;
+    }
+    .sec-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: var(--lomus-ink);
+    }
+    .sec-sub {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--lomus-muted);
+    }
+    .sec-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .opt-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      min-width: 0;
+    }
+    .grid-3 .opt-card:nth-child(3n) { border-right: 0; }
+    .grid-2 .opt-card:nth-child(2n) { border-right: 0; }
+    .opt-card.span-all {
+      grid-column: 1 / -1;
+      border-right: 0;
+    }
+    .opt-card.is-picked::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--lomus-cobalt);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .opt-head {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .opt-id-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .opt-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--lomus-cobalt);
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+    .opt-name {
+      font-family: var(--font-display);
+      font-size: 14.5px;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .opt-stage {
+      position: relative;
+      padding: 28px 20px;
+      background: var(--lomus-surface-alt);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      min-height: 136px;
+      flex: 1;
+      overflow: hidden;
+    }
+    /* Subtle true-scale 49px header height datum guide behind 01* toggles */
+    .header-datum-band {
+      width: 100%;
+      max-width: 280px;
+      height: 49px;
+      border-top: 1px dashed var(--lomus-border);
+      border-bottom: 1px dashed var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .header-datum-band::after {
+      content: "49PX";
+      position: absolute;
+      right: 0;
+      bottom: 2px;
+      font-family: var(--font-mono);
+      font-size: 8px;
+      letter-spacing: 0.06em;
+      color: var(--lomus-muted);
+      opacity: 0.6;
+      pointer-events: none;
+    }
+    .header-datum-band--wide { max-width: 340px; }
+
+    .opt-foot {
+      padding: 12px 14px;
+      border-top: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .opt-desc {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--lomus-muted);
+    }
+    .opt-spec {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--lomus-border);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+    }
+    .opt-spec b { color: var(--lomus-ink); font-weight: 500; }
+    .opt-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .opt-01g-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      width: 100%;
+    }
+    .opt-01g-layout .opt-stage {
+      border-right: 1px solid var(--lomus-border);
+      min-height: 120px;
+    }
+    .opt-01g-layout .opt-foot {
+      border-top: 0;
+      justify-content: center;
+    }
+
+    @media (max-width: 1080px) {
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 .opt-card:nth-child(3n) { border-right: 1px solid var(--lomus-border); }
+      .grid-3 .opt-card:nth-child(2n) { border-right: 0; }
+      .opt-01g-layout { grid-template-columns: 1fr; }
+      .opt-01g-layout .opt-stage { border-right: 0; border-bottom: 1px solid var(--lomus-border); }
+    }
+    @media (max-width: 720px) {
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .grid-3 .opt-card, .grid-2 .opt-card { border-right: 0; }
+      .grid-3 .opt-card:nth-child(3n) { border-right: 0; }
+      .sec-head { padding: 14px 16px; }
+    }
+
+    /* =====================================================================
+       SECTION 01 — SEVEN BESPOKE THEME TOGGLES (01A .. 01G)
+       Every toggle is a real <button> with >= 36px hit target
+       ===================================================================== */
+    .lm-tg {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--lomus-ink);
+      user-select: none;
+      vertical-align: middle;
+      transition: color 180ms var(--ease-roll), border-color 180ms var(--ease-roll), background 180ms var(--ease-roll), transform 90ms var(--ease-settle);
+    }
+    .lm-tg:active { transform: scale(0.975); }
+
+    /* Shared micro-context label under card preview */
+    .tg-scale-note {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+    }
+
+    /* 01A · Quarter-Arc Keystone Dial */
+    .tg-01a {
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+    }
+    .tg-01a:hover { border-color: var(--lomus-cobalt); }
+    .tg-01a svg {
+      width: 24px;
+      height: 24px;
+      display: block;
+      overflow: visible;
+    }
+    .tg-01a .arc-rotor {
+      transform-origin: 18px 18px;
+      transition: transform 380ms var(--ease-settle);
+    }
+    html[data-theme="dark"] .tg-01a .arc-rotor { transform: rotate(0deg); }
+    html[data-theme="light"] .tg-01a .arc-rotor { transform: rotate(90deg); }
+    .tg-01a .arc-detent {
+      opacity: 0;
+      transition: opacity 260ms var(--ease-roll);
+    }
+    .tg-01a:hover .arc-detent { opacity: 0.5; }
+    .tg-01a.is-pulsing .arc-detent {
+      animation: tgDetentFlash 320ms var(--ease-settle) forwards;
+    }
+    @keyframes tgDetentFlash {
+      0% { opacity: 1; transform: scale(0.96); }
+      100% { opacity: 0; transform: scale(1.06); }
+    }
+    .tg-01a .corner-tick {
+      transition: transform 200ms var(--ease-settle);
+    }
+    .tg-01a:hover .corner-tick-tl { transform: translate(1px, 1px); }
+    .tg-01a:hover .corner-tick-br { transform: translate(-1px, -1px); }
+
+    /* 01B · Dual-Ear Pinch Aperture */
+    .tg-01b {
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+    }
+    .tg-01b:hover { border-color: var(--lomus-cobalt); }
+    .tg-01b svg { width: 26px; height: 26px; display: block; overflow: visible; }
+    .tg-01b .ear-top,
+    .tg-01b .ear-bot {
+      transition: transform 280ms var(--ease-settle), fill 220ms var(--ease-roll), stroke 220ms var(--ease-roll);
+    }
+    .tg-01b:hover .ear-top { transform: translateY(1.4px); }
+    .tg-01b:hover .ear-bot { transform: translateY(-1.4px); }
+    .tg-01b .pinch-dot {
+      transition: transform 260ms var(--ease-settle), fill 220ms var(--ease-roll);
+      transform-origin: 18px 18px;
+    }
+    html[data-theme="dark"] .tg-01b .ear-top { fill: var(--lomus-ink); stroke: var(--lomus-ink); }
+    html[data-theme="dark"] .tg-01b .ear-bot { fill: transparent; stroke: var(--lomus-ink); }
+    html[data-theme="light"] .tg-01b .ear-top { fill: transparent; stroke: var(--lomus-ink); }
+    html[data-theme="light"] .tg-01b .ear-bot { fill: var(--lomus-ink); stroke: var(--lomus-ink); }
+    .tg-01b.is-clamping .ear-top { animation: earClampTop 340ms var(--ease-settle); }
+    .tg-01b.is-clamping .ear-bot { animation: earClampBot 340ms var(--ease-settle); }
+    .tg-01b.is-clamping .pinch-dot { animation: pinchDotPop 340ms var(--ease-settle); }
+    @keyframes earClampTop {
+      0% { transform: translateY(0); }
+      42% { transform: translateY(5px); }
+      100% { transform: translateY(0); }
+    }
+    @keyframes earClampBot {
+      0% { transform: translateY(0); }
+      42% { transform: translateY(-5px); }
+      100% { transform: translateY(0); }
+    }
+    @keyframes pinchDotPop {
+      0% { transform: scale(1); }
+      42% { transform: scale(1.55); }
+      100% { transform: scale(1); }
+    }
+
+    /* 01C · Conduit Polarity Gate (micro-labeled hardware + 05D-0 perimeter trace) */
+    .tg-01c {
+      height: 36px;
+      min-width: 112px;
+      padding: 0 11px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      gap: 9px;
+      justify-content: space-between;
+      isolation: isolate;
+    }
+    .tg-01c .perim {
+      position: absolute;
+      inset: -1px;
+      width: calc(100% + 2px);
+      height: calc(100% + 2px);
+      pointer-events: none;
+      overflow: visible;
+    }
+    .tg-01c .perim-stroke {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 50 100;
+      stroke-dashoffset: 50;
+      opacity: 0;
+      transition: stroke-dashoffset 440ms var(--ease-trace), opacity 180ms var(--ease-roll);
+    }
+    .tg-01c:hover .perim-stroke,
+    .tg-01c:focus-visible .perim-stroke {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    .tg-01c .gate-lbl {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      line-height: 1;
+      min-width: 34px;
+      text-align: left;
+    }
+    .tg-01c .gate-lbl::after { content: "DARK"; }
+    html[data-theme="light"] .tg-01c .gate-lbl::after { content: "LIGHT"; }
+    .tg-01c .gate-track {
+      position: relative;
+      width: 34px;
+      height: 14px;
+      border-top: 1px solid var(--lomus-border-strong);
+      border-bottom: 1px solid var(--lomus-border-strong);
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .tg-01c .gate-track::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 1px;
+      background: var(--lomus-guide);
+    }
+    .tg-01c .gate-block {
+      position: relative;
+      z-index: 2;
+      width: 10px;
+      height: 10px;
+      background: var(--lomus-cobalt);
+      transition: transform 280ms var(--ease-settle);
+    }
+    html[data-theme="dark"] .tg-01c .gate-block { transform: translateX(1px); }
+    html[data-theme="light"] .tg-01c .gate-block { transform: translateX(23px); }
+    .tg-01c:hover .gate-block { background: var(--lomus-ink); }
+
+    /* 01D · Split Specimen Chip (Geist Pixel 01/02 + flat-plane scaleX wipe) */
+    .tg-01d {
+      height: 36px;
+      min-width: 84px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      padding: 0 14px 0 6px;
+      gap: 9px;
+      overflow: hidden;
+    }
+    .tg-01d:hover { border-color: var(--lomus-cobalt); }
+    .tg-01d .chip-plate {
+      position: relative;
+      width: 24px;
+      height: 22px;
+      border: 1px solid var(--lomus-border-strong);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      overflow: hidden;
+      flex-shrink: 0;
+      transform-origin: center center;
+    }
+    html[data-theme="dark"] .tg-01d .chip-l { background: var(--lomus-ink); }
+    html[data-theme="dark"] .tg-01d .chip-r { background: var(--lomus-cobalt); }
+    html[data-theme="light"] .tg-01d .chip-l { background: var(--lomus-cobalt); }
+    html[data-theme="light"] .tg-01d .chip-r { background: var(--lomus-ink); }
+    .tg-01d.is-wiping .chip-plate {
+      animation: flatScaleXWipe 300ms var(--ease-settle);
+    }
+    @keyframes flatScaleXWipe {
+      0% { transform: scaleX(1); }
+      45% { transform: scaleX(0.06); }
+      100% { transform: scaleX(1); }
+    }
+    .tg-01d .chip-idx {
+      font-family: var(--font-pixel);
+      font-size: 15px;
+      line-height: 1;
+      color: var(--lomus-ink);
+      min-width: 18px;
+      text-align: center;
+    }
+    .tg-01d .chip-idx::after { content: "01"; }
+    html[data-theme="light"] .tg-01d .chip-idx::after { content: "02"; }
+    .tg-01d .chip-notch {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 7px;
+      height: 7px;
+      color: var(--lomus-cobalt);
+      transition: transform 280ms var(--ease-settle);
+    }
+    .tg-01d:hover .chip-notch { transform: rotate(90deg); }
+
+    /* 01E · Shutter Blade Iris */
+    .tg-01e {
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+    }
+    .tg-01e:hover { border-color: var(--lomus-cobalt); }
+    .tg-01e svg { width: 26px; height: 26px; display: block; overflow: visible; }
+    .tg-01e .blade-group {
+      transform-origin: 18px 18px;
+      transition: transform 400ms var(--ease-settle);
+    }
+    html[data-theme="dark"] .tg-01e .blade-group { transform: rotate(0deg); }
+    html[data-theme="light"] .tg-01e .blade-group { transform: rotate(180deg); }
+    html[data-theme="dark"] .tg-01e:hover .blade-group { transform: rotate(14deg); }
+    html[data-theme="light"] .tg-01e:hover .blade-group { transform: rotate(194deg); }
+    .tg-01e .iris-dot {
+      transform-origin: 18px 18px;
+      transition: transform 280ms var(--ease-settle);
+    }
+    .tg-01e.is-pulsing .iris-dot {
+      animation: irisDotDetent 340ms var(--ease-settle);
+    }
+    @keyframes irisDotDetent {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.65); }
+      100% { transform: scale(1); }
+    }
+
+    /* 01F · Braided Bus Rocker (LT / DK + 90° elbow SVG node) */
+    .tg-01f {
+      height: 36px;
+      min-width: 98px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      gap: 6px;
+    }
+    .tg-01f:hover { border-color: var(--lomus-cobalt); }
+    .tg-01f .bus-lbl {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      line-height: 1;
+      transition: color 180ms var(--ease-roll);
+    }
+    html[data-theme="dark"] .tg-01f .bus-lt { color: var(--lomus-muted); }
+    html[data-theme="dark"] .tg-01f .bus-dk { color: var(--lomus-ink); text-decoration: underline; text-decoration-color: var(--lomus-cobalt); text-underline-offset: 4px; }
+    html[data-theme="light"] .tg-01f .bus-lt { color: var(--lomus-ink); text-decoration: underline; text-decoration-color: var(--lomus-cobalt); text-underline-offset: 4px; }
+    html[data-theme="light"] .tg-01f .bus-dk { color: var(--lomus-muted); }
+    .tg-01f svg { width: 30px; height: 22px; display: block; flex-shrink: 0; }
+    .tg-01f .bus-preview {
+      opacity: 0;
+      transition: opacity 200ms var(--ease-roll);
+    }
+    .tg-01f:hover .bus-preview { opacity: 0.45; }
+    .tg-01f .bus-node {
+      transition: cx 300ms var(--ease-settle), cy 300ms var(--ease-settle);
+    }
+    html[data-theme="light"] .tg-01f .bus-node { cx: 6px; cy: 6px; }
+    html[data-theme="dark"] .tg-01f .bus-node { cx: 24px; cy: 16px; }
+
+    /* 01G · Archival Horizon Rule (precision vernier datum) */
+    .tg-01g {
+      height: 36px;
+      min-width: 112px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      gap: 7px;
+    }
+    .tg-01g--wide { min-width: 240px; padding: 0 16px; gap: 12px; }
+    .tg-01g:hover { border-color: var(--lomus-cobalt); }
+    .tg-01g .hr-lbl {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      line-height: 1;
+      transition: color 180ms var(--ease-roll);
+    }
+    html[data-theme="dark"] .tg-01g .hr-dk { color: var(--lomus-ink); }
+    html[data-theme="dark"] .tg-01g .hr-lt { color: var(--lomus-muted); }
+    html[data-theme="light"] .tg-01g .hr-dk { color: var(--lomus-muted); }
+    html[data-theme="light"] .tg-01g .hr-lt { color: var(--lomus-ink); }
+    .tg-01g .hr-rail {
+      position: relative;
+      flex: 1;
+      min-width: 38px;
+      height: 16px;
+      display: flex;
+      align-items: center;
+    }
+    .tg-01g .hr-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 1px;
+      background: var(--lomus-border-strong);
+    }
+    .tg-01g .hr-ticks {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+    .tg-01g .hr-ticks i {
+      width: 1px;
+      height: 6px;
+      background: var(--lomus-guide);
+      display: block;
+    }
+    .tg-01g .hr-ticks i.maj {
+      height: 10px;
+      background: var(--lomus-border-strong);
+    }
+    .tg-01g .hr-cursor {
+      position: absolute;
+      top: 50%;
+      width: 8px;
+      height: 8px;
+      margin-top: -4px;
+      border: 1.5px solid var(--lomus-cobalt);
+      background: var(--lomus-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: left 260ms var(--ease-roll), height 180ms var(--ease-settle), margin-top 180ms var(--ease-settle);
+    }
+    .tg-01g .hr-cursor::after {
+      content: "";
+      width: 2px;
+      height: 2px;
+      background: var(--lomus-ink);
+    }
+    .tg-01g:hover .hr-cursor {
+      height: 12px;
+      margin-top: -6px;
+    }
+    html[data-theme="dark"] .tg-01g .hr-cursor { left: 0; }
+    html[data-theme="light"] .tg-01g .hr-cursor { left: calc(100% - 8px); }
+
+    /* =====================================================================
+       SECTION 02 — PAGE TRANSITION SCHEMATICS (02A .. 02F)
+       ===================================================================== */
+    .tr-diagram {
+      width: 100%;
+      max-width: 248px;
+      height: 104px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      display: block;
+    }
+    .tr-diagram svg { width: 100%; height: 100%; display: block; }
+
+    /* =====================================================================
+       SECTION 03 — LIVE MOTIF MINI-STAGE + TELEMETRY + 6 FOOTERS
+       ===================================================================== */
+    .mini-stage-wrap {
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface-alt);
+    }
+    .mini-stage-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .mini-tile {
+      padding: 18px 16px;
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      justify-content: space-between;
+      min-height: 168px;
+      background: var(--lomus-bg);
+    }
+    .mini-tile:last-child { border-right: 0; }
+    .mini-tile-canvas {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 4px;
+      background: var(--lomus-surface);
+      border: 1px solid var(--lomus-border);
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Mini 01A+01F grid */
+    .mini-hero-wrap {
+      position: relative;
+      width: 148px;
+      height: 74px;
+    }
+    .mini-hero-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      width: 100%;
+      height: 100%;
+      border-top: 1px solid var(--lomus-border);
+      border-left: 1px solid var(--lomus-border);
+    }
+    .mini-hero-cell {
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+    .mini-hero-cell svg { width: 100%; height: 100%; display: block; }
+    .mini-hero-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Mini 05D-0 button */
+    .lm-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 18px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      user-select: none;
+      cursor: pointer;
+      isolation: isolate;
+      transition: color 180ms var(--ease-roll), background 180ms var(--ease-roll), transform 90ms var(--ease-settle), border-color 180ms var(--ease-roll);
+    }
+    .lm-btn--primary {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border: 1px solid var(--lomus-btn-bg);
+    }
+    .lm-btn--secondary {
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      border: 1px solid var(--lomus-border-strong);
+    }
+    .lm-btn svg.perim {
+      position: absolute;
+      inset: -1px;
+      width: calc(100% + 2px);
+      height: calc(100% + 2px);
+      pointer-events: none;
+      z-index: 2;
+      overflow: visible;
+    }
+    .lm-btn .perim-stroke {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 50 100;
+      stroke-dashoffset: 50;
+      opacity: 0;
+      transition: stroke-dashoffset 440ms var(--ease-trace), opacity 180ms var(--ease-roll);
+    }
+    .lm-btn:hover .perim-stroke,
+    .lm-btn:focus-visible .perim-stroke {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    html[data-motion="reduced"] .lm-btn .perim-stroke {
+      stroke-dasharray: none;
+      stroke-dashoffset: 0;
+      transition: none;
+    }
+    html[data-motion="reduced"] .lm-btn:hover .perim-stroke { opacity: 1; }
+    .lm-btn .corner-notch {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      z-index: 3;
+      color: var(--lomus-cobalt);
+      transition: transform 280ms var(--ease-settle);
+      transform-origin: center;
+    }
+    .lm-btn--primary .corner-notch { color: var(--lomus-btn-fg); }
+    .lm-btn:hover .corner-notch { transform: rotate(90deg); }
+    .lm-btn:active { transform: scale(0.975); }
+    .lm-btn .lbl { position: relative; z-index: 3; pointer-events: none; }
+
+    /* Telemetry Strip */
+    .telemetry-strip {
+      padding: 10px 20px;
+      border-top: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .telemetry-items {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tel-kv {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .tel-kv b { color: var(--lomus-cobalt); font-weight: 500; }
+
+    @media (max-width: 1020px) {
+      .mini-stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mini-tile:nth-child(2n) { border-right: 0; }
+      .mini-tile:nth-child(-n+2) { border-bottom: 1px solid var(--lomus-border); }
+    }
+    @media (max-width: 560px) {
+      .mini-stage-grid { grid-template-columns: 1fr; }
+      .mini-tile { border-right: 0; border-bottom: 1px solid var(--lomus-border); }
+      .mini-tile:last-child { border-bottom: 0; }
+    }
+
+    /* Footer Colophon Replicas (03A .. 03F) */
+    .colophon-stage {
+      padding: 20px 18px;
+      background: var(--lomus-surface-alt);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 126px;
+      flex: 1;
+    }
+    .mini-footer {
+      width: 100%;
+      background: var(--lomus-bg);
+      border-top: 1px solid var(--lomus-border-strong);
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      padding: 13px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+    }
+    .mf-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--lomus-muted);
+    }
+    .mf-links {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .mf-links span {
+      cursor: default;
+      transition: color 150ms var(--ease-roll);
+    }
+
+    /* 03A · Live Conduit Waveform → Flatline */
+    .m-ctrl-03a {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      color: var(--lomus-ink);
+      transition: border-color 160ms var(--ease-roll);
+    }
+    .m-ctrl-03a:hover { border-color: var(--lomus-border); }
+    .m-ctrl-03a svg { width: 58px; height: 18px; display: block; }
+    .m-ctrl-03a .wave-cue {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-cobalt);
+      opacity: 0;
+      transition: opacity 180ms var(--ease-roll);
+      white-space: nowrap;
+    }
+    .m-ctrl-03a:hover .wave-cue,
+    .m-ctrl-03a:focus-visible .wave-cue { opacity: 1; }
+
+    /* 03B · Archival Colophon Spec Row */
+    .m-ctrl-03b {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 4px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      border-bottom: 1px solid transparent;
+      transition: color 150ms var(--ease-roll), border-color 150ms var(--ease-roll);
+    }
+    .m-ctrl-03b:hover {
+      color: var(--lomus-ink);
+      border-bottom-color: var(--lomus-cobalt);
+    }
+    .m-ctrl-03b .m-val { color: var(--lomus-cobalt); }
+    .os-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      border: 1px solid var(--lomus-cobalt);
+      background: var(--lomus-cobalt);
+      display: inline-block;
+      flex-shrink: 0;
+      transition: background 180ms var(--ease-roll);
+    }
+    .os-dot.is-manual { background: transparent; }
+
+    /* 03C · Recessed Braun Micro-Detent */
+    .m-ctrl-03c {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 3px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-surface-alt);
+      gap: 0;
+    }
+    .m-ctrl-03c .det-seg {
+      height: 24px;
+      padding: 0 8px;
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      border: 1px solid transparent;
+      transition: background 180ms var(--ease-roll), color 180ms var(--ease-roll), border-color 180ms var(--ease-roll);
+    }
+    html[data-motion="full"] .m-ctrl-03c .det-live {
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      border-color: var(--lomus-border-strong);
+      box-shadow: none;
+    }
+    html[data-motion="reduced"] .m-ctrl-03c .det-still {
+      background: var(--lomus-bg);
+      color: var(--lomus-cobalt);
+      border-color: var(--lomus-cobalt);
+    }
+
+    /* 03D · Unified Instrument Strip */
+    .m-ctrl-03d {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      height: 32px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .m-ctrl-03d .inst-cell {
+      height: 100%;
+      padding: 0 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border-right: 1px solid var(--lomus-border);
+      color: var(--lomus-muted);
+      transition: color 150ms var(--ease-roll), background 150ms var(--ease-roll);
+    }
+    .m-ctrl-03d .inst-cell:last-child { border-right: 0; }
+    .m-ctrl-03d button.inst-cell:hover {
+      background: var(--lomus-soft-fill);
+      color: var(--lomus-ink);
+    }
+    .m-ctrl-03d b { color: var(--lomus-ink); font-weight: 500; }
+    .m-ctrl-03d .inst-cobalt { color: var(--lomus-cobalt); }
+
+    /* 03E · Keystone Breath Indicator */
+    .m-ctrl-03e-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .m-ctrl-03e {
+      width: 36px;
+      height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid transparent;
+      transition: border-color 150ms var(--ease-roll);
+    }
+    .m-ctrl-03e:hover { border-color: var(--lomus-border); }
+    .m-ctrl-03e .kb-glyph {
+      width: 12px;
+      height: 12px;
+      display: block;
+    }
+    html[data-motion="full"] .m-ctrl-03e .kb-arc {
+      animation: keystoneBreath 3.2s var(--ease-roll) infinite;
+      transform-origin: 6px 6px;
+    }
+    @keyframes keystoneBreath {
+      0%, 100% { opacity: 0.52; transform: scale(0.92); }
+      50% { opacity: 1; transform: scale(1.04); }
+    }
+    .kb-tip {
+      position: absolute;
+      right: 42px;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 4px 8px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-surface);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms var(--ease-roll);
+    }
+    .m-ctrl-03e-wrap:hover .kb-tip,
+    .m-ctrl-03e-wrap:focus-within .kb-tip { opacity: 1; }
+
+    /* 03F · Keyboard-First + Whisper Colophon Link */
+    .m-ctrl-03f {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 4px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.03em;
+      color: var(--lomus-muted);
+      border-bottom: 1px solid var(--lomus-border);
+      transition: color 150ms var(--ease-roll), border-color 150ms var(--ease-roll);
+    }
+    .m-ctrl-03f:hover {
+      color: var(--lomus-cobalt);
+      border-bottom-color: var(--lomus-cobalt);
+    }
+    .m-ctrl-03f .kbd {
+      font-size: 8.5px;
+      padding: 1px 4px;
+      border: 1px solid var(--lomus-border);
+      color: var(--lomus-muted);
+    }
+
+    /* Subtle non-intrusive bottom-corner toast for 03F / Shift+M */
+    #whisperToast {
+      position: fixed;
+      right: 18px;
+      bottom: calc(var(--summary-h) + 12px);
+      z-index: 90;
+      padding: 7px 12px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-surface);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      opacity: 0;
+      transform: translateY(6px);
+      pointer-events: none;
+      transition: opacity 180ms var(--ease-roll), transform 220ms var(--ease-settle);
+    }
+    #whisperToast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    #whisperToast b { color: var(--lomus-cobalt); font-weight: 500; }
+
+    /* =====================================================================
+       SECTION 04 — COHESIVE PAIRING STAGE (Mini-Page Replica)
+       ===================================================================== */
+    .pairing-wrap {
+      padding: 26px 24px 32px;
+      background: var(--lomus-surface-alt);
+    }
+    .pairing-frame {
+      max-width: 1040px;
+      margin: 0 auto;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+    }
+    .pf-header {
+      height: 49px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .pf-hero {
+      padding: 36px 28px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+      gap: 28px;
+      align-items: center;
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .pf-h2 {
+      margin: 8px 0 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.5rem, 2.5vw, 2.15rem);
+      font-weight: 500;
+      letter-spacing: -0.032em;
+      line-height: 1.06;
+      color: var(--lomus-ink);
+    }
+    .pf-hero p {
+      margin: 10px 0 0;
+      font-size: 13.5px;
+      color: var(--lomus-muted);
+      max-width: 44ch;
+    }
+    .pf-hero-art {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+    .pf-cobalt {
+      padding: 32px 28px;
+      border-bottom: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .pf-cobalt h3 {
+      margin: 6px 0 0;
+      font-family: var(--font-display);
+      font-size: 24px;
+      font-weight: 500;
+      letter-spacing: -0.028em;
+      color: var(--lomus-cobalt-ink);
+      line-height: 1.1;
+    }
+    .pf-cobalt p {
+      margin: 6px 0 0;
+      font-size: 13.5px;
+      color: var(--lomus-cobalt-ink);
+      max-width: 48ch;
+    }
+    .pf-footer {
+      padding: 14px 20px;
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+    }
+
+    @media (max-width: 760px) {
+      .pairing-wrap { padding: 16px 12px 24px; }
+      .pf-hero { grid-template-columns: 1fr; padding: 24px 18px; }
+      .pf-cobalt { padding: 24px 18px; }
+      .pf-header { padding: 0 14px; }
+    }
+
+    /* =====================================================================
+       PERSISTENT BOTTOM PICKS SUMMARY BAR + EXPANDABLE DRAWER
+       ===================================================================== */
+    .summary-drawer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: var(--summary-h);
+      z-index: 84;
+      background: var(--lomus-surface);
+      border-top: 1px solid var(--lomus-border-strong);
+      display: none;
+    }
+    .summary-drawer.is-open { display: block; }
+    .drawer-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 16px 20px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 18px;
+    }
+    .drawer-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .drawer-notes {
+      width: 100%;
+      min-height: 92px;
+      padding: 9px 11px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      resize: vertical;
+    }
+    .drawer-md {
+      margin: 0;
+      padding: 9px 11px;
+      min-height: 92px;
+      max-height: 180px;
+      overflow: auto;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1.48;
+      color: var(--lomus-ink);
+      white-space: pre-wrap;
+    }
+    @media (max-width: 760px) {
+      .drawer-inner { grid-template-columns: 1fr; padding: 14px 12px; }
+    }
+
+    .summary-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 85;
+      height: var(--summary-h);
+      background: var(--lomus-surface);
+      border-top: 1px solid var(--lomus-border-strong);
+    }
+    .summary-inner {
+      max-width: 1360px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .summary-text {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+    }
+    .summary-text b { color: var(--lomus-cobalt); font-weight: 500; }
+    .summary-btns { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    @media (max-width: 640px) {
+      .summary-inner { padding: 0 12px; gap: 8px; }
+      .summary-text { font-size: 9.5px; }
+      .hide-sm { display: none; }
+      .ctrl-btn { padding: 0 9px; font-size: 9.5px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- =================================================================
+       STICKY REPLICA HEADER (49px desktop · 81px tablet · 65px mobile)
+       ================================================================= -->
+  <header class="site-header" id="siteHeader">
+    <div class="site-header-inner">
+      <a href="#top" class="brand-lockup" aria-label="Lomus home">
+        <svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+          <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+        </svg>
+        <span class="brand-wordmark">Lomus</span>
+      </a>
+
+      <div class="header-right">
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="#sec-01">Overview</a>
+          <a href="#sec-02">Docs</a>
+          <a href="#sec-03">Changelog</a>
+        </nav>
+        <span class="header-sep" aria-hidden="true"></span>
+        <div id="headerToggleMount"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Compact Lab Control Bar -->
+  <div class="lab-bar" role="region" aria-label="Lab controls">
+    <div class="lab-bar-inner">
+      <nav class="lab-jumps" aria-label="Lab sections">
+        <a href="#sec-01" class="lab-jump"><span class="jnum">01</span>Toggles</a>
+        <a href="#sec-02" class="lab-jump"><span class="jnum">02</span>Transitions</a>
+        <a href="#sec-03" class="lab-jump"><span class="jnum">03</span>Quiet Motion</a>
+        <a href="#sec-04" class="lab-jump"><span class="jnum">04</span>Pairing</a>
+      </nav>
+      <div class="lab-tools">
+        <span class="lab-chip" id="vpChip">49PX · DESKTOP</span>
+        <span class="lab-chip" id="barStateChip">THEME <b>DARK</b> · MOTION <b>FULL</b></span>
+        <button type="button" class="lab-action" id="quickThemeBtn">Flip Theme</button>
+        <button type="button" class="lab-action" id="quickMotionBtn">Flip Motion</button>
+        <button type="button" class="lab-action" id="quickResetOsBtn">Reset OS</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="shell" id="top">
+    <!-- Intro Band -->
+    <section class="intro-band" aria-label="Prototype overview">
+      <div class="intro-left">
+        <span class="mono-label">Archival Hi-Fi · 04 Tangent Keystones · Interactive Prototype Lab</span>
+        <h1 class="intro-h1">Theme Toggle &amp; <span>Quiet Reduced-Motion</span></h1>
+        <p class="intro-lede">
+          Evaluate seven equally crafted two-state polarity controls in a real <code>49px</code>/<code>81px</code>/<code>65px</code> sticky header, six decoupled full-viewport theme transitions, and six calm footer-level reduced-motion paradigms wired live to <code>&lt;html data-motion&gt;</code> and <code>Shift+M</code>.
+        </p>
+      </div>
+      <div class="intro-right">
+        <div class="intro-meta">
+          <span class="mono-label">Palette</span>
+          <span class="intro-meta-v"><b>#0b0e14</b> · <b>#f4f2e8</b></span>
+        </div>
+        <div class="intro-meta">
+          <span class="mono-label">Cobalt Band</span>
+          <span class="intro-meta-v"><b>#0755b5</b> solid ink</span>
+        </div>
+        <div class="intro-meta">
+          <span class="mono-label">Primary Ease</span>
+          <span class="intro-meta-v"><b>settle</b> (0.22,1,0.36,1)</span>
+        </div>
+        <div class="intro-meta">
+          <span class="mono-label">Shortcut</span>
+          <span class="intro-meta-v"><b>Shift+M</b> motion flip</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 01 — THEME TOGGLE CONTROLS (7 OPTIONS: 01A .. 01G)
+         ================================================================= -->
+    <section class="lab-section" id="sec-01">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">01</span>
+          <div>
+            <h2 class="sec-title">Theme Toggle Controls — Seven Tactile Options</h2>
+            <p class="sec-sub">Two-state <code>Dark</code> ↔ <code>Light</code> only. Click any control to test polarity live, or mount it directly into the sticky header above.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <span class="tag tag--accent" id="mountedHeaderTag">HEADER: 01A</span>
+        </div>
+      </div>
+      <div class="grid-3" id="s1Grid"></div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 02 — PAGE-LEVEL THEME TRANSITIONS (6 OPTIONS: 02A .. 02F)
+         ================================================================= -->
+    <section class="lab-section" id="sec-02">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">02</span>
+          <div>
+            <h2 class="sec-title">Page-Level Theme Transitions — Six Decoupled Sweeps</h2>
+            <p class="sec-sub">Any <code>02*</code> pairs freely with any mounted <code>01*</code> toggle. Automatically collapses to <code>0ms</code> instant cut when <code>data-motion="reduced"</code>.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <span class="tag tag--accent" id="activeTransTag">TRANSITION: 02C</span>
+        </div>
+      </div>
+      <div class="grid-3" id="s2Grid"></div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 03 — QUIET REDUCED-MOTION PARADIGMS (6 FOOTERS + MINI-STAGE)
+         ================================================================= -->
+    <section class="lab-section" id="sec-03">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">03</span>
+          <div>
+            <h2 class="sec-title">Quiet Reduced-Motion Paradigms — Zero Top Banners</h2>
+            <p class="sec-sub">Calm colophon controls obeying OS <code>prefers-reduced-motion</code> first. Click any footer control or press <code>Shift+M</code> to flip motion globally.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <span class="tag tag--accent" id="activeMotionParadigmTag">PARADIGM: 03B</span>
+        </div>
+      </div>
+
+      <!-- Live Motif Mini-Stage -->
+      <div class="mini-stage-wrap">
+        <div class="mini-stage-grid">
+          <!-- 01A+01F Mini Hero Tile -->
+          <div class="mini-tile">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="mono-label">01A+01F · Hero Tile</span>
+              <span class="tag" id="msHeroStatus">BREATH</span>
+            </div>
+            <div class="mini-tile-canvas">
+              <div class="mini-hero-wrap">
+                <div class="mini-hero-grid" id="miniHeroGrid"></div>
+                <svg class="mini-hero-overlay" viewBox="0 0 400 200" aria-hidden="true">
+                  <path id="miniAmbientPath" d="M 50 100 A 50 50 0 0 1 100 50 L 300 50 A 50 50 0 0 1 350 100 A 50 50 0 0 1 300 150 L 100 150 A 50 50 0 0 1 50 100 Z" fill="none" stroke="none"/>
+                  <path id="miniAmbientSeg" d="M 50 100 A 50 50 0 0 1 100 50 L 300 50 A 50 50 0 0 1 350 100 A 50 50 0 0 1 300 150 L 100 150 A 50 50 0 0 1 50 100 Z" fill="none" stroke="var(--lomus-cobalt)" stroke-width="6" stroke-linecap="round" opacity="0"/>
+                  <circle id="miniAmbientHead" cx="50" cy="100" r="5" fill="var(--lomus-cobalt)" opacity="0"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- 02B-1 Mini Dual-Ear Divider -->
+          <div class="mini-tile">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span class="mono-label">02B-1 · Divider</span>
+              <button type="button" class="lab-action" id="replayMiniDivBtn">Replay</button>
+            </div>
+            <div class="mini-tile-canvas">
+              <svg id="miniDivSvg" viewBox="0 0 260 44" style="width:100%;max-width:240px;height:44px;overflow:visible;" aria-hidden="true">
+                <line class="mdiv-line" x1="130" y1="22" x2="22" y2="22" stroke="var(--lomus-border-strong)" stroke-width="1.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+                <line class="mdiv-line" x1="130" y1="22" x2="238" y2="22" stroke="var(--lomus-border-strong)" stroke-width="1.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+                <path class="mdiv-pinch-l" d="M 129 15 A 7 7 0 0 0 129 29 Z" fill="var(--lomus-accent-bg)"/>
+                <path class="mdiv-pinch-r" d="M 131 15 A 7 7 0 0 1 131 29 Z" fill="var(--lomus-accent-bg)"/>
+                <circle cx="130" cy="22" r="2.1" fill="var(--lomus-bg)"/>
+                <g class="mdiv-ear-l" style="transform-origin:22px 22px;">
+                  <path d="M 22 22 A 14 14 0 0 1 8 8" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2" stroke-linecap="square"/>
+                  <circle cx="8" cy="8" r="2.4" fill="var(--lomus-cobalt)"/>
+                </g>
+                <g class="mdiv-ear-r" style="transform-origin:238px 22px;">
+                  <path d="M 238 22 A 14 14 0 0 1 252 36" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2" stroke-linecap="square"/>
+                  <circle cx="252" cy="36" r="2.4" fill="var(--lomus-cobalt)"/>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 03C-1 Mini Braided Conduit Lane -->
+          <div class="mini-tile">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="mono-label">03C-1 · Braided Lane</span>
+              <span class="tag" id="msSpineStatus">PACKET</span>
+            </div>
+            <div class="mini-tile-canvas">
+              <svg viewBox="0 0 240 60" style="width:100%;max-width:230px;height:60px;" aria-hidden="true">
+                <path d="M 8 18 H 60 C 96 18, 96 42, 132 42 H 232" fill="none" stroke="var(--lomus-border)" stroke-width="1.5" stroke-dasharray="3 4"/>
+                <path d="M 8 42 H 60 C 96 42, 96 18, 132 18 H 232" fill="none" stroke="var(--lomus-border-strong)" stroke-width="2"/>
+                <path id="miniBraidPath" d="M 8 18 H 60 C 96 18, 96 42, 132 42 H 232" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2.2"/>
+                <circle cx="96" cy="30" r="6" fill="var(--lomus-bg)" stroke="var(--lomus-cobalt)" stroke-width="1.5"/>
+                <circle cx="96" cy="30" r="2.2" fill="var(--lomus-cobalt)"/>
+                <circle id="miniBraidHead" cx="96" cy="30" r="3.4" fill="var(--lomus-cobalt)" stroke="var(--lomus-bg)" stroke-width="1"/>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 05D-0 Mini Perimeter-Trace Button -->
+          <div class="mini-tile">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="mono-label">05D-0 · Button Trace</span>
+              <span class="tag" id="msBtnStatus">440MS</span>
+            </div>
+            <div class="mini-tile-canvas">
+              <button type="button" class="lm-btn lm-btn--secondary" data-perim-btn aria-label="Test 05D-0 perimeter trace button">
+                <svg class="perim" viewBox="0 0 112 40" aria-hidden="true">
+                  <rect class="perim-stroke" data-perim-rect x="0.9" y="0.9" width="110.2" height="38.2" pathLength="100"/>
+                </svg>
+                <svg class="corner-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                  <path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/>
+                </svg>
+                <span class="lbl">Sync Now</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Telemetry Strip -->
+        <div class="telemetry-strip">
+          <div class="telemetry-items">
+            <span class="tel-kv">html[data-motion] = <b id="telMotion">"full"</b></span>
+            <span class="tel-kv">source = <b id="telSource">DEFAULT</b></span>
+            <span class="tel-kv">localStorage["lomus-motion"] = <b id="telStorage">null</b></span>
+            <span class="tel-kv">OS prefers-reduced = <b id="telOs">false</b></span>
+          </div>
+          <button type="button" class="mini-btn" id="resetOsBtn">Reset → Follow OS</button>
+        </div>
+      </div>
+
+      <!-- 6 Quiet Footer Paradigm Cards -->
+      <div class="grid-2" id="s3Grid"></div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 04 — COHESIVE PAIRING STAGE
+         ================================================================= -->
+    <section class="lab-section" id="sec-04">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">04</span>
+          <div>
+            <h2 class="sec-title">Cohesive Pairing Stage — Live Mini-Page Specimen</h2>
+            <p class="sec-sub">Preview your active <code>01*</code> toggle in a <code>49px</code> header, solid Cobalt Band (<code>#0755b5</code> / <code>#f4f2e8</code> ink), and active <code>03*</code> colophon footer.</p>
+          </div>
+        </div>
+        <div class="sec-actions">
+          <button type="button" class="mini-btn" id="pairingTestFlipBtn">Test Toggle Transition</button>
+        </div>
+      </div>
+
+      <div class="pairing-wrap">
+        <div class="pairing-frame">
+          <div class="pf-header">
+            <div class="brand-lockup">
+              <svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+                <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+                <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+              </svg>
+              <span class="brand-wordmark" style="font-size:17px;">Lomus</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:14px;">
+              <span class="mono-label" style="font-size:9.5px;">Overview</span>
+              <span class="mono-label" style="font-size:9.5px;">Docs</span>
+              <div id="pairingToggleMount"></div>
+            </div>
+          </div>
+
+          <div class="pf-hero">
+            <div>
+              <span class="mono-label">Self-hosted · seq 142 · Lossless Index</span>
+              <h3 class="pf-h2">Your music library, synced without compromise.</h3>
+              <p>Local-first SQLite catalog, peer-verified blob transfers, and calm hardware controls tuned for dark archival desks and sunlit paper alike.</p>
+            </div>
+            <div class="pf-hero-art">
+              <div style="display:grid;grid-template-columns:repeat(3,64px);border-top:1px solid var(--lomus-border);border-left:1px solid var(--lomus-border);" id="pairingTileGrid"></div>
+            </div>
+          </div>
+
+          <!-- Solid Cobalt Band (#0755b5 bg, solid #f4f2e8 ink — NEVER dimmed) -->
+          <div class="pf-cobalt" data-surface="cobalt">
+            <div>
+              <span class="mono-label">Cobalt Band · #0755b5 / Solid #f4f2e8</span>
+              <h3>Built for permanent archives.</h3>
+              <p>Zero dimmed nav ink, zero blur, zero glow. Solid paper typography directly on archival cobalt with a crisp 05D-0 primary action.</p>
+            </div>
+            <button type="button" class="lm-btn lm-btn--primary" data-perim-btn aria-label="Install Lomus primary action">
+              <svg class="perim" viewBox="0 0 132 40" aria-hidden="true">
+                <rect class="perim-stroke" data-perim-rect x="0.9" y="0.9" width="130.2" height="38.2" pathLength="100"/>
+              </svg>
+              <svg class="corner-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                <path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/>
+              </svg>
+              <span class="lbl">Install Lomus</span>
+            </button>
+          </div>
+
+          <div class="pf-footer">
+            <div class="mf-left">
+              <span>© 2026 Lomus</span>
+              <span>·</span>
+              <span>Docs</span>
+              <span>Releases</span>
+            </div>
+            <div id="pairingMotionMount"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Subtle bottom-corner toast for 03F / Shift+M -->
+  <div id="whisperToast" role="status" aria-live="polite"></div>
+
+  <!-- Expandable Picks Drawer -->
+  <section class="summary-drawer" id="summaryDrawer" aria-label="Picks summary notes and Markdown">
+    <div class="drawer-inner">
+      <div class="drawer-col">
+        <label class="mono-label" for="picksNotes">Optional Notes</label>
+        <textarea id="picksNotes" class="drawer-notes" placeholder="Add pairing observations, header density notes, or implementation constraints…"></textarea>
+      </div>
+      <div class="drawer-col">
+        <span class="mono-label">Markdown Summary Preview</span>
+        <pre class="drawer-md" id="drawerMdPreview"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Fixed Bottom Picks Bar -->
+  <footer class="summary-bar">
+    <div class="summary-inner">
+      <div class="summary-text" id="summaryText"></div>
+      <div class="summary-btns">
+        <button type="button" class="ctrl-btn" id="toggleDrawerBtn" aria-expanded="false" aria-controls="summaryDrawer">Notes<span class="hide-sm"> / Preview</span></button>
+        <button type="button" class="ctrl-btn ctrl-btn--primary" id="copyPicksBtn">Copy Picks<span class="hide-sm"> (Markdown)</span></button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Dedicated transient transition overlay layer (empty when idle) -->
+  <div id="vtOverlayLayer" aria-hidden="true"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const html = document.documentElement;
+      const STORAGE_KEY = "lomus-motion";
+      const osMotionMQ = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false, addEventListener: null };
+
+      /* Safe storage wrapper */
+      const memStore = new Map();
+      function storageGet(k) {
+        try { return window.localStorage.getItem(k); } catch { return memStore.get(k) ?? null; }
+      }
+      function storageSet(k, v) {
+        try { window.localStorage.setItem(k, v); } catch { memStore.set(k, v); }
+      }
+      function storageRemove(k) {
+        try { window.localStorage.removeItem(k); } catch { memStore.delete(k); }
+      }
+
+      const initialStoredMotion = storageGet(STORAGE_KEY);
+      const state = {
+        theme: "dark",
+        motion: initialStoredMotion === "full" || initialStoredMotion === "reduced"
+          ? initialStoredMotion
+          : (osMotionMQ.matches ? "reduced" : "full"),
+        motionSource: initialStoredMotion === "full" || initialStoredMotion === "reduced"
+          ? "MANUAL"
+          : (osMotionMQ.matches ? "OS" : "DEFAULT"),
+        picks: {
+          toggle: { code: "01A", name: "Quarter-Arc Keystone Dial" },
+          transition: { code: "02C", name: "Aperture Iris from Toggle" },
+          motion: { code: "03B", name: "Archival Colophon Spec Row" }
+        },
+        transitionRunId: 0
+      };
+
+      const isReduced = () => html.getAttribute("data-motion") === "reduced";
+
+      /* ---------------------------------------------------------------
+         MOTIF 04 TILE SVG HELPER (verbatim geometry from canonical spec)
+         --------------------------------------------------------------- */
+      function m4TileSVG(type, accent = false) {
+        const main = accent ? "var(--lomus-cobalt)" : "var(--lomus-ink)";
+        const sec = accent ? "var(--lomus-ink)" : "var(--lomus-cobalt)";
+        const guide = "var(--lomus-guide)";
+        if (type === "se") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 100 32 A 68 68 0 0 0 32 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 68 A 32 32 0 0 0 68 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "sw") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 32 A 68 68 0 0 1 68 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 68 A 32 32 0 0 1 32 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "ne") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 100 32 A 32 32 0 0 1 68 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 68 A 68 68 0 0 1 32 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "nw") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 32 A 32 32 0 0 0 32 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 68 A 68 68 0 0 0 68 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "dual") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="${main}" stroke-width="11"/><path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="${sec}" stroke-width="11"/><circle cx="50" cy="50" r="4.5" fill="var(--lomus-bg)" stroke="${main}" stroke-width="2"/></svg>`;
+        if (type === "h") return `<svg viewBox="0 0 100 100" aria-hidden="true"><line x1="0" y1="32" x2="100" y2="32" stroke="${guide}" stroke-width="2"/><line x1="0" y1="68" x2="100" y2="68" stroke="${guide}" stroke-width="2"/><line x1="0" y1="50" x2="100" y2="50" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "pinch") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 50 H 44 A 6 6 0 0 1 50 56 V 100" fill="none" stroke="${main}" stroke-width="11"/><path d="M 50 0 V 44 A 6 6 0 0 0 56 50 H 100" fill="none" stroke="${guide}" stroke-width="2"/><rect x="53" y="18" width="26" height="22" rx="6" fill="var(--lomus-accent-bg)"/><circle cx="50" cy="50" r="5" fill="var(--lomus-cobalt)"/></svg>`;
+        return "";
+      }
+
+      /* ---------------------------------------------------------------
+         DATA DEFINITIONS — 01* / 02* / 03*
+         --------------------------------------------------------------- */
+      const TOGGLES = [
+        {
+          code: "01A",
+          name: "Quarter-Arc Keystone Dial",
+          kind: "Pure Geometric",
+          geometry: "36×36px cell · nested tangent quarter-arcs",
+          curve: "380ms settle",
+          hit: "36×36px",
+          aria: "Switch to light/dark theme",
+          desc: "Ink and void trade places via a crisp 90° keystone rotation echoing the hero conduit tiles. Hover snaps corner ticks inward; toggle flashes a cobalt quadrant register."
+        },
+        {
+          code: "01B",
+          name: "Dual-Ear Pinch Aperture",
+          kind: "Pure Geometric",
+          geometry: "36×36px cell · opposing 1A pinch-ears + dot",
+          curve: "340ms settle",
+          hit: "36×36px",
+          aria: "Switch theme polarity",
+          desc: "Directly echoes 1a-pinch-l.svg and 02B-1. Opposing ears prime inward on hover, clamp shut to a centerline seam on click, and reopen inverted around a cobalt register dot."
+        },
+        {
+          code: "01C",
+          name: "Conduit Polarity Gate",
+          kind: "Micro-Labeled Hardware",
+          geometry: "112×36px · 1-way hairline track + DARK/LIGHT",
+          curve: "280ms settle / 440ms trace",
+          hit: "112×36px",
+          aria: "Toggle theme DARK or LIGHT",
+          desc: "Architectural 0px hardware cell pairing a Geist Mono state readout with a solid cobalt keystone block on a hairline rail. Hover runs a 05D-0 perimeter trace."
+        },
+        {
+          code: "01D",
+          name: "Split Specimen Chip",
+          kind: "Geometric + Pixel Index",
+          geometry: "78×36px · swatch plate + Geist Pixel 01/02",
+          curve: "300ms settle",
+          hit: "78×36px",
+          aria: "Flip archival swatch polarity",
+          desc: "Archival specimen plate executing a flat-plane mechanical scaleX wipe across its centerline (zero 3D shadow or tilt) while flipping polarity and pixel index 01 ↔ 02."
+        },
+        {
+          code: "01E",
+          name: "Shutter Blade Iris",
+          kind: "Pure Geometric",
+          geometry: "36×36px · hairline ring + dual 90° blades",
+          curve: "400ms settle",
+          hit: "36×36px",
+          aria: "Rotate shutter blade iris theme",
+          desc: "Leica/Braun-inspired aperture ring enclosing two opposing 90° shutter blades sweeping past a central cobalt register mark to eclipse and reveal the paper disc."
+        },
+        {
+          code: "01F",
+          name: "Braided Bus Rocker",
+          kind: "Micro-Labeled Hardware",
+          geometry: "98×36px · LT/DK + 90° elbow SVG bus",
+          curve: "300ms settle",
+          hit: "98×36px",
+          aria: "Route theme bus between LT and DK",
+          desc: "References 03C-1 braided conduit routing. A solid cobalt node steps cleanly across a tiny 90° elbow bend between LT and DK while active label contrast swaps."
+        },
+        {
+          code: "01G",
+          name: "Archival Horizon Rule",
+          kind: "Precision Instrument",
+          geometry: "112×36px header / 240×36px wide · vernier",
+          curve: "260ms roll",
+          hit: "112×36px+",
+          aria: "Slide archival horizon rule between 0B dark and F4 light",
+          desc: "Razor-thin horizontal datum line linking 0B (ink) and F4 (paper) hex ticks. A sharp square vernier cursor glides on roll easing and extends vertically on hover.",
+          wide: true
+        }
+      ];
+
+      const TRANSITIONS = [
+        {
+          code: "02A",
+          name: "Quarter-Arc Wipe",
+          duration: "520ms",
+          ease: "settle",
+          mechanism: "View Transition clip-path + SVG corner arc rule",
+          desc: "A massive 90° quadrant sweep opens from the top-right toggle corner on settle, framed by a hairline drafting compass arc that clears immediately upon lock."
+        },
+        {
+          code: "02B",
+          name: "Architectural Hairline Shutter",
+          duration: "460ms",
+          ease: "settle",
+          mechanism: "inset() clip-path + 1px cobalt vertical blade",
+          desc: "A razor 1px full-viewport cobalt datum blade sweeps left-to-right revealing the inverted canvas directly behind its leading edge with zero softness."
+        },
+        {
+          code: "02C",
+          name: "Aperture Iris from Toggle",
+          duration: "520ms",
+          ease: "settle",
+          mechanism: "circle() from click (x, y) + hairline ring",
+          desc: "A sharp circular clip-path expands from the exact click coordinates of the control that fired it, traced by a faint transient 1px cobalt ring (zero glow or blur)."
+        },
+        {
+          code: "02D",
+          name: "Drafting Louver Bands",
+          duration: "460ms",
+          ease: "roll",
+          mechanism: "4 horizontal bands · 40ms stagger · leading edge",
+          desc: "Four structural horizontal drafting bands peel away sequentially in roll cadence with 1px cobalt edges, uncovering the live newly-themed page beneath."
+        },
+        {
+          code: "02E",
+          name: "Pinch-Seam Split",
+          duration: "480ms",
+          ease: "settle",
+          mechanism: "symmetric inset(50% 0) + twin hairline edges",
+          desc: "Echoing 02B-1, the viewport opens symmetrically from the horizontal center seam like twin archival drafting sheets sliding apart."
+        },
+        {
+          code: "02F",
+          name: "Instant Film-Cut",
+          duration: "0ms",
+          ease: "snap",
+          mechanism: "Direct polarity swap · zero overlay",
+          desc: "Brutalist 0ms film-cut switching palette tokens immediately so the mounted 01* header toggle carries 100% of the tactile motion."
+        }
+      ];
+
+      const MOTION_PARADIGMS = [
+        {
+          code: "03A",
+          name: "Live Conduit Waveform → Flatline",
+          desc: "Inline SVG hairline cadence wave integrated into the colophon rule. Gently oscillates when full and smoothly damps into a taut ruler line when still; hover reveals quiet cue.",
+          spec: "Idle wave · hover cue · zero permanent button chrome"
+        },
+        {
+          code: "03B",
+          name: "Archival Colophon Spec Row",
+          desc: "Pure typographic liner-note metadata (SYS.MOTION · LIVE / STILL) with zero box chrome, crisp cobalt hover underline, and a tiny OS sync dot that hollows on manual override.",
+          spec: "Type-only · OS dot indicator · highest visual quietness"
+        },
+        {
+          code: "03C",
+          name: "Recessed Braun Micro-Detent",
+          desc: "A tiny 0px recessed hairline dip-switch (LIVE | STILL) tucked at the colophon edge, echoing rear hardware calibration switches on archival hi-fi decks.",
+          spec: "Tactile 2-position switch · unmistakable state"
+        },
+        {
+          code: "03D",
+          name: "Unified Instrument Strip",
+          desc: "One slim hairline footer cluster uniting THEME, MOTION, OS sync dot, and SHIFT+M hint in a single calm row — ideal when keeping the footer to one architectural datum.",
+          spec: "Single unified row · exposes theme + motion + OS"
+        },
+        {
+          code: "03E",
+          name: "Keystone Breath Indicator",
+          desc: "A 12×12 quarter-arc glyph (36×36px hit target) that breathes quietly when full and rests as a flat solid square when still. Zero permanent label; tooltip on hover/focus.",
+          spec: "Zero text noise · ambient self-documenting glyph"
+        },
+        {
+          code: "03F",
+          name: "Keyboard-First + Whisper Link",
+          desc: "Follows OS silently by default with a whisper-quiet colophon text link (Cut animations · Shift+M). Triggers a tiny non-intrusive bottom-corner toast — never a top banner.",
+          spec: "Lowest visual footprint · keyboard-first · whisper toast"
+        }
+      ];
+
+      /* ---------------------------------------------------------------
+         FACTORY: CREATE ANY 01* THEME TOGGLE BUTTON
+         --------------------------------------------------------------- */
+      function createToggleHTML(code, wide = false) {
+        const meta = TOGGLES.find((t) => t.code === code) || TOGGLES[0];
+        const pressed = String(state.theme === "light");
+        if (code === "01A") {
+          return `<button type="button" class="lm-tg tg-01a" data-toggle-btn="01A" aria-label="${meta.aria}" aria-pressed="${pressed}" title="01A · Quarter-Arc Keystone Dial">
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <path class="corner-tick corner-tick-tl" d="M 3 8 V 3 H 8" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+              <path class="corner-tick corner-tick-br" d="M 33 28 V 33 H 28" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+              <g class="arc-rotor">
+                <path d="M 18 18 L 18 5 A 13 13 0 0 1 31 18 Z" fill="var(--lomus-ink)"/>
+                <path d="M 18 18 L 18 31 A 13 13 0 0 1 5 18 Z" fill="none" stroke="var(--lomus-ink)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+                <path d="M 5 18 A 13 13 0 0 1 18 5" fill="none" stroke="var(--lomus-guide)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+                <path d="M 31 18 A 13 13 0 0 1 18 31" fill="none" stroke="var(--lomus-guide)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+                <path class="arc-detent" d="M 18 4 A 14 14 0 0 1 32 18" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+              </g>
+              <circle cx="18" cy="18" r="2.2" fill="var(--lomus-cobalt)"/>
+            </svg>
+          </button>`;
+        }
+        if (code === "01B") {
+          return `<button type="button" class="lm-tg tg-01b" data-toggle-btn="01B" aria-label="${meta.aria}" aria-pressed="${pressed}" title="01B · Dual-Ear Pinch Aperture">
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <line x1="5" y1="18" x2="31" y2="18" stroke="var(--lomus-guide)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+              <path class="ear-top" d="M 8 15 C 8 8, 28 8, 28 15 Z" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+              <path class="ear-bot" d="M 8 21 C 8 28, 28 28, 28 21 Z" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+              <circle class="pinch-dot" cx="18" cy="18" r="2.5" fill="var(--lomus-cobalt)"/>
+            </svg>
+          </button>`;
+        }
+        if (code === "01C") {
+          return `<button type="button" class="lm-tg tg-01c" data-toggle-btn="01C" data-perim-btn aria-label="${meta.aria}" aria-pressed="${pressed}" title="01C · Conduit Polarity Gate">
+            <svg class="perim" viewBox="0 0 114 38" aria-hidden="true">
+              <rect class="perim-stroke" data-perim-rect x="0.9" y="0.9" width="112.2" height="36.2" pathLength="100"/>
+            </svg>
+            <span class="gate-lbl" aria-hidden="true"></span>
+            <span class="gate-track" aria-hidden="true"><span class="gate-block"></span></span>
+          </button>`;
+        }
+        if (code === "01D") {
+          return `<button type="button" class="lm-tg tg-01d" data-toggle-btn="01D" aria-label="${meta.aria}" aria-pressed="${pressed}" title="01D · Split Specimen Chip">
+            <span class="chip-plate" aria-hidden="true"><span class="chip-l"></span><span class="chip-r"></span></span>
+            <span class="chip-idx" aria-hidden="true"></span>
+            <svg class="chip-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/>
+            </svg>
+          </button>`;
+        }
+        if (code === "01E") {
+          return `<button type="button" class="lm-tg tg-01e" data-toggle-btn="01E" aria-label="${meta.aria}" aria-pressed="${pressed}" title="01E · Shutter Blade Iris">
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <circle cx="18" cy="18" r="12.5" fill="none" stroke="var(--lomus-border-strong)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+              <g class="blade-group">
+                <path d="M 18 18 L 18 6.5 A 11.5 11.5 0 0 1 29.5 18 Z" fill="var(--lomus-ink)"/>
+                <path d="M 18 18 L 18 29.5 A 11.5 11.5 0 0 1 6.5 18 Z" fill="var(--lomus-ink)"/>
+              </g>
+              <circle class="iris-dot" cx="18" cy="18" r="2.3" fill="var(--lomus-cobalt)"/>
+            </svg>
+          </button>`;
+        }
+        if (code === "01F") {
+          return `<button type="button" class="lm-tg tg-01f" data-toggle-btn="01F" aria-label="${meta.aria}" aria-pressed="${pressed}" title="01F · Braided Bus Rocker">
+            <span class="bus-lbl bus-lt" aria-hidden="true">LT</span>
+            <svg viewBox="0 0 30 22" aria-hidden="true">
+              <path d="M 6 6 H 13 A 2 2 0 0 1 15 8 V 14 A 2 2 0 0 0 17 16 H 24" fill="none" stroke="var(--lomus-border-strong)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+              <path class="bus-preview" d="M 6 6 H 13 A 2 2 0 0 1 15 8 V 14 A 2 2 0 0 0 17 16 H 24" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+              <circle cx="6" cy="6" r="1.5" fill="var(--lomus-guide)"/>
+              <circle cx="24" cy="16" r="1.5" fill="var(--lomus-guide)"/>
+              <circle class="bus-node" cx="24" cy="16" r="3.4" fill="var(--lomus-cobalt)"/>
+            </svg>
+            <span class="bus-lbl bus-dk" aria-hidden="true">DK</span>
+          </button>`;
+        }
+        return `<button type="button" class="lm-tg tg-01g${wide ? " tg-01g--wide" : ""}" data-toggle-btn="01G" aria-label="${meta.aria}" aria-pressed="${pressed}" title="01G · Archival Horizon Rule">
+          <span class="hr-lbl hr-dk" aria-hidden="true">${wide ? "0B · INK" : "0B"}</span>
+          <span class="hr-rail" aria-hidden="true">
+            <span class="hr-line"></span>
+            <span class="hr-ticks"><i class="maj"></i><i></i><i></i><i></i><i class="maj"></i></span>
+            <span class="hr-cursor"></span>
+          </span>
+          <span class="hr-lbl hr-lt" aria-hidden="true">${wide ? "PAPER · F4" : "F4"}</span>
+        </button>`;
+      }
+
+      /* ---------------------------------------------------------------
+         FACTORY: CREATE ANY 03* QUIET MOTION CONTROL
+         --------------------------------------------------------------- */
+      function createMotionControlHTML(code, scope = "card") {
+        const isFull = state.motion === "full";
+        const isManual = state.motionSource === "MANUAL";
+        const labelText = isFull ? "LIVE" : "STILL";
+        const pressed = String(!isFull); // pressed = reduced motion active
+        const aria = `Toggle motion preference (currently ${isFull ? "live" : "reduced"}). Shortcut Shift+M.`;
+
+        if (code === "03A") {
+          return `<button type="button" class="m-ctrl-03a" data-motion-btn="03A" aria-label="${aria}" aria-pressed="${pressed}" title="Motion: ${isFull ? "Live" : "Still"} (Shift+M)">
+            <svg viewBox="0 0 58 18" aria-hidden="true">
+              <path data-wave-path="${scope}" d="M 1 9 H 57" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.4" stroke-linecap="square" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <span class="wave-cue">MOTION · ${labelText}</span>
+          </button>`;
+        }
+        if (code === "03B") {
+          return `<button type="button" class="m-ctrl-03b" data-motion-btn="03B" aria-label="${aria}" aria-pressed="${pressed}" title="Click or Shift+M to toggle motion">
+            <span class="os-dot${isManual ? " is-manual" : ""}" aria-hidden="true" title="${isManual ? "Manual override" : "Following OS"}"></span>
+            <span>SYS.MOTION · <span class="m-val">${labelText}</span></span>
+          </button>`;
+        }
+        if (code === "03C") {
+          return `<button type="button" class="m-ctrl-03c" data-motion-btn="03C" aria-label="${aria}" aria-pressed="${pressed}" title="Recessed motion detent (Shift+M)">
+            <span class="det-seg det-live">LIVE</span>
+            <span class="det-seg det-still">STILL</span>
+          </button>`;
+        }
+        if (code === "03D") {
+          return `<div class="m-ctrl-03d" role="group" aria-label="Unified footer instrument strip">
+            <button type="button" class="inst-cell" data-strip-theme aria-label="Toggle theme from instrument strip">THEME <b>${state.theme === "dark" ? "DK" : "LT"}</b></button>
+            <button type="button" class="inst-cell" data-motion-btn="03D" aria-label="${aria}" aria-pressed="${pressed}">MOTION <b class="inst-cobalt">${isFull ? "ON" : "OFF"}</b></button>
+            <span class="inst-cell" title="OS preference sync"><span class="os-dot${isManual ? " is-manual" : ""}" aria-hidden="true"></span>OS</span>
+            <span class="inst-cell">SHIFT+M</span>
+          </div>`;
+        }
+        if (code === "03E") {
+          return `<span class="m-ctrl-03e-wrap">
+            <span class="kb-tip">Motion: ${isFull ? "Live" : "Still"} — click or Shift+M</span>
+            <button type="button" class="m-ctrl-03e" data-motion-btn="03E" aria-label="${aria}" aria-pressed="${pressed}" title="Motion: ${isFull ? "Live" : "Still"} — click or Shift+M">
+              <svg class="kb-glyph" viewBox="0 0 12 12" aria-hidden="true">
+                ${isFull
+                  ? `<path class="kb-arc" d="M 2 10 A 8 8 0 0 1 10 2" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2" stroke-linecap="square"/><circle cx="10" cy="10" r="1.4" fill="var(--lomus-ink)"/>`
+                  : `<rect x="2" y="2" width="8" height="8" fill="var(--lomus-ink)"/>`}
+              </svg>
+            </button>
+          </span>`;
+        }
+        return `<button type="button" class="m-ctrl-03f" data-motion-btn="03F" aria-label="${aria}" aria-pressed="${pressed}">
+          <span>${isFull ? "Cut animations" : "Restore motion"}</span>
+          <span class="kbd">Shift+M</span>
+        </button>`;
+      }
+
+      /* ---------------------------------------------------------------
+         TRANSITION SCHEMATIC SVGs (Section 02 cards)
+         --------------------------------------------------------------- */
+      function transitionSchematicSVG(code) {
+        const bg = "var(--lomus-bg)";
+        const alt = "var(--lomus-surface-alt)";
+        const cob = "var(--lomus-cobalt)";
+        const bdr = "var(--lomus-border-strong)";
+        if (code === "02A") {
+          return `<svg viewBox="0 0 248 104" aria-hidden="true">
+            <rect width="248" height="104" fill="${bg}"/>
+            <path d="M 248 0 L 248 104 L 116 104 A 132 132 0 0 1 248 0 Z" fill="${alt}"/>
+            <path d="M 116 104 A 132 132 0 0 1 248 0" fill="none" stroke="${cob}" stroke-width="1.5"/>
+            <rect x="218" y="8" width="22" height="10" fill="none" stroke="${cob}" stroke-width="1.2"/>
+            <text x="12" y="22" font-family="Geist Mono, monospace" font-size="9" fill="var(--lomus-muted)">90° ARC</text>
+          </svg>`;
+        }
+        if (code === "02B") {
+          return `<svg viewBox="0 0 248 104" aria-hidden="true">
+            <rect width="128" height="104" fill="${alt}"/>
+            <rect x="128" width="120" height="104" fill="${bg}"/>
+            <line x1="128" y1="0" x2="128" y2="104" stroke="${cob}" stroke-width="1.8"/>
+            <line x1="136" y1="52" x2="156" y2="52" stroke="${bdr}" stroke-width="1.2"/>
+            <polyline points="151,48 156,52 151,56" fill="none" stroke="${bdr}" stroke-width="1.2"/>
+            <text x="12" y="22" font-family="Geist Mono, monospace" font-size="9" fill="var(--lomus-muted)">1PX BLADE</text>
+          </svg>`;
+        }
+        if (code === "02C") {
+          return `<svg viewBox="0 0 248 104" aria-hidden="true">
+            <rect width="248" height="104" fill="${bg}"/>
+            <circle cx="206" cy="24" r="76" fill="${alt}" stroke="${cob}" stroke-width="1.4"/>
+            <circle cx="206" cy="24" r="38" fill="none" stroke="var(--lomus-guide)" stroke-width="1" stroke-dasharray="3 3"/>
+            <circle cx="206" cy="24" r="3.5" fill="${cob}"/>
+            <text x="12" y="92" font-family="Geist Mono, monospace" font-size="9" fill="var(--lomus-muted)">CLICK (X, Y)</text>
+          </svg>`;
+        }
+        if (code === "02D") {
+          return `<svg viewBox="0 0 248 104" aria-hidden="true">
+            <rect width="248" height="104" fill="${bg}"/>
+            <rect x="0" y="0" width="208" height="26" fill="${alt}"/><line x1="208" y1="0" x2="208" y2="26" stroke="${cob}" stroke-width="1.5"/>
+            <rect x="0" y="26" width="166" height="26" fill="${alt}"/><line x1="166" y1="26" x2="166" y2="52" stroke="${cob}" stroke-width="1.5"/>
+            <rect x="0" y="52" width="122" height="26" fill="${alt}"/><line x1="122" y1="52" x2="122" y2="78" stroke="${cob}" stroke-width="1.5"/>
+            <rect x="0" y="78" width="76" height="26" fill="${alt}"/><line x1="76" y1="78" x2="76" y2="104" stroke="${cob}" stroke-width="1.5"/>
+            <line x1="0" y1="26" x2="248" y2="26" stroke="var(--lomus-border)" stroke-width="1"/>
+            <line x1="0" y1="52" x2="248" y2="52" stroke="var(--lomus-border)" stroke-width="1"/>
+            <line x1="0" y1="78" x2="248" y2="78" stroke="var(--lomus-border)" stroke-width="1"/>
+          </svg>`;
+        }
+        if (code === "02E") {
+          return `<svg viewBox="0 0 248 104" aria-hidden="true">
+            <rect width="248" height="104" fill="${bg}"/>
+            <rect x="0" y="24" width="248" height="56" fill="${alt}"/>
+            <line x1="0" y1="24" x2="248" y2="24" stroke="${cob}" stroke-width="1.5"/>
+            <line x1="0" y1="80" x2="248" y2="80" stroke="${cob}" stroke-width="1.5"/>
+            <line x1="0" y1="52" x2="248" y2="52" stroke="var(--lomus-guide)" stroke-width="1" stroke-dasharray="3 3"/>
+            <circle cx="124" cy="52" r="2.6" fill="${cob}"/>
+            <text x="12" y="16" font-family="Geist Mono, monospace" font-size="9" fill="var(--lomus-muted)">SEAM SPLIT</text>
+          </svg>`;
+        }
+        return `<svg viewBox="0 0 248 104" aria-hidden="true">
+          <rect width="124" height="104" fill="${alt}"/>
+          <rect x="124" width="124" height="104" fill="${bg}"/>
+          <line x1="124" y1="0" x2="124" y2="104" stroke="${bdr}" stroke-width="1.5"/>
+          <text x="62" y="56" text-anchor="middle" font-family="Geist Pixel, Geist Mono, monospace" font-size="16" fill="var(--lomus-ink)">0MS</text>
+          <text x="186" y="56" text-anchor="middle" font-family="Geist Pixel, Geist Mono, monospace" font-size="16" fill="${cob}">CUT</text>
+        </svg>`;
+      }
+
+      /* ---------------------------------------------------------------
+         PIXEL-EXACT PERIMETER MEASUREMENT FOR 05D-0 / 01C
+         --------------------------------------------------------------- */
+      function syncPerimButtons() {
+        document.querySelectorAll("[data-perim-btn]").forEach((btn) => {
+          const w = Math.max(20, Math.round(btn.offsetWidth) + 2);
+          const h = Math.max(20, Math.round(btn.offsetHeight) + 2);
+          const svg = btn.querySelector("svg.perim");
+          if (!svg) return;
+          svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+          const rect = svg.querySelector("[data-perim-rect]");
+          if (rect) {
+            rect.setAttribute("x", "0.9");
+            rect.setAttribute("y", "0.9");
+            rect.setAttribute("width", String(w - 1.8));
+            rect.setAttribute("height", String(h - 1.8));
+          }
+        });
+      }
+
+      /* ---------------------------------------------------------------
+         THEME TRANSITION ENGINE (02A .. 02F)
+         Guaranteed cleanup — zero stuck overlays
+         --------------------------------------------------------------- */
+      const overlayLayer = document.getElementById("vtOverlayLayer");
+      let activeCleanupTimers = [];
+
+      function clearTransitionOverlays() {
+        activeCleanupTimers.forEach((id) => clearTimeout(id));
+        activeCleanupTimers = [];
+        overlayLayer.innerHTML = "";
+      }
+
+      function applyThemeDirect(nextTheme) {
+        state.theme = nextTheme;
+        html.setAttribute("data-theme", nextTheme);
+        html.setAttribute("data-surface", nextTheme);
+        document.querySelectorAll("[data-toggle-btn]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(nextTheme === "light"));
+        });
+        document.querySelectorAll("[data-strip-theme] b").forEach((el) => {
+          el.textContent = nextTheme === "dark" ? "DK" : "LT";
+        });
+        updateTelemetryAndSummary();
+      }
+
+      function pulseControlFeedback(triggerEl) {
+        if (!triggerEl || isReduced()) return;
+        const code = triggerEl.dataset.toggleBtn;
+        const cls = code === "01B" ? "is-clamping" : (code === "01D" ? "is-wiping" : "is-pulsing");
+        document.querySelectorAll(`[data-toggle-btn="${code}"]`).forEach((btn) => {
+          btn.classList.remove(cls);
+          void btn.offsetWidth;
+          btn.classList.add(cls);
+          setTimeout(() => btn.classList.remove(cls), 380);
+        });
+      }
+
+      function switchTheme(originEl = null, forceTransCode = null) {
+        const nextTheme = state.theme === "dark" ? "light" : "dark";
+        const transCode = forceTransCode || state.picks.transition.code;
+        const oldBg = state.theme === "dark" ? "#0b0e14" : "#f4f2e8";
+        const runId = ++state.transitionRunId;
+
+        clearTransitionOverlays();
+        if (originEl) pulseControlFeedback(originEl);
+
+        if (isReduced() || transCode === "02F") {
+          applyThemeDirect(nextTheme);
+          return;
+        }
+
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        let ox = vw - 36;
+        let oy = 24;
+        if (originEl && originEl.getBoundingClientRect) {
+          const r = originEl.getBoundingClientRect();
+          ox = r.left + r.width / 2;
+          oy = r.top + r.height / 2;
+        }
+        const maxR = Math.hypot(Math.max(ox, vw - ox), Math.max(oy, vh - oy)) + 24;
+
+        // 02D Drafting Louver Bands — deterministic cross-engine DOM band wipe
+        if (transCode === "02D") {
+          const bands = 4;
+          const bh = Math.ceil(vh / bands);
+          const frag = document.createDocumentFragment();
+          const els = [];
+          for (let i = 0; i < bands; i++) {
+            const band = document.createElement("div");
+            band.className = "vt-louver";
+            band.style.top = `${i * bh}px`;
+            band.style.height = `${bh + 1}px`;
+            band.style.background = oldBg;
+            band.style.transform = "translateX(0%)";
+            const edge = document.createElement("span");
+            edge.className = "vt-louver-edge";
+            band.appendChild(edge);
+            frag.appendChild(band);
+            els.push(band);
+          }
+          overlayLayer.appendChild(frag);
+          applyThemeDirect(nextTheme);
+          requestAnimationFrame(() => {
+            if (runId !== state.transitionRunId) return;
+            els.forEach((b, i) => {
+              b.style.transition = `transform 340ms cubic-bezier(0.32, 0, 0.16, 1) ${i * 40}ms`;
+              b.style.transform = "translateX(-101%)";
+            });
+          });
+          activeCleanupTimers.push(setTimeout(() => {
+            if (runId === state.transitionRunId) clearTransitionOverlays();
+          }, 560));
+          return;
+        }
+
+        // Native View Transition for 02A / 02B / 02C / 02E with graceful fallback
+        const canVT = typeof document.startViewTransition === "function";
+        const runOverlay = () => {
+          if (transCode === "02B") {
+            const blade = document.createElement("div");
+            blade.className = "vt-blade";
+            blade.style.left = "0px";
+            blade.style.transform = "translateX(0px)";
+            overlayLayer.appendChild(blade);
+            blade.animate(
+              [{ transform: "translateX(0px)" }, { transform: `translateX(${vw}px)` }],
+              { duration: 460, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+            );
+          } else if (transCode === "02C") {
+            const ring = document.createElement("div");
+            ring.className = "vt-ring";
+            ring.style.left = `${ox}px`;
+            ring.style.top = `${oy}px`;
+            ring.style.width = "0px";
+            ring.style.height = "0px";
+            ring.style.opacity = "0.9";
+            overlayLayer.appendChild(ring);
+            const d = maxR * 2;
+            ring.animate(
+              [
+                { width: "0px", height: "0px", opacity: 0.9 },
+                { width: `${d}px`, height: `${d}px`, opacity: 0 }
+              ],
+              { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+            );
+          } else if (transCode === "02E") {
+            const topEdge = document.createElement("div");
+            const botEdge = document.createElement("div");
+            topEdge.className = "vt-seam-edge";
+            botEdge.className = "vt-seam-edge";
+            topEdge.style.top = "50%";
+            botEdge.style.top = "50%";
+            overlayLayer.appendChild(topEdge);
+            overlayLayer.appendChild(botEdge);
+            topEdge.animate(
+              [{ transform: "translateY(0)", opacity: 1 }, { transform: `translateY(${-vh / 2}px)`, opacity: 0.2 }],
+              { duration: 480, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+            );
+            botEdge.animate(
+              [{ transform: "translateY(0)", opacity: 1 }, { transform: `translateY(${vh / 2}px)`, opacity: 0.2 }],
+              { duration: 480, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+            );
+          } else if (transCode === "02A") {
+            const arcSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            arcSvg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+            arcSvg.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;";
+            const arcCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            arcCircle.setAttribute("cx", String(vw));
+            arcCircle.setAttribute("cy", "0");
+            arcCircle.setAttribute("r", "0");
+            arcCircle.setAttribute("fill", "none");
+            arcCircle.setAttribute("stroke", "var(--lomus-cobalt)");
+            arcCircle.setAttribute("stroke-width", "1.5");
+            arcSvg.appendChild(arcCircle);
+            overlayLayer.appendChild(arcSvg);
+            const diag = Math.hypot(vw, vh) + 16;
+            const start = performance.now();
+            const step = (now) => {
+              if (runId !== state.transitionRunId) return;
+              const t = Math.min(1, (now - start) / 520);
+              const e = 1 - Math.pow(1 - t, 3);
+              arcCircle.setAttribute("r", (e * diag).toFixed(1));
+              arcCircle.setAttribute("opacity", (1 - t * 0.85).toFixed(2));
+              if (t < 1) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          }
+        };
+
+        if (!canVT) {
+          applyThemeDirect(nextTheme);
+          runOverlay();
+          activeCleanupTimers.push(setTimeout(() => {
+            if (runId === state.transitionRunId) clearTransitionOverlays();
+          }, 580));
+          return;
+        }
+
+        let vt;
+        try {
+          vt = document.startViewTransition(() => applyThemeDirect(nextTheme));
+        } catch {
+          applyThemeDirect(nextTheme);
+          return;
+        }
+
+        vt.ready.then(() => {
+          if (runId !== state.transitionRunId) return;
+          runOverlay();
+          let keyframes;
+          let dur = 500;
+          if (transCode === "02A") {
+            const diag = Math.hypot(vw, vh) + 16;
+            keyframes = [
+              { clipPath: `circle(0px at ${vw}px 0px)` },
+              { clipPath: `circle(${diag}px at ${vw}px 0px)` }
+            ];
+            dur = 520;
+          } else if (transCode === "02B") {
+            keyframes = [
+              { clipPath: "inset(0 100% 0 0)" },
+              { clipPath: "inset(0 0 0 0)" }
+            ];
+            dur = 460;
+          } else if (transCode === "02C") {
+            keyframes = [
+              { clipPath: `circle(0px at ${ox}px ${oy}px)` },
+              { clipPath: `circle(${maxR}px at ${ox}px ${oy}px)` }
+            ];
+            dur = 520;
+          } else if (transCode === "02E") {
+            keyframes = [
+              { clipPath: "inset(50% 0 50% 0)" },
+              { clipPath: "inset(0 0 0 0)" }
+            ];
+            dur = 480;
+          }
+          if (keyframes) {
+            document.documentElement.animate(keyframes, {
+              duration: dur,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              pseudoElement: "::view-transition-new(root)"
+            });
+          }
+        }).catch(() => {});
+
+        vt.finished.finally(() => {
+          if (runId === state.transitionRunId) clearTransitionOverlays();
+        });
+        activeCleanupTimers.push(setTimeout(() => {
+          if (runId === state.transitionRunId) clearTransitionOverlays();
+        }, 720));
+      }
+
+      /* ---------------------------------------------------------------
+         MOTION STATE ENGINE (OS / MANUAL / DEFAULT + Shift+M)
+         --------------------------------------------------------------- */
+      let toastTimer = null;
+      function showWhisperToast(msg) {
+        const el = document.getElementById("whisperToast");
+        el.innerHTML = msg;
+        el.classList.add("is-visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("is-visible"), 2200);
+      }
+
+      function applyMotion(next, source, announce = false) {
+        state.motion = next;
+        state.motionSource = source;
+        html.setAttribute("data-motion", next);
+        if (source === "MANUAL") storageSet(STORAGE_KEY, next);
+        else storageRemove(STORAGE_KEY);
+        if (next === "reduced") clearTransitionOverlays();
+        renderAllMotionControls();
+        updateTelemetryAndSummary();
+        if (announce) {
+          showWhisperToast(next === "reduced"
+            ? "Motion set to <b>Still</b> · Shift+M to restore"
+            : "Motion set to <b>Live</b> · Shift+M to cut");
+        }
+      }
+
+      function toggleMotion(announce = true) {
+        applyMotion(state.motion === "full" ? "reduced" : "full", "MANUAL", announce);
+      }
+
+      function resetMotionToOS() {
+        storageRemove(STORAGE_KEY);
+        const m = osMotionMQ.matches ? "reduced" : "full";
+        applyMotion(m, osMotionMQ.matches ? "OS" : "DEFAULT", true);
+      }
+
+      if (osMotionMQ.addEventListener) {
+        osMotionMQ.addEventListener("change", (e) => {
+          if (!storageGet(STORAGE_KEY)) {
+            applyMotion(e.matches ? "reduced" : "full", "OS", false);
+          } else {
+            updateTelemetryAndSummary();
+          }
+        });
+      }
+
+      document.addEventListener("keydown", (e) => {
+        const tag = e.target && e.target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
+        if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "M" || e.key === "m")) {
+          e.preventDefault();
+          toggleMotion(true);
+        }
+      });
+
+      /* ---------------------------------------------------------------
+         BUILD SECTIONS
+         --------------------------------------------------------------- */
+      function bindToggleButtons(root = document) {
+        root.querySelectorAll("[data-toggle-btn]").forEach((btn) => {
+          btn.addEventListener("click", () => switchTheme(btn));
+        });
+      }
+
+      function bindMotionButtons(root = document) {
+        root.querySelectorAll("[data-motion-btn]").forEach((btn) => {
+          btn.addEventListener("click", () => toggleMotion(true));
+        });
+        root.querySelectorAll("[data-strip-theme]").forEach((btn) => {
+          btn.addEventListener("click", () => switchTheme(btn));
+        });
+      }
+
+      function renderMountedHeaderToggles() {
+        const code = state.picks.toggle.code;
+        const headerMount = document.getElementById("headerToggleMount");
+        const pairingMount = document.getElementById("pairingToggleMount");
+        headerMount.innerHTML = createToggleHTML(code, false);
+        pairingMount.innerHTML = createToggleHTML(code, false);
+        bindToggleButtons(headerMount);
+        bindToggleButtons(pairingMount);
+        syncPerimButtons();
+        document.getElementById("mountedHeaderTag").textContent = `HEADER: ${code}`;
+      }
+
+      function renderAllMotionControls() {
+        MOTION_PARADIGMS.forEach((p) => {
+          const slot = document.getElementById(`motionMount-${p.code}`);
+          if (slot) {
+            slot.innerHTML = createMotionControlHTML(p.code, `card-${p.code}`);
+            bindMotionButtons(slot);
+          }
+        });
+        const pm = document.getElementById("pairingMotionMount");
+        if (pm) {
+          pm.innerHTML = createMotionControlHTML(state.picks.motion.code, "pairing");
+          bindMotionButtons(pm);
+        }
+        document.getElementById("activeMotionParadigmTag").textContent = `PARADIGM: ${state.picks.motion.code}`;
+        document.getElementById("msHeroStatus").textContent = state.motion === "full" ? "BREATH" : "STATIC";
+        document.getElementById("msSpineStatus").textContent = state.motion === "full" ? "PACKET" : "DATUM";
+        document.getElementById("msBtnStatus").textContent = state.motion === "full" ? "440MS" : "0MS SNAP";
+      }
+
+      function buildS1() {
+        const host = document.getElementById("s1Grid");
+        host.innerHTML = TOGGLES.map((t) => {
+          const isWide = Boolean(t.wide);
+          const stageHTML = `<div class="opt-stage">
+            <span class="tick tick-tl"></span><span class="tick tick-tr"></span>
+            <span class="tick tick-bl"></span><span class="tick tick-br"></span>
+            <div class="header-datum-band${isWide ? " header-datum-band--wide" : ""}">
+              ${createToggleHTML(t.code, isWide)}
+            </div>
+            <span class="tg-scale-note">${isWide ? "Wide card view · compact 112px in header" : "True-scale in 49px header · click to test live"}</span>
+          </div>`;
+          const footHTML = `<div class="opt-foot">
+            <p class="opt-desc">${t.desc}</p>
+            <div class="opt-spec">
+              <span><b>GEOM:</b> ${t.geometry}</span>
+              <span><b>EASE:</b> ${t.curve}</span>
+              <span><b>HIT:</b> ${t.hit}</span>
+              <span><b>ARIA:</b> "${t.aria}"</span>
+            </div>
+            <div class="opt-actions">
+              <span class="mono-label" style="font-size:9px;">2-STATE DARK ↔ LIGHT</span>
+              <button type="button" class="pick-btn" data-mount-toggle="${t.code}" aria-pressed="${state.picks.toggle.code === t.code}">
+                ${state.picks.toggle.code === t.code ? "Mounted ✓" : "Mount in Header"}
+              </button>
+            </div>
+          </div>`;
+          return `<article class="opt-card${isWide ? " span-all" : ""}${state.picks.toggle.code === t.code ? " is-picked" : ""}" id="card-${t.code}">
+            <div class="opt-head">
+              <div class="opt-id-group">
+                <span class="opt-code">${t.code}</span>
+                <span class="opt-name">${t.name}</span>
+              </div>
+              <span class="tag">${t.kind}</span>
+            </div>
+            ${isWide ? `<div class="opt-01g-layout">${stageHTML}${footHTML}</div>` : `${stageHTML}${footHTML}`}
+          </article>`;
+        }).join("");
+
+        bindToggleButtons(host);
+        host.querySelectorAll("[data-mount-toggle]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.dataset.mountToggle;
+            const found = TOGGLES.find((x) => x.code === code);
+            if (!found) return;
+            state.picks.toggle = { code: found.code, name: found.name };
+            renderMountedHeaderToggles();
+            updatePickUI();
+            updateTelemetryAndSummary();
+          });
+        });
+      }
+
+      function buildS2() {
+        const host = document.getElementById("s2Grid");
+        host.innerHTML = TRANSITIONS.map((tr) => `
+          <article class="opt-card${state.picks.transition.code === tr.code ? " is-picked" : ""}" id="card-${tr.code}">
+            <div class="opt-head">
+              <div class="opt-id-group">
+                <span class="opt-code">${tr.code}</span>
+                <span class="opt-name">${tr.name}</span>
+              </div>
+              <span class="tag">${tr.duration} · ${tr.ease}</span>
+            </div>
+            <div class="opt-stage">
+              <div class="tr-diagram">${transitionSchematicSVG(tr.code)}</div>
+            </div>
+            <div class="opt-foot">
+              <p class="opt-desc">${tr.desc}</p>
+              <div class="opt-spec">
+                <span><b>MECH:</b> ${tr.mechanism}</span>
+                <span><b>REDUCED:</b> 0ms instant</span>
+              </div>
+              <div class="opt-actions">
+                <button type="button" class="mini-btn" data-preview-trans="${tr.code}">Preview Transition</button>
+                <button type="button" class="pick-btn" data-select-trans="${tr.code}" aria-pressed="${state.picks.transition.code === tr.code}">
+                  ${state.picks.transition.code === tr.code ? "Selected ✓" : "Select"}
+                </button>
+              </div>
+            </div>
+          </article>
+        `).join("");
+
+        host.querySelectorAll("[data-preview-trans]").forEach((btn) => {
+          btn.addEventListener("click", () => switchTheme(btn, btn.dataset.previewTrans));
+        });
+        host.querySelectorAll("[data-select-trans]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.dataset.selectTrans;
+            const found = TRANSITIONS.find((x) => x.code === code);
+            if (!found) return;
+            state.picks.transition = { code: found.code, name: found.name };
+            document.getElementById("activeTransTag").textContent = `TRANSITION: ${code}`;
+            updatePickUI();
+            updateTelemetryAndSummary();
+          });
+        });
+      }
+
+      function buildS3() {
+        // Mini-stage 4×2 tile grid
+        const mhg = document.getElementById("miniHeroGrid");
+        const tiles = [
+          ["se", false], ["h", false], ["h", true], ["sw", false],
+          ["ne", true], ["h", false], ["h", false], ["nw", true]
+        ];
+        mhg.innerHTML = tiles.map(([t, a]) => `<div class="mini-hero-cell">${m4TileSVG(t, a)}</div>`).join("");
+
+        // Replay mini divider
+        document.getElementById("replayMiniDivBtn").addEventListener("click", replayMiniDivider);
+
+        // 6 Colophon Footer Cards
+        const host = document.getElementById("s3Grid");
+        host.innerHTML = MOTION_PARADIGMS.map((mp) => `
+          <article class="opt-card${state.picks.motion.code === mp.code ? " is-picked" : ""}" id="card-${mp.code}">
+            <div class="opt-head">
+              <div class="opt-id-group">
+                <span class="opt-code">${mp.code}</span>
+                <span class="opt-name">${mp.name}</span>
+              </div>
+              <button type="button" class="pick-btn" data-select-motion="${mp.code}" aria-pressed="${state.picks.motion.code === mp.code}">
+                ${state.picks.motion.code === mp.code ? "Selected ✓" : "Select"}
+              </button>
+            </div>
+            <div class="colophon-stage">
+              <div class="mini-footer">
+                <div class="mf-left">
+                  <svg width="13" height="13" viewBox="0 0 100 100" fill="var(--lomus-cobalt)" aria-hidden="true">
+                    <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+                    <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+                  </svg>
+                  <span>© 2026 Lomus</span>
+                  <span class="mf-links"><span>Docs</span><span>Releases</span></span>
+                </div>
+                <div id="motionMount-${mp.code}"></div>
+              </div>
+            </div>
+            <div class="opt-foot">
+              <p class="opt-desc">${mp.desc}</p>
+              <div class="opt-spec"><span><b>FIT:</b> ${mp.spec}</span></div>
+            </div>
+          </article>
+        `).join("");
+
+        host.querySelectorAll("[data-select-motion]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.dataset.selectMotion;
+            const found = MOTION_PARADIGMS.find((x) => x.code === code);
+            if (!found) return;
+            state.picks.motion = { code: found.code, name: found.name };
+            renderAllMotionControls();
+            updatePickUI();
+            updateTelemetryAndSummary();
+          });
+        });
+
+        renderAllMotionControls();
+      }
+
+      function buildPairingTiles() {
+        const pt = document.getElementById("pairingTileGrid");
+        const layout = [
+          ["se", false], ["dual", true], ["sw", false],
+          ["ne", true], ["pinch", false], ["nw", true]
+        ];
+        pt.innerHTML = layout.map(([t, a]) =>
+          `<div style="aspect-ratio:1/1;border-right:1px solid var(--lomus-border);border-bottom:1px solid var(--lomus-border);background:var(--lomus-bg);">${m4TileSVG(t, a)}</div>`
+        ).join("");
+      }
+
+      function replayMiniDivider() {
+        const svg = document.getElementById("miniDivSvg");
+        const lines = svg.querySelectorAll(".mdiv-line");
+        const earL = svg.querySelector(".mdiv-ear-l");
+        const earR = svg.querySelector(".mdiv-ear-r");
+        if (isReduced()) {
+          lines.forEach((l) => { l.style.transition = "none"; l.setAttribute("stroke-dashoffset", "0"); });
+          earL.style.transition = "none"; earL.style.transform = "rotate(0deg)";
+          earR.style.transition = "none"; earR.style.transform = "rotate(0deg)";
+          return;
+        }
+        lines.forEach((l) => { l.style.transition = "none"; l.setAttribute("stroke-dashoffset", "100"); });
+        earL.style.transition = "none"; earL.style.transform = "rotate(-90deg)";
+        earR.style.transition = "none"; earR.style.transform = "rotate(90deg)";
+        void svg.offsetWidth;
+        setTimeout(() => {
+          lines.forEach((l) => {
+            l.style.transition = "stroke-dashoffset 680ms cubic-bezier(0.65, 0, 0.35, 1)";
+            l.setAttribute("stroke-dashoffset", "0");
+          });
+        }, 60);
+        setTimeout(() => {
+          earL.style.transition = "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)";
+          earR.style.transition = "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)";
+          earL.style.transform = "rotate(0deg)";
+          earR.style.transform = "rotate(0deg)";
+        }, 420);
+      }
+
+      /* ---------------------------------------------------------------
+         PICKS / TELEMETRY / MARKDOWN COPY SUMMARY
+         --------------------------------------------------------------- */
+      function updatePickUI() {
+        document.querySelectorAll("[data-mount-toggle]").forEach((btn) => {
+          const active = state.picks.toggle.code === btn.dataset.mountToggle;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.textContent = active ? "Mounted ✓" : "Mount in Header";
+          const card = btn.closest(".opt-card");
+          if (card) card.classList.toggle("is-picked", active);
+        });
+        document.querySelectorAll("[data-select-trans]").forEach((btn) => {
+          const active = state.picks.transition.code === btn.dataset.selectTrans;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.textContent = active ? "Selected ✓" : "Select";
+          const card = btn.closest(".opt-card");
+          if (card) card.classList.toggle("is-picked", active);
+        });
+        document.querySelectorAll("[data-select-motion]").forEach((btn) => {
+          const active = state.picks.motion.code === btn.dataset.selectMotion;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.textContent = active ? "Selected ✓" : "Select";
+          const card = btn.closest(".opt-card");
+          if (card) card.classList.toggle("is-picked", active);
+        });
+      }
+
+      function buildMarkdownSummary() {
+        const notes = (document.getElementById("picksNotes").value || "").trim();
+        const lines = [
+          "## Lomus — Theme Toggle & Quiet Motion Picks",
+          `- **Theme Toggle:** \`${state.picks.toggle.code}\` — ${state.picks.toggle.name}`,
+          `- **Page Transition:** \`${state.picks.transition.code}\` — ${state.picks.transition.name}`,
+          `- **Reduced-Motion Paradigm:** \`${state.picks.motion.code}\` — ${state.picks.motion.name}`,
+          `- **Tested Surface:** \`${state.surfaceLabel ? state.surfaceLabel : state.theme}\` · **Motion:** \`${state.motion}\` (source: \`${state.motionSource}\`)`,
+          `- **Palette:** Mono Dark \`#0b0e14\` / Mono Light \`#f4f2e8\` · Cobalt Band \`#0755b5\` / solid \`#f4f2e8\` ink`
+        ];
+        if (notes) lines.push(`- **Notes:** ${notes}`);
+        return lines.join("\n");
+      }
+
+      function updateTelemetryAndSummary() {
+        document.getElementById("telMotion").textContent = `"${state.motion}"`;
+        document.getElementById("telSource").textContent = state.motionSource;
+        const raw = storageGet(STORAGE_KEY);
+        document.getElementById("telStorage").textContent = raw ? `"${raw}"` : "null";
+        document.getElementById("telOs").textContent = String(Boolean(osMotionMQ.matches));
+        document.getElementById("barStateChip").innerHTML = `THEME <b>${state.theme.toUpperCase()}</b> · MOTION <b>${state.motion.toUpperCase()}</b>`;
+
+        document.getElementById("summaryText").innerHTML = [
+          `Toggle <b>${state.picks.toggle.code}</b>`,
+          `Transition <b>${state.picks.transition.code}</b>`,
+          `Motion <b>${state.picks.motion.code}</b>`,
+          `${state.theme.toUpperCase()} · ${state.motion.toUpperCase()}`
+        ].join(" · ");
+
+        document.getElementById("drawerMdPreview").textContent = buildMarkdownSummary();
+      }
+
+      function updateViewportChip() {
+        const w = window.innerWidth;
+        const chip = document.getElementById("vpChip");
+        if (w >= 1024) chip.textContent = "49PX · DESKTOP";
+        else if (w >= 768) chip.textContent = "81PX · TABLET";
+        else chip.textContent = "65PX · MOBILE";
+      }
+
+      /* ---------------------------------------------------------------
+         UNIFIED rAF LOOP: Mini 01F Breath · Mini 03C Packet · 03A Wave
+         Stops motion cleanly in reduced mode (static locked poses)
+         --------------------------------------------------------------- */
+      const miniAmbPath = document.getElementById("miniAmbientPath");
+      const miniAmbSeg = document.getElementById("miniAmbientSeg");
+      const miniAmbHead = document.getElementById("miniAmbientHead");
+      const miniBraidPath = document.getElementById("miniBraidPath");
+      const miniBraidHead = document.getElementById("miniBraidHead");
+      const miniAmbLen = miniAmbPath.getTotalLength();
+      const miniBraidLen = miniBraidPath.getTotalLength();
+
+      let waveAmp = state.motion === "full" ? 4.2 : 0;
+      const startTime = performance.now();
+
+      function tick(now) {
+        const reduced = isReduced();
+        const t = (now - startTime) / 1000;
+
+        // 1. Mini 01A+01F ambient breath
+        if (reduced) {
+          miniAmbSeg.setAttribute("opacity", "0");
+          miniAmbHead.setAttribute("opacity", "0");
+        } else {
+          const cycle = (t % 4.6) / 4.6;
+          const u = cycle < 0.55 ? cycle / 0.55 : -1;
+          if (u < 0) {
+            miniAmbSeg.setAttribute("opacity", "0");
+            miniAmbHead.setAttribute("opacity", "0");
+          } else {
+            const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+            const env = u < 0.14 ? u / 0.14 : (u > 0.84 ? (1 - u) / 0.16 : 1);
+            const segLen = miniAmbLen * 0.16;
+            const headDist = ease * miniAmbLen;
+            const pt = miniAmbPath.getPointAtLength(headDist);
+            miniAmbSeg.setAttribute("stroke-dasharray", `${segLen.toFixed(1)} ${miniAmbLen.toFixed(1)}`);
+            miniAmbSeg.setAttribute("stroke-dashoffset", (-(headDist - segLen)).toFixed(1));
+            miniAmbSeg.setAttribute("opacity", (env * 0.9).toFixed(2));
+            miniAmbHead.setAttribute("cx", pt.x.toFixed(1));
+            miniAmbHead.setAttribute("cy", pt.y.toFixed(1));
+            miniAmbHead.setAttribute("opacity", (env * 0.95).toFixed(2));
+          }
+        }
+
+        // 2. Mini 03C-1 braided conduit traveling packet
+        if (reduced) {
+          miniBraidHead.setAttribute("cx", "96");
+          miniBraidHead.setAttribute("cy", "30");
+          miniBraidHead.setAttribute("opacity", "0.9");
+        } else {
+          const p = (t * 0.34) % 1;
+          const pt = miniBraidPath.getPointAtLength(p * miniBraidLen);
+          miniBraidHead.setAttribute("cx", pt.x.toFixed(1));
+          miniBraidHead.setAttribute("cy", pt.y.toFixed(1));
+          miniBraidHead.setAttribute("opacity", "1");
+        }
+
+        // 3. 03A live conduit waveform → smooth flatline damping
+        const targetAmp = reduced ? 0 : 4.2;
+        waveAmp += (targetAmp - waveAmp) * (reduced ? 1 : 0.08);
+        const wavePaths = document.querySelectorAll("[data-wave-path]");
+        if (wavePaths.length) {
+          let d;
+          if (waveAmp < 0.05) {
+            d = "M 1 9 H 57";
+          } else {
+            const pts = [];
+            for (let x = 1; x <= 57; x += 2) {
+              const norm = (x - 1) / 56;
+              const env = Math.sin(norm * Math.PI);
+              const y = 9 + Math.sin(norm * Math.PI * 3.5 - t * 3.2) * waveAmp * env;
+              pts.push(`${x === 1 ? "M" : "L"} ${x} ${y.toFixed(2)}`);
+            }
+            d = pts.join(" ");
+          }
+          wavePaths.forEach((p) => p.setAttribute("d", d));
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      /* ---------------------------------------------------------------
+         WIRE LAB BAR, DRAWER, COPY & BOOT
+         --------------------------------------------------------------- */
+      document.getElementById("quickThemeBtn").addEventListener("click", (e) => switchTheme(e.currentTarget));
+      document.getElementById("quickMotionBtn").addEventListener("click", () => toggleMotion(true));
+      document.getElementById("quickResetOsBtn").addEventListener("click", resetMotionToOS);
+      document.getElementById("resetOsBtn").addEventListener("click", resetMotionToOS);
+      document.getElementById("pairingTestFlipBtn").addEventListener("click", (e) => switchTheme(e.currentTarget));
+
+      document.getElementById("toggleDrawerBtn").addEventListener("click", (e) => {
+        const drawer = document.getElementById("summaryDrawer");
+        const open = !drawer.classList.contains("is-open");
+        drawer.classList.toggle("is-open", open);
+        e.currentTarget.setAttribute("aria-expanded", String(open));
+      });
+      document.getElementById("picksNotes").addEventListener("input", updateTelemetryAndSummary);
+
+      document.getElementById("copyPicksBtn").addEventListener("click", (e) => {
+        const btn = e.currentTarget;
+        const md = buildMarkdownSummary();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(md).catch(() => {});
+        }
+        const orig = btn.innerHTML;
+        btn.textContent = "Copied ✓";
+        showWhisperToast("Copied picks as <b>Markdown</b>");
+        setTimeout(() => { btn.innerHTML = orig; }, 1400);
+      });
+
+      window.addEventListener("resize", () => {
+        updateViewportChip();
+        syncPerimButtons();
+      });
+
+      // Boot sequence
+      html.setAttribute("data-theme", state.theme);
+      html.setAttribute("data-surface", state.theme);
+      html.setAttribute("data-motion", state.motion);
+
+      buildS1();
+      buildS2();
+      buildS3();
+      buildPairingTiles();
+      renderMountedHeaderToggles();
+      updateViewportChip();
+      updateTelemetryAndSummary();
+
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(syncPerimButtons);
+        document.querySelectorAll("[data-perim-btn]").forEach((b) => ro.observe(b));
+      }
+
+      // Expose tiny debug read-only hook for automated verification script
+      window.__LOMUS_LAB__ = {
+        getState: () => ({ ...state, picks: { ...state.picks } }),
+        getMarkdown: () => buildMarkdownSummary()
+      };
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

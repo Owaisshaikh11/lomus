@@ -17,6 +17,10 @@ Everything in this section is the **locked source of truth** for `#152`, `#154`,
   - `final-dark-spines.png` — Mono Dark · `03C-*` Braided Conduit Spines
   - `final-light-buttons.png` — Mono Light · `05D-*` Button Systems
   - `final-cobalt-band.png` — Cobalt Band (`#0755b5`) with solid `#f4f2e8` ink
+  - `prompt-04c-live.png` — Mono Dark · Live `04C` Pinch-Corner Specimen Card
+  - `prompt-ack-1-reduced.png` — Mono Dark · Live `ACK-1` confirmation strip + `Undo`
+  - `toggle-01f-03a-light-cobalt.png` — Mono Light + Cobalt Band · `01F` header toggle & `03A` footer control with sync dot
+  - `prompt-mobile-390.png` — Mobile `390px` header (`01F`) & bottom-inset prompt verification
 
 ### Locked Picks At a Glance
 
@@ -30,13 +34,21 @@ Everything in this section is the **locked source of truth** for `#152`, `#154`,
 | Buttons | **`05D-0`** (`Original Conduit Perimeter Trace` + top-right corner notch) |
 | Easing | **`settle`** `cubic-bezier(0.22, 1, 0.36, 1)` (supporting: `roll`, `trace`) |
 | Polarity | Co-equal `Mono Dark` (`#0b0e14`) & `Mono Light` (`#f4f2e8`) + `#0755b5` Cobalt Band (solid `#f4f2e8` ink) |
+| Theme Toggle | **`01F`** (`Braided Bus Rocker` · `LT`/`DK` + `90°` elbow SVG) |
+| Page Transition | **`02E`** (`Pinch-Seam Split` · `480ms settle`, `0ms` when reduced) |
+| Footer Motion Control | **`03A`** (`Live Conduit Waveform → Flatline` · **NO keyboard shortcut / NO `Shift+M`**) |
+| Rough-Scroll Prompt | **`04C`** (`Pinch-Corner Specimen Card` · bottom-left · `05D-0` notch) |
+| Acknowledgment | **`ACK-1`** (`Calm In-Place Confirmation + Undo` · `2800ms` hold) |
+| Sensitivity Preset | **`Balanced`** (`1800ms` window · burst `1900 px/s` · reversal `65px`) |
 
 ---
 
 ## ARCHIVE — Historical only (DO NOT implement)
 
-Superseded exploration prototypes and screenshots are preserved verbatim under [`archive/`](./archive/) so decision history stays intact without risking implementation drift:
+Superseded exploration prototypes and screenshots are preserved verbatim under [`archive/`](./archive/) so decision history stays intact without risking implementation drift. **Implement ONLY `01F`, `02E`, `03A`, `04C`, `ACK-1`, `Balanced` from the addendum in `LOCKED_MOTION_SPEC.md` (with NO `Shift+M` keybind):**
 
+- `archive/scroll-prompt-lab.html` — Archived exploratory lab for rough-scroll prompts & ack styles (reference only; implement **ONLY** `01F`, `02E`, `03A`, `04C`, `ACK-1`, `Balanced`)
+- `archive/toggle-motion-lab.html` — Archived exploratory lab for theme toggles, transitions & footer motion controls (reference only; contains superseded `Shift+M` keybind — **DO NOT implement unpicked options or any keybind**)
 - `archive/motif-lab.html` — Initial 5-motif visual comparison lab (`01`–`05`, including rejected `05` Tetris baseline)
 - `archive/tangent-motion-lab.html` — v1 28-specimen motion exploration lab (contains superseded `01B–E`, `04E` guide circles, etc.)
 - `archive/captures/` — Earlier exploration captures (`shot-2-dark-m2.png`, `v2-cobalt-m4.png`, `v2-light-m5.png`, `v2-light-top.png`, `v3-mixer.png`, `v3-mobile.png`)

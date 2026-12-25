@@ -1,0 +1,3607 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-surface="dark" data-motion="full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lomus — Rough-Scroll Motion Prompt Lab</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='%230755b5'%3E%3Cpath d='M19 13L27 13A8 8 0 0 1 35 21L35 46C35 55 40 57 44.5 52C48 48.2 51.2 46.5 55 46.5A5 5 0 0 1 60 51.5L60 62A26 26 0 0 1 34 88L24 88A13 13 0 0 1 11 75L11 21A8 8 0 0 1 19 13Z'/%3E%3Cpath d='M60 62L82 62A7 7 0 0 1 89 69L89 81A7 7 0 0 1 82 88L67 88A7 7 0 0 1 60 81L60 62Z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700&family=Funnel+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Geist+Pixel:wght@400&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    /* =====================================================================
+       LOMUS — ROUGH-SCROLL MOTION PROMPT LAB
+       Locked baseline: 01F Braided Bus Rocker · 02E Pinch-Seam Split · 03A Wave
+       Archival Hi-Fi · 04 Tangent Keystones · Zero shadows / blur / glow / bounce
+       ===================================================================== */
+    :root {
+      --font-display: "Funnel Display", system-ui, -apple-system, sans-serif;
+      --font-sans: "Funnel Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+      --font-pixel: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
+
+      --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-roll: cubic-bezier(0.32, 0, 0.16, 1);
+      --ease-trace: cubic-bezier(0.65, 0, 0.35, 1);
+
+      /* Locked Header Heights + Slim Picks Bar */
+      --header-h: 49px;
+      --summary-h: 42px;
+
+      /* Mono Dark (Default) */
+      color-scheme: dark;
+      --lomus-bg: #0b0e14;
+      --lomus-surface: #121722;
+      --lomus-surface-alt: #181f2d;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: #98a3b3;
+      --lomus-border: rgba(244, 242, 232, 0.16);
+      --lomus-border-strong: rgba(244, 242, 232, 0.46);
+      --lomus-cobalt: #559bff;
+      --lomus-cobalt-muted: #6c98cc;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0b0e14;
+      --lomus-accent-bg: #559bff;
+      --lomus-accent-fg: #0b0e14;
+      --lomus-guide: rgba(244, 242, 232, 0.22);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.055);
+      --lomus-cobalt-soft: rgba(85, 155, 255, 0.14);
+      --lomus-focus: #559bff;
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --lomus-bg: #f4f2e8;
+      --lomus-surface: #faf8f1;
+      --lomus-surface-alt: #ece9dc;
+      --lomus-ink: #11151b;
+      --lomus-muted: #505863;
+      --lomus-border: rgba(17, 21, 27, 0.16);
+      --lomus-border-strong: rgba(17, 21, 27, 0.44);
+      --lomus-cobalt: #0755b5;
+      --lomus-cobalt-muted: #326daa;
+      --lomus-cobalt-band: #0755b5;
+      --lomus-cobalt-ink: #f4f2e8;
+      --lomus-btn-bg: #11151b;
+      --lomus-btn-fg: #f4f2e8;
+      --lomus-accent-bg: #0755b5;
+      --lomus-accent-fg: #f4f2e8;
+      --lomus-guide: rgba(17, 21, 27, 0.20);
+      --lomus-soft-fill: rgba(17, 21, 27, 0.05);
+      --lomus-cobalt-soft: rgba(7, 85, 181, 0.10);
+      --lomus-focus: #0755b5;
+    }
+
+    /* Local scoped surfaces for runway contrast verification */
+    [data-surface="light"] {
+      --lomus-bg: #f4f2e8;
+      --lomus-surface: #faf8f1;
+      --lomus-surface-alt: #ece9dc;
+      --lomus-ink: #11151b;
+      --lomus-muted: #505863;
+      --lomus-border: rgba(17, 21, 27, 0.16);
+      --lomus-border-strong: rgba(17, 21, 27, 0.44);
+      --lomus-cobalt: #0755b5;
+      --lomus-cobalt-muted: #326daa;
+      --lomus-btn-bg: #11151b;
+      --lomus-btn-fg: #f4f2e8;
+      --lomus-accent-bg: #0755b5;
+      --lomus-accent-fg: #f4f2e8;
+      --lomus-guide: rgba(17, 21, 27, 0.20);
+      --lomus-soft-fill: rgba(17, 21, 27, 0.05);
+      --lomus-cobalt-soft: rgba(7, 85, 181, 0.10);
+      --lomus-focus: #0755b5;
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+    }
+
+    [data-surface="dark"] {
+      --lomus-bg: #0b0e14;
+      --lomus-surface: #121722;
+      --lomus-surface-alt: #181f2d;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: #98a3b3;
+      --lomus-border: rgba(244, 242, 232, 0.16);
+      --lomus-border-strong: rgba(244, 242, 232, 0.46);
+      --lomus-cobalt: #559bff;
+      --lomus-cobalt-muted: #6c98cc;
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0b0e14;
+      --lomus-accent-bg: #559bff;
+      --lomus-accent-fg: #0b0e14;
+      --lomus-guide: rgba(244, 242, 232, 0.22);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.055);
+      --lomus-cobalt-soft: rgba(85, 155, 255, 0.14);
+      --lomus-focus: #559bff;
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+    }
+
+    /* Locked Solid Cobalt Band — solid #f4f2e8 ink, NEVER dimmed */
+    [data-surface="cobalt"] {
+      --lomus-bg: #0755b5;
+      --lomus-surface: #0755b5;
+      --lomus-surface-alt: #06499e;
+      --lomus-ink: #f4f2e8;
+      --lomus-muted: #f4f2e8;
+      --lomus-border: rgba(244, 242, 232, 0.30);
+      --lomus-border-strong: rgba(244, 242, 232, 0.72);
+      --lomus-cobalt: #f4f2e8;
+      --lomus-cobalt-muted: #f4f2e8;
+      --lomus-btn-bg: #f4f2e8;
+      --lomus-btn-fg: #0755b5;
+      --lomus-accent-bg: #f4f2e8;
+      --lomus-accent-fg: #0755b5;
+      --lomus-guide: rgba(244, 242, 232, 0.34);
+      --lomus-soft-fill: rgba(244, 242, 232, 0.12);
+      --lomus-cobalt-soft: rgba(244, 242, 232, 0.18);
+      --lomus-focus: #f4f2e8;
+      background: var(--lomus-cobalt-band);
+      color: var(--lomus-cobalt-ink);
+    }
+
+    /* Locked Tablet & Mobile Header Heights */
+    @media (min-width: 768px) and (max-width: 1023px) {
+      :root { --header-h: 81px; }
+    }
+    @media (max-width: 767px) {
+      :root { --header-h: 65px; }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: calc(var(--header-h) + 18px);
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    html[data-motion="reduced"] { scroll-behavior: auto; }
+
+    body {
+      margin: 0;
+      padding-bottom: calc(var(--summary-h) + 16px);
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      overflow-x: hidden;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      color: var(--lomus-ink);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--lomus-focus);
+      outline-offset: 2px;
+      z-index: 20;
+    }
+
+    html[data-motion="reduced"] *,
+    html[data-motion="reduced"] *::before,
+    html[data-motion="reduced"] *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      transition-delay: 0ms !important;
+    }
+
+    /* Keep live acknowledgment trace & subtle exit readable without violating calm motion */
+    html[data-motion="reduced"] .prompt-ack-rule {
+      transition-duration: 0.001ms !important;
+    }
+
+    /* =====================================================================
+       LOCKED 02E PINCH-SEAM SPLIT VIEW TRANSITION
+       ===================================================================== */
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+      display: block;
+    }
+    ::view-transition-old(root) { z-index: 1; }
+    ::view-transition-new(root) { z-index: 2; }
+
+    #vtOverlayLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .vt-seam-edge {
+      position: fixed;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: var(--lomus-cobalt);
+      will-change: transform, opacity;
+    }
+
+    /* =====================================================================
+       SHARED TYPOGRAPHY, LAYOUT, BUTTONS & TAGS
+       ===================================================================== */
+    .mono-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      line-height: 1.25;
+    }
+
+    .shell {
+      max-width: 1360px;
+      margin: 0 auto;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 20px;
+      padding: 0 7px;
+      border: 1px solid var(--lomus-border);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      line-height: 1;
+    }
+    .tag--accent {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+    }
+    .tag--solid {
+      border-color: var(--lomus-accent-bg);
+      background: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .pill-btn:hover {
+      border-color: var(--lomus-border-strong);
+      color: var(--lomus-ink);
+    }
+    .pill-btn[aria-pressed="true"] {
+      border-color: var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+      color: var(--lomus-cobalt);
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .ctrl-btn:hover {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+    }
+    .ctrl-btn--primary {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border-color: var(--lomus-btn-bg);
+    }
+    .ctrl-btn--primary:hover {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+    .ctrl-btn[aria-pressed="true"] {
+      background: var(--lomus-accent-bg);
+      border-color: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+
+    .mini-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 11px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      transition: background 150ms var(--ease-roll), border-color 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .mini-btn:hover {
+      border-color: var(--lomus-cobalt);
+      color: var(--lomus-cobalt);
+    }
+
+    /* Corner ticks */
+    .tick {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      pointer-events: none;
+      opacity: 0.4;
+    }
+    .tick::before, .tick::after {
+      content: "";
+      position: absolute;
+      background: var(--lomus-border-strong);
+    }
+    .tick::before { width: 7px; height: 1px; top: 3px; left: 0; }
+    .tick::after { width: 1px; height: 7px; left: 3px; top: 0; }
+    .tick-tl { top: 8px; left: 8px; }
+    .tick-tr { top: 8px; right: 8px; }
+    .tick-bl { bottom: 8px; left: 8px; }
+    .tick-br { bottom: 8px; right: 8px; }
+
+    /* =====================================================================
+       STICKY HEADER (49px desktop · 81px tablet · 65px mobile) + LOCKED 01F
+       ===================================================================== */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 80;
+      height: var(--header-h);
+      background: var(--lomus-surface);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .site-header-inner {
+      max-width: 1360px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-shrink: 0;
+    }
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      color: var(--lomus-cobalt);
+      display: block;
+      flex-shrink: 0;
+    }
+    .brand-wordmark {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.036em;
+      line-height: 1;
+      color: var(--lomus-ink);
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-width: 0;
+    }
+    .header-nav {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .header-nav a {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--lomus-muted);
+      transition: color 150ms var(--ease-roll);
+      white-space: nowrap;
+    }
+    .header-nav a:hover { color: var(--lomus-ink); }
+    .header-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--lomus-border);
+      flex-shrink: 0;
+    }
+
+    @media (min-width: 768px) and (max-width: 1023px) {
+      .brand-mark { width: 25px; height: 25px; }
+      .brand-wordmark { font-size: 21px; }
+    }
+    @media (max-width: 767px) {
+      .site-header-inner { padding: 0 12px; gap: 8px; }
+      .header-nav, .header-sep { display: none; }
+      .brand-wordmark { font-size: 18px; }
+    }
+
+    /* Locked 01F · Braided Bus Rocker (exact replica) */
+    .lm-tg {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--lomus-ink);
+      user-select: none;
+      vertical-align: middle;
+      transition: color 180ms var(--ease-roll), border-color 180ms var(--ease-roll), background 180ms var(--ease-roll), transform 90ms var(--ease-settle);
+    }
+    .lm-tg:active { transform: scale(0.975); }
+    .tg-01f {
+      height: 36px;
+      min-width: 98px;
+      padding: 0 10px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      gap: 6px;
+    }
+    .tg-01f:hover { border-color: var(--lomus-cobalt); }
+    .tg-01f .bus-lbl {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      line-height: 1;
+      transition: color 180ms var(--ease-roll);
+    }
+    html[data-theme="dark"] .tg-01f .bus-lt { color: var(--lomus-muted); }
+    html[data-theme="dark"] .tg-01f .bus-dk { color: var(--lomus-ink); text-decoration: underline; text-decoration-color: var(--lomus-cobalt); text-underline-offset: 4px; }
+    html[data-theme="light"] .tg-01f .bus-lt { color: var(--lomus-ink); text-decoration: underline; text-decoration-color: var(--lomus-cobalt); text-underline-offset: 4px; }
+    html[data-theme="light"] .tg-01f .bus-dk { color: var(--lomus-muted); }
+    .tg-01f svg { width: 30px; height: 22px; display: block; flex-shrink: 0; }
+    .tg-01f .bus-preview {
+      opacity: 0;
+      transition: opacity 200ms var(--ease-roll);
+    }
+    .tg-01f:hover .bus-preview { opacity: 0.45; }
+    .tg-01f .bus-node {
+      transition: cx 300ms var(--ease-settle), cy 300ms var(--ease-settle);
+    }
+    html[data-theme="light"] .tg-01f .bus-node { cx: 6px; cy: 6px; }
+    html[data-theme="dark"] .tg-01f .bus-node { cx: 24px; cy: 16px; }
+
+    /* Locked 03A · Live Conduit Waveform → Flatline */
+    .m-ctrl-03a {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      color: var(--lomus-ink);
+      transition: border-color 160ms var(--ease-roll), background 160ms var(--ease-roll);
+      flex-shrink: 0;
+    }
+    .m-ctrl-03a:hover {
+      border-color: var(--lomus-border-strong);
+      background: var(--lomus-soft-fill);
+    }
+    .m-ctrl-03a svg { width: 52px; height: 18px; display: block; flex-shrink: 0; }
+    .m-ctrl-03a .wave-cue {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-cobalt);
+      white-space: nowrap;
+    }
+    .m-ctrl-03a--quiet .wave-cue {
+      opacity: 0.72;
+      transition: opacity 160ms var(--ease-roll);
+    }
+    .m-ctrl-03a--quiet:hover .wave-cue,
+    .m-ctrl-03a--quiet:focus-visible .wave-cue { opacity: 1; }
+
+    /* Footer sync pulse highlight when user toggles via a prompt */
+    .real-footer.is-synced {
+      border-top-color: var(--lomus-cobalt);
+    }
+    .real-footer .footer-sync-note {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--lomus-cobalt);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      opacity: 0;
+      transition: opacity 220ms var(--ease-roll);
+    }
+    .real-footer.is-synced .footer-sync-note { opacity: 1; }
+    .sync-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--lomus-cobalt);
+      display: inline-block;
+    }
+
+    /* =====================================================================
+       LAB-ONLY ROUGH-SCROLL DETECTOR CONSOLE
+       ===================================================================== */
+    .detector-console {
+      background: var(--lomus-surface);
+      border-bottom: 1px solid var(--lomus-border-strong);
+    }
+    .detector-top {
+      padding: 8px 20px;
+      border-bottom: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .detector-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .detector-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 22px;
+      padding: 0 8px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+    }
+    .detector-state .ds-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--lomus-cobalt);
+      display: inline-block;
+    }
+    .detector-state[data-state="TRIGGERED"] {
+      border-color: var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+      color: var(--lomus-cobalt);
+    }
+    .detector-state[data-state="DISMISSED"],
+    .detector-state[data-state="REDUCED"],
+    .detector-state[data-state="SUPPRESSED"] {
+      color: var(--lomus-muted);
+      border-color: var(--lomus-border);
+    }
+    .detector-state[data-state="DISMISSED"] .ds-dot,
+    .detector-state[data-state="REDUCED"] .ds-dot,
+    .detector-state[data-state="SUPPRESSED"] .ds-dot {
+      background: transparent;
+      border: 1px solid var(--lomus-muted);
+    }
+
+    .detector-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .detector-metrics {
+      padding: 12px 20px;
+      border-right: 1px solid var(--lomus-border);
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px 14px;
+      align-items: center;
+    }
+    .metric-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .metric-v {
+      font-family: var(--font-pixel);
+      font-size: 20px;
+      line-height: 1;
+      color: var(--lomus-ink);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .metric-v b { color: var(--lomus-cobalt); font-weight: 400; }
+    .score-meter-wrap {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--lomus-border);
+    }
+    .score-track {
+      position: relative;
+      flex: 1;
+      height: 6px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      overflow: hidden;
+    }
+    .score-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 0%;
+      background: var(--lomus-cobalt);
+      transition: width 90ms linear, background 150ms var(--ease-roll);
+    }
+    .score-fill.is-hot { background: var(--lomus-ink); }
+    .score-readout {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      min-width: 68px;
+      text-align: right;
+    }
+
+    .detector-controls {
+      padding: 12px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 9px;
+    }
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .detector-rule {
+      padding: 8px 20px;
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1.45;
+      color: var(--lomus-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .detector-rule b { color: var(--lomus-ink); font-weight: 500; }
+
+    @media (max-width: 1060px) {
+      .detector-grid { grid-template-columns: 1fr; }
+      .detector-metrics { border-right: 0; border-bottom: 1px solid var(--lomus-border); }
+    }
+    @media (max-width: 640px) {
+      .detector-top, .detector-metrics, .detector-controls, .detector-rule { padding-left: 12px; padding-right: 12px; }
+      .detector-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ctrl-btn { padding: 0 9px; font-size: 9.5px; }
+      .pill-btn { padding: 0 9px; font-size: 9.5px; }
+    }
+
+    /* =====================================================================
+       INTRO BAND & SECTION HEADERS
+       ===================================================================== */
+    .intro-band {
+      display: grid;
+      grid-template-columns: minmax(0, 1.38fr) minmax(0, 0.62fr);
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .intro-left {
+      padding: 24px 24px 22px;
+      border-right: 1px solid var(--lomus-border);
+    }
+    .intro-h1 {
+      margin: 6px 0 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.6rem, 2.7vw, 2.3rem);
+      font-weight: 500;
+      letter-spacing: -0.034em;
+      line-height: 1.06;
+      color: var(--lomus-ink);
+    }
+    .intro-h1 span { color: var(--lomus-cobalt); }
+    .intro-lede {
+      margin: 10px 0 0;
+      font-size: 13.5px;
+      line-height: 1.54;
+      color: var(--lomus-muted);
+      max-width: 62ch;
+    }
+    .intro-right {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .intro-meta {
+      padding: 13px 16px;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+    }
+    .intro-meta:nth-child(2n) { border-right: 0; }
+    .intro-meta:nth-child(n+3) { border-bottom: 0; }
+    .intro-meta-v {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--lomus-ink);
+    }
+    .intro-meta-v b { color: var(--lomus-cobalt); font-weight: 500; }
+
+    @media (max-width: 960px) {
+      .intro-band { grid-template-columns: 1fr; }
+      .intro-left { border-right: 0; border-bottom: 1px solid var(--lomus-border); padding: 18px 14px; }
+    }
+
+    .lab-section { border-bottom: 1px solid var(--lomus-border); }
+    .sec-head {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .sec-head-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .sec-num {
+      font-family: var(--font-pixel);
+      font-size: 34px;
+      line-height: 0.88;
+      color: var(--lomus-cobalt);
+      flex-shrink: 0;
+    }
+    .sec-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      line-height: 1.14;
+      color: var(--lomus-ink);
+    }
+    .sec-sub {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--lomus-muted);
+    }
+    @media (max-width: 720px) {
+      .sec-head { padding: 14px 14px; }
+    }
+
+    /* =====================================================================
+       SECTION 01 & 02 CARDS + STATIC ANATOMY PREVIEWS
+       ===================================================================== */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .opt-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      min-width: 0;
+    }
+    .grid-3 .opt-card:nth-child(3n) { border-right: 0; }
+    .grid-2 .opt-card:nth-child(2n) { border-right: 0; }
+    .opt-card.is-picked::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--lomus-cobalt);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .opt-head {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .opt-id-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .opt-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--lomus-cobalt);
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+    .opt-name {
+      font-family: var(--font-display);
+      font-size: 14.5px;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+      color: var(--lomus-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .opt-stage {
+      position: relative;
+      padding: 18px 16px;
+      background: var(--lomus-surface-alt);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 156px;
+      flex: 0 0 auto;
+      overflow: hidden;
+    }
+    /* Static mini browser anatomy frame inside each card */
+    .anat-frame {
+      position: relative;
+      width: 100%;
+      max-width: 340px;
+      height: 120px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      overflow: hidden;
+    }
+    .anat-chrome {
+      height: 18px;
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 8px;
+      letter-spacing: 0.06em;
+      color: var(--lomus-muted);
+    }
+    .anat-lines {
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      opacity: 0.25;
+      pointer-events: none;
+    }
+    .anat-line {
+      height: 3px;
+      background: var(--lomus-border-strong);
+    }
+    .anat-line.short { width: 58%; }
+    .anat-line.mid { width: 76%; }
+    .anat-line.cobalt { background: var(--lomus-cobalt); width: 32%; opacity: 0.85; }
+    .anat-scrollbar {
+      position: absolute;
+      top: 18px;
+      right: 0;
+      bottom: 0;
+      width: 6px;
+      border-left: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+    .anat-thumb {
+      position: absolute;
+      top: 22px;
+      right: 1px;
+      width: 3px;
+      height: 24px;
+      background: var(--lomus-cobalt);
+    }
+    .anat-footer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 18px;
+      border-top: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 7.5px;
+      color: var(--lomus-muted);
+    }
+    /* Mini mock prompt widgets inside anatomy frames */
+    .mp-wave {
+      width: 34px;
+      height: 12px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .mp-04a {
+      position: absolute;
+      right: 10px;
+      bottom: 24px;
+      width: 174px;
+      border: 1px solid var(--lomus-border-strong);
+      border-right: 2px solid var(--lomus-cobalt);
+      background: var(--lomus-surface);
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mp-04a-bar {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 1.5px;
+      width: 62%;
+      background: var(--lomus-cobalt);
+    }
+    .mp-04b {
+      position: absolute;
+      left: 50%;
+      bottom: 26px;
+      transform: translateX(-50%);
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 9999px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-surface);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .mp-04c {
+      position: absolute;
+      left: 10px;
+      bottom: 24px;
+      width: 162px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-surface);
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mp-notch {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 7px;
+      height: 7px;
+      color: var(--lomus-cobalt);
+    }
+    .mp-04d {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 18px;
+      height: 24px;
+      border-bottom: 1px solid var(--lomus-cobalt);
+      background: var(--lomus-surface);
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .mp-04e {
+      position: absolute;
+      right: 6px;
+      top: 44px;
+      display: flex;
+      align-items: center;
+      gap: 0;
+    }
+    .mp-04e-box {
+      border: 1px solid var(--lomus-border-strong);
+      border-right: 0;
+      background: var(--lomus-surface);
+      padding: 5px 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .mp-04e-bracket {
+      width: 8px;
+      height: 28px;
+      border-top: 1px solid var(--lomus-cobalt);
+      border-bottom: 1px solid var(--lomus-cobalt);
+      border-right: 2px solid var(--lomus-cobalt);
+    }
+    .mp-04f {
+      position: absolute;
+      right: 10px;
+      bottom: 0;
+      width: 196px;
+      border: 1px solid var(--lomus-border-strong);
+      border-bottom: 0;
+      border-top: 1.5px solid var(--lomus-cobalt);
+      background: var(--lomus-surface);
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mp-txt {
+      font-family: var(--font-sans);
+      font-size: 9px;
+      font-weight: 500;
+      color: var(--lomus-ink);
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    .mp-sub {
+      font-family: var(--font-mono);
+      font-size: 7.5px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      line-height: 1;
+    }
+    .mp-sub b { color: var(--lomus-cobalt); font-weight: 500; }
+
+    .opt-foot {
+      padding: 12px 14px;
+      border-top: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      gap: 9px;
+    }
+    .opt-copy-quote {
+      padding: 6px 9px;
+      border-left: 2px solid var(--lomus-cobalt);
+      background: var(--lomus-surface);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--lomus-ink);
+      line-height: 1.38;
+    }
+    .opt-desc {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.46;
+      color: var(--lomus-muted);
+    }
+    .opt-spec {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px 12px;
+      padding-top: 7px;
+      border-top: 1px dashed var(--lomus-border);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+    }
+    .opt-spec b { color: var(--lomus-ink); font-weight: 500; }
+    .opt-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: auto;
+      padding-top: 2px;
+    }
+
+    @media (max-width: 1080px) {
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 .opt-card:nth-child(3n) { border-right: 1px solid var(--lomus-border); }
+      .grid-3 .opt-card:nth-child(2n) { border-right: 0; }
+    }
+    @media (max-width: 720px) {
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .grid-3 .opt-card, .grid-2 .opt-card { border-right: 0; }
+      .grid-3 .opt-card:nth-child(3n) { border-right: 0; }
+    }
+
+    /* Section 02 ACK Cards */
+    .ack-diagram {
+      width: 100%;
+      max-width: 280px;
+      height: 82px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      display: block;
+    }
+    .ack-diagram svg { width: 100%; height: 100%; display: block; }
+
+    /* =====================================================================
+       SECTION 03 — SCROLLABLE LIVE PLAYGROUND + REAL FOOTER COLOPHON
+       ===================================================================== */
+    .runway-band {
+      padding: 42px 28px;
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .runway-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 32px;
+      align-items: center;
+    }
+    .runway-h3 {
+      margin: 8px 0 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.45rem, 2.5vw, 2.1rem);
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
+      color: var(--lomus-ink);
+    }
+    .runway-p {
+      margin: 12px 0 0;
+      font-size: 14px;
+      line-height: 1.56;
+      color: var(--lomus-muted);
+      max-width: 52ch;
+    }
+    [data-surface="cobalt"] .runway-p { color: var(--lomus-cobalt-ink); }
+    .runway-art {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-surface);
+    }
+    .mini-hero-wrap {
+      position: relative;
+      width: 240px;
+      height: 120px;
+    }
+    .mini-hero-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      width: 100%;
+      height: 100%;
+      border-top: 1px solid var(--lomus-border);
+      border-left: 1px solid var(--lomus-border);
+    }
+    .mini-hero-cell {
+      border-right: 1px solid var(--lomus-border);
+      border-bottom: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+    }
+    .mini-hero-cell svg { width: 100%; height: 100%; display: block; }
+    .mini-hero-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .divider-band {
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--lomus-border);
+      display: flex;
+      justify-content: center;
+      background: var(--lomus-bg);
+    }
+    .runway-specs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid var(--lomus-border);
+    }
+    .rspec {
+      padding: 28px 24px;
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .rspec:last-child { border-right: 0; }
+    .rspec-num {
+      font-family: var(--font-pixel);
+      font-size: 28px;
+      line-height: 1;
+      color: var(--lomus-cobalt);
+    }
+    .rspec-h {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--lomus-ink);
+    }
+    .rspec-p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--lomus-muted);
+    }
+
+    @media (max-width: 820px) {
+      .runway-inner { grid-template-columns: 1fr; gap: 20px; }
+      .runway-band { padding: 28px 16px; }
+      .runway-specs { grid-template-columns: 1fr; }
+      .rspec { border-right: 0; border-bottom: 1px solid var(--lomus-border); padding: 20px 16px; }
+      .rspec:last-child { border-bottom: 0; }
+    }
+
+    /* Locked 05D-0 Button */
+    .lm-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 18px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      user-select: none;
+      cursor: pointer;
+      isolation: isolate;
+      transition: color 180ms var(--ease-roll), background 180ms var(--ease-roll), transform 90ms var(--ease-settle), border-color 180ms var(--ease-roll);
+    }
+    .lm-btn--primary {
+      background: var(--lomus-btn-bg);
+      color: var(--lomus-btn-fg);
+      border: 1px solid var(--lomus-btn-bg);
+    }
+    .lm-btn svg.perim {
+      position: absolute;
+      inset: -1px;
+      width: calc(100% + 2px);
+      height: calc(100% + 2px);
+      pointer-events: none;
+      z-index: 2;
+      overflow: visible;
+    }
+    .lm-btn .perim-stroke {
+      fill: none;
+      stroke: var(--lomus-cobalt);
+      stroke-width: 1.75;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 50 100;
+      stroke-dashoffset: 50;
+      opacity: 0;
+      transition: stroke-dashoffset 440ms var(--ease-trace), opacity 180ms var(--ease-roll);
+    }
+    .lm-btn:hover .perim-stroke,
+    .lm-btn:focus-visible .perim-stroke {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    .lm-btn .corner-notch {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      z-index: 3;
+      color: var(--lomus-btn-fg);
+      transition: transform 280ms var(--ease-settle);
+      transform-origin: center;
+    }
+    .lm-btn:hover .corner-notch { transform: rotate(90deg); }
+    .lm-btn:active { transform: scale(0.975); }
+    .lm-btn .lbl { position: relative; z-index: 3; pointer-events: none; }
+
+    /* Realistic Lomus Footer Colophon housing locked 03A */
+    .real-footer {
+      background: var(--lomus-surface);
+      border-top: 1px solid var(--lomus-border-strong);
+      padding: 20px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: var(--lomus-muted);
+    }
+    .rf-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .rf-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 640px) {
+      .real-footer { padding: 16px 14px; }
+    }
+
+    /* =====================================================================
+       LIVE VIEWPORT PROMPT LAYER (04A .. 04F)
+       Non-blocking, zero shadow, zero backdrop dim, never steals focus
+       ===================================================================== */
+    #livePromptRoot {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 88;
+    }
+
+    .lp {
+      pointer-events: auto;
+      position: fixed;
+      background: var(--lomus-surface);
+      color: var(--lomus-ink);
+      border: 1px solid var(--lomus-border-strong);
+      overflow: hidden;
+    }
+
+    .lp-copy {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      line-height: 1.38;
+      color: var(--lomus-ink);
+      margin: 0;
+    }
+    .lp-sub {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      line-height: 1.3;
+    }
+    .lp-dismiss {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 32px;
+      height: 32px;
+      padding: 0 7px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--lomus-muted);
+      border: 1px solid transparent;
+      transition: color 150ms var(--ease-roll), border-color 150ms var(--ease-roll);
+      flex-shrink: 0;
+    }
+    .lp-dismiss:hover {
+      color: var(--lomus-ink);
+      border-color: var(--lomus-border);
+    }
+    .lp-undo {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 32px;
+      padding: 0 10px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-cobalt);
+      border: 1px solid var(--lomus-cobalt);
+      background: var(--lomus-cobalt-soft);
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 150ms var(--ease-roll), color 150ms var(--ease-roll);
+    }
+    .lp-undo:hover {
+      background: var(--lomus-accent-bg);
+      color: var(--lomus-accent-fg);
+    }
+    .lp-action-link {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 8px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-cobalt);
+      border-bottom: 1px solid var(--lomus-cobalt);
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: color 150ms var(--ease-roll), border-color 150ms var(--ease-roll);
+    }
+    .lp-action-link:hover {
+      color: var(--lomus-ink);
+      border-color: var(--lomus-ink);
+    }
+
+    /* Hairline auto-dismiss countdown rule */
+    .lp-progress {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--lomus-border);
+      pointer-events: none;
+    }
+    .lp-progress > i {
+      display: block;
+      height: 100%;
+      width: 100%;
+      background: var(--lomus-cobalt);
+      transform-origin: left center;
+      will-change: transform;
+    }
+
+    /* 04A · Edge-Docked Conduit Slip (bottom-right) */
+    .lp-04a {
+      right: 16px;
+      bottom: calc(var(--summary-h) + 12px);
+      width: min(322px, calc(100vw - 24px));
+      border-right: 2px solid var(--lomus-cobalt);
+      padding: 12px 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      animation: lp04aIn 380ms var(--ease-settle) forwards;
+    }
+    .lp-04a.is-exiting { animation: lp04aOut 280ms var(--ease-roll) forwards; }
+    .lp-04a.is-ack { padding: 10px 12px 12px 13px; }
+    .lp-04a.is-ack svg { width: 30px !important; }
+    .lp-04a.is-ack-handoff { animation: lp04aHandoff 360ms var(--ease-settle) forwards; }
+    @keyframes lp04aIn {
+      from { opacity: 0; transform: translateX(24px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes lp04aOut {
+      from { opacity: 1; transform: translateX(0); }
+      to { opacity: 0; transform: translateX(20px); }
+    }
+    @keyframes lp04aHandoff {
+      from { opacity: 1; transform: translateY(0); }
+      to { opacity: 0; transform: translateY(28px); }
+    }
+
+    /* 04B · Floating Hairline Caption Pill (bottom-center) */
+    .lp-04b {
+      left: 50%;
+      bottom: calc(var(--summary-h) + 14px);
+      max-width: calc(100vw - 20px);
+      border-radius: 9999px;
+      padding: 4px 6px 4px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      transform: translateX(-50%);
+      animation: lp04bIn 340ms var(--ease-settle) forwards;
+    }
+    .lp-04b::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      border: 1px solid var(--lomus-cobalt);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms var(--ease-trace);
+    }
+    .lp-04b:hover::before { opacity: 1; }
+    .lp-04b.is-exiting { animation: lp04bOut 260ms var(--ease-settle) forwards; }
+    @keyframes lp04bIn {
+      from { opacity: 0; transform: translate(-50%, 10px) scaleX(0.92); }
+      to { opacity: 1; transform: translate(-50%, 0) scaleX(1); }
+    }
+    @keyframes lp04bOut {
+      from { opacity: 1; clip-path: inset(0 0% 0 0% round 9999px); }
+      to { opacity: 0; clip-path: inset(0 48% 0 48% round 9999px); }
+    }
+    .lp-04b .lp-progress { display: none; }
+    .lp-04b .lp-pill-rule {
+      position: absolute;
+      left: 26px;
+      right: 26px;
+      bottom: 1px;
+      height: 1.5px;
+      background: var(--lomus-cobalt);
+      transform-origin: left center;
+      pointer-events: none;
+    }
+    @media (max-width: 520px) {
+      .lp-04b { gap: 4px; padding: 3px 4px 3px 8px; }
+      .lp-04b .lp-copy { font-size: 11.5px; }
+      .lp-04b .m-ctrl-03a svg { width: 38px; }
+    }
+
+    /* 04C · Pinch-Corner Specimen Card (bottom-left) */
+    .lp-04c {
+      left: 16px;
+      bottom: calc(var(--summary-h) + 12px);
+      width: min(302px, calc(100vw - 24px));
+      padding: 12px 14px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      transform-origin: left bottom;
+      animation: lp04cIn 380ms var(--ease-settle) forwards;
+    }
+    .lp-04c.is-ack { gap: 6px; padding: 9px 12px 11px; }
+    .lp-04c.is-exiting { animation: lp04cOut 280ms var(--ease-settle) forwards; }
+    @keyframes lp04cIn {
+      from { opacity: 0; clip-path: inset(48% 0 48% 0); }
+      to { opacity: 1; clip-path: inset(0 0 0 0); }
+    }
+    @keyframes lp04cOut {
+      from { opacity: 1; clip-path: inset(0 0 0 0); }
+      to { opacity: 0; clip-path: inset(48% 0 48% 0); }
+    }
+    .lp-04c .corner-notch {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 9px;
+      height: 9px;
+      color: var(--lomus-cobalt);
+      pointer-events: none;
+    }
+
+    /* 04D · Header Transport Sub-Strip (flush under sticky header) */
+    .lp-04d {
+      left: 0;
+      right: 0;
+      top: var(--header-h);
+      min-height: 36px;
+      border-left: 0;
+      border-right: 0;
+      border-top: 0;
+      border-bottom: 1px solid var(--lomus-cobalt);
+      background: var(--lomus-surface);
+      transform-origin: top center;
+      animation: lp04dIn 340ms var(--ease-settle) forwards;
+      z-index: 79;
+    }
+    .lp-04d-inner {
+      max-width: 1360px;
+      min-height: 36px;
+      margin: 0 auto;
+      padding: 2px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .lp-04d.is-exiting { animation: lp04dOut 240ms var(--ease-roll) forwards; }
+    @keyframes lp04dIn {
+      from { opacity: 0; transform: translateY(-100%); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes lp04dOut {
+      from { opacity: 1; transform: translateY(0); }
+      to { opacity: 0; transform: translateY(-100%); }
+    }
+    .lp-04d .ruler-sweep {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 2px;
+      background: var(--lomus-cobalt);
+      transform-origin: left center;
+      animation: rulerSweep 440ms var(--ease-trace) forwards;
+    }
+    @keyframes rulerSweep {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+    @media (max-width: 640px) {
+      .lp-04d-inner { padding: 4px 12px; gap: 6px; }
+    }
+
+    /* 04E · Scrollbar Margin Ruler Callout (right viewport edge) */
+    .lp-04e {
+      right: 0;
+      top: 56%;
+      transform: translateY(-50%);
+      max-width: min(296px, calc(100vw - 12px));
+      border: 0;
+      background: transparent;
+      display: flex;
+      align-items: stretch;
+      animation: lp04eIn 340ms var(--ease-settle) forwards;
+    }
+    .lp-04e-card {
+      border: 1px solid var(--lomus-border-strong);
+      border-right: 0;
+      background: var(--lomus-surface);
+      padding: 10px 11px 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      position: relative;
+      overflow: hidden;
+    }
+    .lp-04e-bracket {
+      width: 10px;
+      border-top: 1px solid var(--lomus-cobalt);
+      border-bottom: 1px solid var(--lomus-cobalt);
+      border-right: 3px solid var(--lomus-cobalt);
+      background: var(--lomus-surface);
+      flex-shrink: 0;
+      transition: border-right-width 180ms var(--ease-settle);
+    }
+    .lp-04e.is-ack .lp-04e-bracket {
+      border-top-width: 0;
+      border-bottom-width: 0;
+      border-right-width: 2px;
+    }
+    .lp-04e.is-exiting { animation: lp04eOut 240ms var(--ease-roll) forwards; }
+    @keyframes lp04eIn {
+      from { opacity: 0; transform: translate(26px, -50%); }
+      to { opacity: 1; transform: translate(0, -50%); }
+    }
+    @keyframes lp04eOut {
+      from { opacity: 1; transform: translate(0, -50%); }
+      to { opacity: 0; transform: translate(26px, -50%); }
+    }
+
+    /* 04F · Footer-Rise Ghost Peek (1:1 real footer colophon tab) */
+    .lp-04f {
+      right: 16px;
+      bottom: var(--summary-h);
+      width: min(352px, calc(100vw - 24px));
+      border: 1px solid var(--lomus-border-strong);
+      border-top: 2px solid var(--lomus-cobalt);
+      border-bottom: 0;
+      background: var(--lomus-surface);
+      padding: 11px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      animation: lp04fIn 380ms var(--ease-settle) forwards;
+    }
+    .lp-04f.is-exiting { animation: lp04fOut 300ms var(--ease-settle) forwards; }
+    @keyframes lp04fIn {
+      from { opacity: 0; transform: translateY(100%); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes lp04fOut {
+      from { opacity: 1; transform: translateY(0); }
+      to { opacity: 0; transform: translateY(100%); }
+    }
+
+    /* Subtle ACK-2 Handoff Tick (no loud arrow, no bounce) */
+    .handoff-trace {
+      position: fixed;
+      right: 28px;
+      bottom: calc(var(--summary-h) + 8px);
+      width: 1px;
+      height: 76px;
+      background: var(--lomus-cobalt);
+      transform-origin: top center;
+      pointer-events: none;
+      z-index: 87;
+      animation: handoffLine 1100ms var(--ease-settle) forwards;
+    }
+    .handoff-trace::after {
+      content: "";
+      position: absolute;
+      bottom: -3px;
+      left: -3px;
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: var(--lomus-cobalt);
+    }
+    @keyframes handoffLine {
+      0% { opacity: 0; transform: scaleY(0); }
+      28% { opacity: 1; transform: scaleY(1); }
+      75% { opacity: 0.9; transform: scaleY(1); }
+      100% { opacity: 0; transform: translateY(16px) scaleY(0.4); }
+    }
+
+    /* Quiet toast for Copy confirmation */
+    #whisperToast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(var(--summary-h) + 12px);
+      transform: translate(-50%, 6px);
+      z-index: 95;
+      padding: 6px 12px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-surface);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--lomus-ink);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms var(--ease-roll), transform 200ms var(--ease-settle);
+    }
+    #whisperToast.is-visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    #whisperToast b { color: var(--lomus-cobalt); font-weight: 500; }
+
+    /* =====================================================================
+       SLIM FIXED BOTTOM PICKS BAR (42px) + DRAWER
+       ===================================================================== */
+    .summary-drawer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: var(--summary-h);
+      z-index: 84;
+      background: var(--lomus-surface);
+      border-top: 1px solid var(--lomus-border-strong);
+      display: none;
+    }
+    .summary-drawer.is-open { display: block; }
+    .drawer-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 16px;
+    }
+    .drawer-col { display: flex; flex-direction: column; gap: 7px; }
+    .drawer-notes {
+      width: 100%;
+      min-height: 86px;
+      padding: 8px 10px;
+      border: 1px solid var(--lomus-border-strong);
+      background: var(--lomus-bg);
+      color: var(--lomus-ink);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      resize: vertical;
+    }
+    .drawer-md {
+      margin: 0;
+      padding: 8px 10px;
+      min-height: 86px;
+      max-height: 170px;
+      overflow: auto;
+      border: 1px solid var(--lomus-border);
+      background: var(--lomus-bg);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1.48;
+      color: var(--lomus-ink);
+      white-space: pre-wrap;
+    }
+    @media (max-width: 760px) {
+      .drawer-inner { grid-template-columns: 1fr; padding: 12px; }
+    }
+
+    .summary-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 85;
+      height: var(--summary-h);
+      background: var(--lomus-surface);
+      border-top: 1px solid var(--lomus-border-strong);
+    }
+    .summary-inner {
+      max-width: 1360px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      border-left: 1px solid var(--lomus-border);
+      border-right: 1px solid var(--lomus-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .summary-text {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--lomus-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+    }
+    .summary-text b { color: var(--lomus-cobalt); font-weight: 500; }
+    .summary-btns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .summary-btns .ctrl-btn { height: 28px; padding: 0 10px; font-size: 9.5px; }
+    @media (max-width: 640px) {
+      .summary-inner { padding: 0 10px; gap: 6px; }
+      .summary-text { font-size: 9px; }
+      .hide-sm { display: none; }
+      .summary-btns .ctrl-btn { padding: 0 8px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- =================================================================
+       STICKY HEADER (49px desktop · 81px tablet · 65px mobile)
+       Locked: 01F Braided Bus Rocker wired to 02E Pinch-Seam Split
+       ================================================================= -->
+  <header class="site-header" id="siteHeader">
+    <div class="site-header-inner">
+      <a href="#top" class="brand-lockup" aria-label="Lomus home">
+        <svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+          <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+        </svg>
+        <span class="brand-wordmark">Lomus</span>
+      </a>
+
+      <div class="header-right">
+        <nav class="header-nav" aria-label="Lab sections">
+          <a href="#sec-01">Prompts</a>
+          <a href="#sec-02">Ack Exit</a>
+          <a href="#sec-03">Playground</a>
+        </nav>
+        <span class="header-sep" aria-hidden="true"></span>
+        <button type="button" class="lm-tg tg-01f" id="headerThemeBtn" aria-label="Route theme bus between LT and DK" aria-pressed="false" title="01F · Braided Bus Rocker">
+          <span class="bus-lbl bus-lt" aria-hidden="true">LT</span>
+          <svg viewBox="0 0 30 22" aria-hidden="true">
+            <path d="M 6 6 H 13 A 2 2 0 0 1 15 8 V 14 A 2 2 0 0 0 17 16 H 24" fill="none" stroke="var(--lomus-border-strong)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+            <path class="bus-preview" d="M 6 6 H 13 A 2 2 0 0 1 15 8 V 14 A 2 2 0 0 0 17 16 H 24" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+            <circle cx="6" cy="6" r="1.5" fill="var(--lomus-guide)"/>
+            <circle cx="24" cy="16" r="1.5" fill="var(--lomus-guide)"/>
+            <circle class="bus-node" cx="24" cy="16" r="3.4" fill="var(--lomus-cobalt)"/>
+          </svg>
+          <span class="bus-lbl bus-dk" aria-hidden="true">DK</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell" id="top">
+    <!-- =================================================================
+         COMPACT ROUGH-SCROLL DETECTOR CONSOLE (LAB TOOLING ONLY)
+         ================================================================= -->
+    <section class="detector-console" aria-label="Rough-scroll detector console">
+      <div class="detector-top">
+        <div class="detector-kicker">
+          <span class="tag tag--solid">LAB INSPECTOR</span>
+          <span class="mono-label">Not shown in production · live heuristic telemetry</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="mono-label" id="lockedStrip">LOCKED: 01F · 02E · 03A</span>
+          <span class="detector-state" id="detectorStateBadge" data-state="ARMED">
+            <span class="ds-dot" aria-hidden="true"></span>
+            <span id="detectorStateText">ARMED</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="detector-grid">
+        <div class="detector-metrics">
+          <div class="metric-cell">
+            <span class="mono-label">Scroll Speed</span>
+            <span class="metric-v" id="mSpeed">0 <b>px/s</b></span>
+          </div>
+          <div class="metric-cell">
+            <span class="mono-label">Flick Bursts</span>
+            <span class="metric-v" id="mBursts">0</span>
+          </div>
+          <div class="metric-cell">
+            <span class="mono-label">Reversals (1.8s)</span>
+            <span class="metric-v" id="mReversals">0</span>
+          </div>
+          <div class="metric-cell">
+            <span class="mono-label">Motion</span>
+            <span class="metric-v" id="mMotion">FULL</span>
+          </div>
+          <div class="score-meter-wrap">
+            <span class="mono-label" style="white-space:nowrap;">Impatience</span>
+            <div class="score-track" role="meter" aria-label="Impatience score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="scoreMeterRole">
+              <div class="score-fill" id="scoreFill"></div>
+            </div>
+            <span class="score-readout" id="mScore">0 / 100</span>
+          </div>
+        </div>
+
+        <div class="detector-controls">
+          <div class="ctrl-row" role="group" aria-label="Sensitivity presets">
+            <span class="mono-label" style="margin-right:2px;">Sensitivity:</span>
+            <button type="button" class="pill-btn" data-sensitivity="strict" aria-pressed="false">Strict</button>
+            <button type="button" class="pill-btn" data-sensitivity="balanced" aria-pressed="true">Balanced</button>
+            <button type="button" class="pill-btn" data-sensitivity="sensitive" aria-pressed="false">Sensitive</button>
+          </div>
+          <div class="ctrl-row">
+            <button type="button" class="ctrl-btn ctrl-btn--primary" id="simulateBtn">Simulate Rough Scroll</button>
+            <button type="button" class="ctrl-btn" id="showSelectedBtn">Show Selected Prompt</button>
+            <button type="button" class="ctrl-btn" id="resetSessionBtn">Reset Session</button>
+            <button type="button" class="ctrl-btn" id="labFlipMotionBtn">Motion: Full</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="detector-rule">
+        <span id="ruleSummaryText"><b>Rule (Balanced):</b> 1800ms rolling window · burst &ge; 1900 px/s (+30) · reversal &ge; 65px (+38) · single smooth glide capped at 68 · triggers at 100.</span>
+        <span><b>Politeness:</b> max 1/session · ignores anchor jumps, reduced motion &amp; manual override</span>
+      </div>
+    </section>
+
+    <!-- Intro Band -->
+    <section class="intro-band" aria-label="Prototype overview">
+      <div class="intro-left">
+        <span class="mono-label">Archival Hi-Fi · Comforting Motion Prompt Prototype</span>
+        <h1 class="intro-h1">Rough-Scroll <span>Quiet Offer</span> &amp; Acknowledgment</h1>
+        <p class="intro-lede">
+          When someone scrolls roughly or flips directions impatiently, gently offer the locked <code>03A</code> waveform → flatline control right where their eye already is. Zero guilt, zero blocking, zero audio, zero nagging — and if they ignore it, it quietly leaves for the rest of the session.
+        </p>
+      </div>
+      <div class="intro-right">
+        <div class="intro-meta">
+          <span class="mono-label">Theme Toggle</span>
+          <span class="intro-meta-v"><b>01F</b> Braided Bus</span>
+        </div>
+        <div class="intro-meta">
+          <span class="mono-label">Transition</span>
+          <span class="intro-meta-v"><b>02E</b> Pinch-Seam</span>
+        </div>
+        <div class="intro-meta">
+          <span class="mono-label">Footer Control</span>
+          <span class="intro-meta-v"><b>03A</b> Wave → Flat</span>
+        </div>
+        <div class="intro-meta">
+          <span class="mono-label">Trigger Cap</span>
+          <span class="intro-meta-v"><b>1×</b> per session</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 01 — SIX PROMPT UIs (04A .. 04F)
+         ================================================================= -->
+    <section class="lab-section" id="sec-01">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">01</span>
+          <div>
+            <h2 class="sec-title">Six Rough-Scroll Prompt UIs — Spatial Paradigms</h2>
+            <p class="sec-sub">Every prompt embeds the real <code>03A</code> wave control, pauses auto-dismiss on hover/focus, and exits cleanly with acknowledgment + Undo.</p>
+          </div>
+        </div>
+        <span class="tag tag--accent" id="activePromptTag">PROMPT: 04A</span>
+      </div>
+      <div class="grid-3" id="s1Grid"></div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 02 — ACKNOWLEDGMENT EXIT STYLES (ACK-1 .. ACK-3)
+         ================================================================= -->
+    <section class="lab-section" id="sec-02">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">02</span>
+          <div>
+            <h2 class="sec-title">Acknowledgment Exit Styles — After Clicking 03A</h2>
+            <p class="sec-sub">Choose how the prompt confirms still mode, whispers where <code>03A</code> permanently lives, and hands off back to the reading surface.</p>
+          </div>
+        </div>
+        <span class="tag tag--accent" id="activeAckTag">ACK: ACK-1</span>
+      </div>
+      <div class="grid-3" id="s2Grid"></div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 03 — SCROLLABLE LIVE PLAYGROUND + REAL FOOTER
+         ================================================================= -->
+    <section class="lab-section" id="sec-03">
+      <div class="sec-head">
+        <div class="sec-head-left">
+          <span class="sec-num">03</span>
+          <div>
+            <h2 class="sec-title">Scrollable Live Playground &amp; Real Footer Colophon</h2>
+            <p class="sec-sub">Scroll rapidly up and down through this Lomus runway to fire the real heuristic naturally, then watch the footer <code>03A</code> stay perfectly in sync.</p>
+          </div>
+        </div>
+        <a href="#realFooter" class="mini-btn" id="jumpFooterBtn">Jump to Footer</a>
+      </div>
+
+      <!-- Runway Band 1: Mono Dark -->
+      <div class="runway-band" data-surface="dark">
+        <div class="runway-inner">
+          <div>
+            <span class="mono-label">Mono Dark · #0b0e14 · 01A+01F Breather</span>
+            <h3 class="runway-h3">Your music library, kept calmly in sync.</h3>
+            <p class="runway-p">A single local-first SQLite catalog coordinates desktop, CLI, and Android devices with deterministic seq ordering and verified blob transfers.</p>
+          </div>
+          <div class="runway-art">
+            <div class="mini-hero-wrap">
+              <div class="mini-hero-grid" id="runwayHeroGrid"></div>
+              <svg class="mini-hero-overlay" viewBox="0 0 400 200" aria-hidden="true">
+                <path id="runwayAmbPath" d="M 50 100 A 50 50 0 0 1 100 50 L 300 50 A 50 50 0 0 1 350 100 A 50 50 0 0 1 300 150 L 100 150 A 50 50 0 0 1 50 100 Z" fill="none" stroke="none"/>
+                <path id="runwayAmbSeg" d="M 50 100 A 50 50 0 0 1 100 50 L 300 50 A 50 50 0 0 1 350 100 A 50 50 0 0 1 300 150 L 100 150 A 50 50 0 0 1 50 100 Z" fill="none" stroke="var(--lomus-cobalt)" stroke-width="6" stroke-linecap="round" opacity="0"/>
+                <circle id="runwayAmbHead" cx="50" cy="100" r="5" fill="var(--lomus-cobalt)" opacity="0"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 02B-1 Divider -->
+      <div class="divider-band">
+        <svg viewBox="0 0 480 48" style="width:100%;max-width:480px;height:48px;" aria-hidden="true">
+          <line x1="240" y1="24" x2="28" y2="24" stroke="var(--lomus-border-strong)" stroke-width="1.5"/>
+          <line x1="240" y1="24" x2="452" y2="24" stroke="var(--lomus-border-strong)" stroke-width="1.5"/>
+          <path d="M 239 17 A 7 7 0 0 0 239 31 Z" fill="var(--lomus-accent-bg)"/>
+          <path d="M 241 17 A 7 7 0 0 1 241 31 Z" fill="var(--lomus-accent-bg)"/>
+          <circle cx="240" cy="24" r="2.2" fill="var(--lomus-bg)"/>
+          <path d="M 28 24 A 14 14 0 0 1 14 10" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2" stroke-linecap="square"/>
+          <circle cx="14" cy="10" r="2.4" fill="var(--lomus-cobalt)"/>
+          <path d="M 452 24 A 14 14 0 0 1 466 38" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2" stroke-linecap="square"/>
+          <circle cx="466" cy="38" r="2.4" fill="var(--lomus-cobalt)"/>
+        </svg>
+      </div>
+
+      <!-- Runway Band 2: Mono Light Paper Specimen -->
+      <div class="runway-band" data-surface="light">
+        <div class="runway-inner">
+          <div>
+            <span class="mono-label">Mono Light · #f4f2e8 · 03C-1 Braided Lane</span>
+            <h3 class="runway-h3">Built to read like an archival liner note.</h3>
+            <p class="runway-p">Zero drop shadows, zero blurred overlays, zero bouncy physics. Try flicking your wheel or trackpad sharply up and down right across this section.</p>
+          </div>
+          <div class="runway-art">
+            <svg viewBox="0 0 260 66" style="width:100%;max-width:260px;height:66px;" aria-hidden="true">
+              <path d="M 8 18 H 68 C 106 18, 106 48, 144 48 H 252" fill="none" stroke="var(--lomus-border)" stroke-width="1.5" stroke-dasharray="3 4"/>
+              <path d="M 8 48 H 68 C 106 48, 106 18, 144 18 H 252" fill="none" stroke="var(--lomus-border-strong)" stroke-width="2"/>
+              <path id="runwayBraidPath" d="M 8 18 H 68 C 106 18, 106 48, 144 48 H 252" fill="none" stroke="var(--lomus-cobalt)" stroke-width="2.2"/>
+              <circle cx="106" cy="33" r="6" fill="var(--lomus-bg)" stroke="var(--lomus-cobalt)" stroke-width="1.5"/>
+              <circle cx="106" cy="33" r="2.2" fill="var(--lomus-cobalt)"/>
+              <circle id="runwayBraidHead" cx="106" cy="33" r="3.4" fill="var(--lomus-cobalt)" stroke="var(--lomus-bg)" stroke-width="1"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Runway Band 3: Solid Cobalt Band (#0755b5 bg, solid #f4f2e8 ink) -->
+      <div class="runway-band" id="cobaltBand" data-surface="cobalt">
+        <div class="runway-inner">
+          <div>
+            <span class="mono-label">Cobalt Band · #0755b5 / Solid #f4f2e8 Ink</span>
+            <h3 class="runway-h3">Permanent archives deserve quiet speed.</h3>
+            <p class="runway-p">Solid paper ink directly on archival cobalt — never dimmed. Motion steps aside the moment a reader wants instant cuts.</p>
+          </div>
+          <div style="display:flex;justify-content:flex-start;">
+            <button type="button" class="lm-btn lm-btn--primary" id="cobaltActionBtn" aria-label="Install Lomus primary action">
+              <svg class="perim" viewBox="0 0 132 40" aria-hidden="true">
+                <rect class="perim-stroke" data-perim-rect x="0.9" y="0.9" width="130.2" height="38.2" pathLength="100"/>
+              </svg>
+              <svg class="corner-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                <path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/>
+              </svg>
+              <span class="lbl">Install Lomus</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Runway Spec Strip (extra calm scroll depth) -->
+      <div class="runway-specs">
+        <div class="rspec">
+          <span class="rspec-num">seq 01</span>
+          <h4 class="rspec-h">Local SQLite First</h4>
+          <p class="rspec-p">Every device holds its own complete index. Network hops only carry verified deltas and content-addressed blobs.</p>
+        </div>
+        <div class="rspec">
+          <span class="rspec-num">seq 02</span>
+          <h4 class="rspec-h">Peer-Verified Transfers</h4>
+          <p class="rspec-p">Direct LAN transfers resolve cleanly before falling back to object storage, keeping albums intact across desktops and phones.</p>
+        </div>
+        <div class="rspec">
+          <span class="rspec-num">seq 03</span>
+          <h4 class="rspec-h">Honest Motion Restraint</h4>
+          <p class="rspec-p">Respects system reduced-motion on frame zero, offers one quiet colophon control, and never punishes a hurried scroll.</p>
+        </div>
+      </div>
+
+      <!-- Extra editorial scroll cushion for natural rough-scroll testing -->
+      <div class="runway-band" style="background:var(--lomus-surface);">
+        <div class="runway-inner">
+          <div>
+            <span class="mono-label">Release Archive · Runway Depth</span>
+            <h3 class="runway-h3">Try flicking back toward the top.</h3>
+            <p class="runway-p">A single smooth trackpad glide stays under the impatience threshold. Two or three sharp flicks or quick direction reversals smoothly bring up your selected prompt.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="#top" class="mini-btn">Back to Top</a>
+            <button type="button" class="mini-btn" id="runwaySimBtn">Simulate Burst Here</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Realistic Lomus Footer Colophon housing locked 03A -->
+      <footer class="real-footer" id="realFooter">
+        <div class="rf-left">
+          <svg width="16" height="16" viewBox="0 0 100 100" fill="var(--lomus-cobalt)" aria-hidden="true">
+            <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"/>
+            <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"/>
+          </svg>
+          <span>© 2026 Lomus</span>
+          <span>·</span>
+          <span>Docs</span>
+          <span>Releases</span>
+          <span>GitHub</span>
+        </div>
+        <div class="rf-right">
+          <span class="footer-sync-note" id="footerSyncNote">
+            <span class="sync-dot" aria-hidden="true"></span>
+            <span id="footerSyncLabel">Synced · Lives here</span>
+          </span>
+          <button type="button" class="m-ctrl-03a m-ctrl-03a--quiet" id="footerMotionBtn" aria-label="Toggle motion preference" aria-pressed="false" title="03A · Live Conduit Waveform → Flatline">
+            <svg viewBox="0 0 58 18" aria-hidden="true">
+              <path data-wave-path="footer" d="M 1 9 H 57" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.4" stroke-linecap="square" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <span class="wave-cue" id="footerWaveCue">MOTION · LIVE</span>
+          </button>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <!-- Live non-intrusive viewport prompt container -->
+  <div id="livePromptRoot" aria-live="polite"></div>
+
+  <!-- Quiet Copy Toast -->
+  <div id="whisperToast" role="status" aria-live="polite"></div>
+
+  <!-- Expandable Picks Drawer -->
+  <section class="summary-drawer" id="summaryDrawer" aria-label="Picks notes and Markdown export">
+    <div class="drawer-inner">
+      <div class="drawer-col">
+        <label class="mono-label" for="picksNotes">Optional Notes</label>
+        <textarea id="picksNotes" class="drawer-notes" placeholder="Add copy tweaks, positioning preferences, or sensitivity notes…"></textarea>
+      </div>
+      <div class="drawer-col">
+        <span class="mono-label">Markdown Summary Preview</span>
+        <pre class="drawer-md" id="drawerMdPreview"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Slim Fixed Bottom Picks Bar (42px) -->
+  <div class="summary-bar" role="region" aria-label="Selected picks bar">
+    <div class="summary-inner">
+      <div class="summary-text" id="summaryText"></div>
+      <div class="summary-btns">
+        <button type="button" class="ctrl-btn" id="toggleDrawerBtn" aria-expanded="false" aria-controls="summaryDrawer">Notes<span class="hide-sm"> / MD</span></button>
+        <button type="button" class="ctrl-btn ctrl-btn--primary" id="copyPicksBtn">Copy Picks<span class="hide-sm"> (MD)</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated transient 02E transition overlay layer (empty when idle) -->
+  <div id="vtOverlayLayer" aria-hidden="true"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const html = document.documentElement;
+      const STORAGE_KEY = "lomus-motion";
+      const SESSION_SEEN_KEY = "lomus-scroll-prompt-seen";
+      const osMotionMQ = window.matchMedia
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : { matches: false, addEventListener: null };
+
+      /* Safe storage wrappers */
+      const memLocal = new Map();
+      const memSession = new Map();
+      function lGet(k) { try { return window.localStorage.getItem(k); } catch { return memLocal.get(k) ?? null; } }
+      function lSet(k, v) { try { window.localStorage.setItem(k, v); } catch { memLocal.set(k, v); } }
+      function lRem(k) { try { window.localStorage.removeItem(k); } catch { memLocal.delete(k); } }
+      function sGet(k) { try { return window.sessionStorage.getItem(k); } catch { return memSession.get(k) ?? null; } }
+      function sSet(k, v) { try { window.sessionStorage.setItem(k, v); } catch { memSession.set(k, v); } }
+      function sRem(k) { try { window.sessionStorage.removeItem(k); } catch { memSession.delete(k); } }
+
+      const initialStoredMotion = lGet(STORAGE_KEY);
+      const state = {
+        theme: "dark",
+        motion: initialStoredMotion === "full" || initialStoredMotion === "reduced"
+          ? initialStoredMotion
+          : (osMotionMQ.matches ? "reduced" : "full"),
+        motionSource: initialStoredMotion === "full" || initialStoredMotion === "reduced"
+          ? "MANUAL"
+          : (osMotionMQ.matches ? "OS" : "DEFAULT"),
+        picks: {
+          prompt: { code: "04A", name: "Edge-Docked Conduit Slip" },
+          ack: { code: "ACK-1", name: "Calm In-Place Confirmation + Undo" },
+          sensitivity: "balanced"
+        },
+        sessionDismissed: sGet(SESSION_SEEN_KEY) === "1",
+        transitionRunId: 0
+      };
+
+      const isReduced = () => html.getAttribute("data-motion") === "reduced";
+
+      /* ---------------------------------------------------------------
+         CANONICAL DATA: SENSITIVITY PRESETS, 04A..04F, ACK-1..ACK-3
+         --------------------------------------------------------------- */
+      const PRESETS = {
+        strict: {
+          label: "Strict",
+          windowMs: 1800,
+          burstVel: 2800,
+          minBurstDelta: 220,
+          reversalMinDelta: 90,
+          pointsPerBurst: 26,
+          pointsPerReversal: 34,
+          singleGlideCap: 58,
+          threshold: 100
+        },
+        balanced: {
+          label: "Balanced",
+          windowMs: 1800,
+          burstVel: 1900,
+          minBurstDelta: 150,
+          reversalMinDelta: 65,
+          pointsPerBurst: 30,
+          pointsPerReversal: 38,
+          singleGlideCap: 68,
+          threshold: 100
+        },
+        sensitive: {
+          label: "Sensitive",
+          windowMs: 1800,
+          burstVel: 1100,
+          minBurstDelta: 95,
+          reversalMinDelta: 40,
+          pointsPerBurst: 40,
+          pointsPerReversal: 46,
+          singleGlideCap: 82,
+          threshold: 100
+        }
+      };
+
+      const PROMPTS = [
+        {
+          code: "04A",
+          name: "Edge-Docked Conduit Slip",
+          position: "Bottom-Right",
+          copy: "Moving fast? Flatten the motion.",
+          ackCopy: "Still mode on · Always in footer",
+          actionLbl: "Go still",
+          dismissLbl: "Ignore",
+          ease: "380ms settle rail slide",
+          desc: "A quiet 0px architectural slip sliding out along a 2px cobalt rail. Bottom hairline rule gently ticks down and pauses on hover or focus.",
+          fit: "Calmest architectural fit · zero corner clutter"
+        },
+        {
+          code: "04B",
+          name: "Floating Hairline Caption Pill",
+          position: "Bottom-Center",
+          copy: "Cut the chase? Go still.",
+          ackCopy: "Still mode on",
+          actionLbl: "Go still",
+          dismissLbl: "×",
+          ease: "340ms settle · 02E seam collapse",
+          desc: "Single-line archival film-caption pill (9999px radius, zero shadow). Hover sweeps a cobalt hairline trace; confirmation swaps inline before collapsing inward.",
+          fit: "Ultra-compact · single eye-line scan"
+        },
+        {
+          code: "04C",
+          name: "Pinch-Corner Specimen Card",
+          position: "Bottom-Left",
+          copy: "Short on time? Keep the page still.",
+          ackCopy: "STILL · Toggle anytime in footer",
+          actionLbl: "Go still",
+          dismissLbl: "Keep moving",
+          ease: "380ms 02E seam unfold",
+          desc: "Archival index card sporting the locked 05D-0 cobalt corner notch. Unfolds from a horizontal seam and compresses into a taut strip on confirmation.",
+          fit: "Strongest brand-mark kinship · calm left anchor"
+        },
+        {
+          code: "04D",
+          name: "Header Transport Sub-Strip",
+          position: "Under Header",
+          copy: "In a hurry? Flatten the motion.",
+          ackCopy: "Still mode active · Lives in footer",
+          actionLbl: "Go still",
+          dismissLbl: "Dismiss",
+          ease: "340ms flush seam unfold",
+          desc: "Slim 36px hi-fi tape transport strip unfolding flush beneath the sticky header. Toggling sweeps a 1px cobalt ruler line end-to-end before zipping shut.",
+          fit: "Zero floating box · unmistakably archival"
+        },
+        {
+          code: "04E",
+          name: "Scrollbar Margin Ruler Callout",
+          position: "Right Scroll Edge",
+          copy: "Hurry? Keep it still.",
+          ackCopy: "Still · Undo",
+          actionLbl: "Go still",
+          dismissLbl: "×",
+          ease: "340ms drafting bracket slide",
+          desc: "Drafting-table bracket tick anchored directly to the scrollbar margin where the eye already sits during impatient scrolling — outside the reading column.",
+          fit: "Closest spatial link to scrolling hand"
+        },
+        {
+          code: "04F",
+          name: "Footer-Rise Ghost Peek",
+          position: "Footer Tab",
+          copy: "You can flatten motion right here.",
+          ackCopy: "Still mode on · Always here in the footer",
+          actionLbl: "Go still",
+          dismissLbl: "Later",
+          ease: "380ms colophon peek rise",
+          desc: "Zero invented popup chrome — a 1:1 preview tab of the real 03A footer colophon gently rises into view, teaching spatial memory with zero tour.",
+          fit: "Teaches permanent home naturally"
+        }
+      ];
+
+      const ACKS = [
+        {
+          code: "ACK-1",
+          name: "Calm In-Place Confirmation + Undo",
+          holdMs: 2800,
+          tag: "2.8s · DEFAULT",
+          desc: "Wave damps flat in place, reads that still mode is on and lives in the footer, offers Undo for 2.8 seconds, then glides calmly away.",
+          fit: "Warmest balance of clarity & forgiveness"
+        },
+        {
+          code: "ACK-2",
+          name: "Handoff Trace Toward Footer",
+          holdMs: 2400,
+          tag: "2.4s · SPATIAL CUE",
+          desc: "Shows brief Undo confirmation while a subtle 1px cobalt tick slides gently downward toward the bottom edge signaling where 03A stays permanently.",
+          fit: "Quiet spatial onboarding · zero loud arrows"
+        },
+        {
+          code: "ACK-3",
+          name: "Instant Quiet Lock",
+          holdMs: 1100,
+          tag: "1.1s · FASTEST",
+          desc: "Immediate crisp flatline lock with compact STILL + Undo readout, tucking cleanly away after just 1.1 seconds for readers who truly want speed.",
+          fit: "Fastest exit · matches impatient intent"
+        }
+      ];
+
+      /* ---------------------------------------------------------------
+         MOTIF 04 TILE HELPER (for live runway)
+         --------------------------------------------------------------- */
+      function m4TileSVG(type, accent = false) {
+        const main = accent ? "var(--lomus-cobalt)" : "var(--lomus-ink)";
+        const guide = "var(--lomus-guide)";
+        if (type === "se") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 100 32 A 68 68 0 0 0 32 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 68 A 32 32 0 0 0 68 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "sw") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 32 A 68 68 0 0 1 68 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 68 A 32 32 0 0 1 32 100" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "ne") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 100 32 A 32 32 0 0 1 68 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 68 A 68 68 0 0 1 32 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        if (type === "nw") return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 32 A 32 32 0 0 0 32 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 68 A 68 68 0 0 0 68 0" fill="none" stroke="${guide}" stroke-width="2"/><path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="${main}" stroke-width="11"/></svg>`;
+        return `<svg viewBox="0 0 100 100" aria-hidden="true"><line x1="0" y1="32" x2="100" y2="32" stroke="${guide}" stroke-width="2"/><line x1="0" y1="68" x2="100" y2="68" stroke="${guide}" stroke-width="2"/><line x1="0" y1="50" x2="100" y2="50" stroke="${main}" stroke-width="11"/></svg>`;
+      }
+
+      /* ---------------------------------------------------------------
+         STATIC ANATOMY SVG WAVE (always shows crisp wave inside cards)
+         --------------------------------------------------------------- */
+      const STATIC_WAVE_SVG = `<svg class="mp-wave" viewBox="0 0 58 18" aria-hidden="true"><path d="M 1 9 C 8 2, 14 2, 20 9 S 32 16, 38 9 S 50 2, 57 9" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.6" stroke-linecap="square" vector-effect="non-scaling-stroke"/></svg>`;
+
+      function buildAnatomyPreview(code) {
+        const lines = `<div class="anat-lines">
+          <div class="anat-line cobalt"></div>
+          <div class="anat-line"></div>
+          <div class="anat-line mid"></div>
+          <div class="anat-line short"></div>
+        </div>`;
+        const chrome = `<div class="anat-chrome"><span>Lomus</span><span>LT · DK</span></div>`;
+        const foot = `<div class="anat-footer"><span>© 2026 Lomus</span><span>~~~</span></div>`;
+        const sb = `<div class="anat-scrollbar"><div class="anat-thumb"></div></div>`;
+
+        if (code === "04A") {
+          return `<div class="anat-frame">${chrome}${lines}${foot}
+            <div class="mp-04a">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                ${STATIC_WAVE_SVG}
+                <span class="mp-sub"><b>GO STILL</b> · ×</span>
+              </div>
+              <span class="mp-txt">Moving fast? Flatten the motion.</span>
+              <span class="mp-04a-bar"></span>
+            </div>
+          </div>`;
+        }
+        if (code === "04B") {
+          return `<div class="anat-frame">${chrome}${lines}${foot}
+            <div class="mp-04b">
+              ${STATIC_WAVE_SVG}
+              <span class="mp-txt">Cut the chase?</span>
+              <span class="mp-sub"><b>Go still</b> · ×</span>
+            </div>
+          </div>`;
+        }
+        if (code === "04C") {
+          return `<div class="anat-frame">${chrome}${lines}${foot}
+            <div class="mp-04c">
+              <svg class="mp-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/></svg>
+              <span class="mp-sub">MOTION</span>
+              <span class="mp-txt">Short on time? Stay still.</span>
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                ${STATIC_WAVE_SVG}
+                <span class="mp-sub"><b>STILL</b> · KEEP</span>
+              </div>
+            </div>
+          </div>`;
+        }
+        if (code === "04D") {
+          return `<div class="anat-frame">${chrome}
+            <div class="mp-04d">
+              <span class="mp-txt">In a hurry?</span>
+              ${STATIC_WAVE_SVG}
+              <span class="mp-sub"><b>Go still</b> · ×</span>
+            </div>
+            <div style="padding-top:26px;">${lines}</div>${foot}
+          </div>`;
+        }
+        if (code === "04E") {
+          return `<div class="anat-frame">${chrome}${lines}${sb}${foot}
+            <div class="mp-04e">
+              <div class="mp-04e-box">
+                ${STATIC_WAVE_SVG}
+                <span class="mp-txt">Hurry? Still.</span>
+                <span class="mp-sub">×</span>
+              </div>
+              <span class="mp-04e-bracket"></span>
+            </div>
+          </div>`;
+        }
+        return `<div class="anat-frame">${chrome}${lines}${foot}
+          <div class="mp-04f">
+            <div style="display:flex;align-items:center;gap:5px;">
+              <span class="sync-dot" style="width:5px;height:5px;"></span>
+              <span class="mp-sub">FOOTER · <b>03A</b></span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span class="mp-txt">Flatten motion here.</span>
+              ${STATIC_WAVE_SVG}
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function buildAckDiagram(code) {
+        const bg = "var(--lomus-bg)";
+        const surf = "var(--lomus-surface)";
+        const cob = "var(--lomus-cobalt)";
+        const bdr = "var(--lomus-border-strong)";
+        if (code === "ACK-1") {
+          return `<svg viewBox="0 0 280 82" aria-hidden="true">
+            <rect width="280" height="82" fill="${bg}"/>
+            <rect x="26" y="18" width="228" height="44" fill="${surf}" stroke="${bdr}" stroke-width="1.2"/>
+            <line x1="254" y1="18" x2="254" y2="62" stroke="${cob}" stroke-width="2"/>
+            <line x1="38" y1="32" x2="80" y2="32" stroke="${cob}" stroke-width="1.6"/>
+            <text x="90" y="35" font-family="Funnel Sans, sans-serif" font-size="10" fill="var(--lomus-ink)">Still mode on · footer</text>
+            <rect x="200" y="25" width="44" height="18" fill="none" stroke="${cob}" stroke-width="1"/>
+            <text x="222" y="37" text-anchor="middle" font-family="Geist Mono, monospace" font-size="8" fill="${cob}">UNDO</text>
+            <line x1="26" y1="60" x2="184" y2="60" stroke="${cob}" stroke-width="2"/>
+            <text x="38" y="51" font-family="Geist Mono, monospace" font-size="8" fill="var(--lomus-muted)">HOLD 2.8S → CALM EXIT</text>
+          </svg>`;
+        }
+        if (code === "ACK-2") {
+          return `<svg viewBox="0 0 280 82" aria-hidden="true">
+            <rect width="280" height="82" fill="${bg}"/>
+            <rect x="24" y="10" width="186" height="32" fill="${surf}" stroke="${bdr}" stroke-width="1.2"/>
+            <line x1="36" y1="26" x2="72" y2="26" stroke="${cob}" stroke-width="1.6"/>
+            <text x="82" y="29" font-family="Funnel Sans, sans-serif" font-size="10" fill="var(--lomus-ink)">Still · Lives below</text>
+            <line x1="230" y1="26" x2="230" y2="68" stroke="${cob}" stroke-width="1.4"/>
+            <circle cx="230" cy="68" r="3.5" fill="${cob}"/>
+            <line x1="20" y1="68" x2="260" y2="68" stroke="${bdr}" stroke-width="1"/>
+            <text x="24" y="61" font-family="Geist Mono, monospace" font-size="8" fill="var(--lomus-muted)">HANDOFF TRACE → FOOTER 03A</text>
+          </svg>`;
+        }
+        return `<svg viewBox="0 0 280 82" aria-hidden="true">
+          <rect width="280" height="82" fill="${bg}"/>
+          <rect x="52" y="25" width="176" height="32" fill="${surf}" stroke="${cob}" stroke-width="1.2"/>
+          <line x1="66" y1="41" x2="108" y2="41" stroke="${cob}" stroke-width="1.8"/>
+          <text x="120" y="44" font-family="Geist Mono, monospace" font-size="9.5" fill="var(--lomus-ink)">STILL</text>
+          <rect x="170" y="32" width="44" height="18" fill="none" stroke="${cob}" stroke-width="1"/>
+          <text x="192" y="44" text-anchor="middle" font-family="Geist Mono, monospace" font-size="8" fill="${cob}">UNDO</text>
+          <text x="140" y="72" text-anchor="middle" font-family="Geist Mono, monospace" font-size="8" fill="var(--lomus-muted)">1.1S QUIET LOCK → TUCK</text>
+        </svg>`;
+      }
+
+      /* ---------------------------------------------------------------
+         LOCKED 02E PINCH-SEAM SPLIT THEME SWITCH
+         --------------------------------------------------------------- */
+      const overlayLayer = document.getElementById("vtOverlayLayer");
+      let vtTimers = [];
+
+      function clearVtOverlays() {
+        vtTimers.forEach((id) => clearTimeout(id));
+        vtTimers = [];
+        overlayLayer.innerHTML = "";
+      }
+
+      function applyThemeDirect(nextTheme) {
+        state.theme = nextTheme;
+        html.setAttribute("data-theme", nextTheme);
+        html.setAttribute("data-surface", nextTheme);
+        document.getElementById("headerThemeBtn").setAttribute("aria-pressed", String(nextTheme === "light"));
+        updateSummary();
+      }
+
+      function switchTheme02E() {
+        const nextTheme = state.theme === "dark" ? "light" : "dark";
+        const runId = ++state.transitionRunId;
+        clearVtOverlays();
+
+        if (isReduced()) {
+          applyThemeDirect(nextTheme);
+          return;
+        }
+
+        const vh = window.innerHeight;
+        const runEdges = () => {
+          const topEdge = document.createElement("div");
+          const botEdge = document.createElement("div");
+          topEdge.className = "vt-seam-edge";
+          botEdge.className = "vt-seam-edge";
+          topEdge.style.top = "50%";
+          botEdge.style.top = "50%";
+          overlayLayer.appendChild(topEdge);
+          overlayLayer.appendChild(botEdge);
+          topEdge.animate(
+            [{ transform: "translateY(0)", opacity: 1 }, { transform: `translateY(${-vh / 2}px)`, opacity: 0.2 }],
+            { duration: 480, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+          );
+          botEdge.animate(
+            [{ transform: "translateY(0)", opacity: 1 }, { transform: `translateY(${vh / 2}px)`, opacity: 0.2 }],
+            { duration: 480, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+          );
+        };
+
+        if (typeof document.startViewTransition !== "function") {
+          applyThemeDirect(nextTheme);
+          runEdges();
+          vtTimers.push(setTimeout(() => { if (runId === state.transitionRunId) clearVtOverlays(); }, 540));
+          return;
+        }
+
+        let vt;
+        try {
+          vt = document.startViewTransition(() => applyThemeDirect(nextTheme));
+        } catch {
+          applyThemeDirect(nextTheme);
+          return;
+        }
+
+        vt.ready.then(() => {
+          if (runId !== state.transitionRunId) return;
+          runEdges();
+          document.documentElement.animate(
+            [
+              { clipPath: "inset(50% 0 50% 0)" },
+              { clipPath: "inset(0 0 0 0)" }
+            ],
+            {
+              duration: 480,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              pseudoElement: "::view-transition-new(root)"
+            }
+          );
+        }).catch(() => {});
+
+        vt.finished.finally(() => {
+          if (runId === state.transitionRunId) clearVtOverlays();
+        });
+        vtTimers.push(setTimeout(() => {
+          if (runId === state.transitionRunId) clearVtOverlays();
+        }, 700));
+      }
+
+      /* ---------------------------------------------------------------
+         MOTION STATE & FOOTER SYNC
+         --------------------------------------------------------------- */
+      let footerSyncTimer = null;
+      function pingFooterSync(labelText) {
+        const footer = document.getElementById("realFooter");
+        const label = document.getElementById("footerSyncLabel");
+        label.textContent = labelText;
+        footer.classList.add("is-synced");
+        clearTimeout(footerSyncTimer);
+        footerSyncTimer = setTimeout(() => footer.classList.remove("is-synced"), 3200);
+      }
+
+      function applyMotion(next, source, { fromPrompt = false } = {}) {
+        state.motion = next;
+        state.motionSource = source;
+        html.setAttribute("data-motion", next);
+        if (source === "MANUAL") lSet(STORAGE_KEY, next);
+        else lRem(STORAGE_KEY);
+
+        if (next === "reduced") clearVtOverlays();
+
+        const isFull = next === "full";
+        document.getElementById("footerMotionBtn").setAttribute("aria-pressed", String(!isFull));
+        document.getElementById("footerWaveCue").textContent = `MOTION · ${isFull ? "LIVE" : "STILL"}`;
+        document.getElementById("mMotion").textContent = isFull ? "FULL" : "REDUCED";
+        document.getElementById("labFlipMotionBtn").textContent = `Motion: ${isFull ? "Full" : "Reduced"}`;
+
+        if (fromPrompt) {
+          pingFooterSync(isFull ? "Restored · Lives here" : "Still mode on · Lives here");
+        }
+        updateDetectorStateBadge();
+        updateSummary();
+      }
+
+      /* ---------------------------------------------------------------
+         LIVE PROMPT CONTROLLER (04A .. 04F + ACK-1 .. ACK-3)
+         --------------------------------------------------------------- */
+      const liveRoot = document.getElementById("livePromptRoot");
+      let activePrompt = null; // { code, phase: 'offer'|'ack'|'exit', hoverPaused, remainingMs, totalMs, lastTick, timerId }
+
+      function clearPromptTimers() {
+        if (activePrompt && activePrompt.timerId) {
+          clearTimeout(activePrompt.timerId);
+          activePrompt.timerId = null;
+        }
+        document.querySelectorAll(".handoff-trace").forEach((el) => el.remove());
+      }
+
+      function removeLivePromptImmediate() {
+        clearPromptTimers();
+        liveRoot.innerHTML = "";
+        activePrompt = null;
+        updateDetectorStateBadge();
+      }
+
+      function closeLivePrompt({ markDismissed = false, exitClass = "is-exiting" } = {}) {
+        if (!activePrompt) return;
+        const el = liveRoot.querySelector(".lp");
+        if (markDismissed) {
+          state.sessionDismissed = true;
+          sSet(SESSION_SEEN_KEY, "1");
+        }
+        clearPromptTimers();
+        if (el) {
+          el.classList.add(exitClass);
+          const delay = isReduced() ? 10 : 320;
+          setTimeout(() => {
+            if (activePrompt && el.isConnected) {
+              liveRoot.innerHTML = "";
+              activePrompt = null;
+              updateDetectorStateBadge();
+            }
+          }, delay);
+        } else {
+          liveRoot.innerHTML = "";
+          activePrompt = null;
+          updateDetectorStateBadge();
+        }
+      }
+
+      function renderPromptOffer(code) {
+        const p = PROMPTS.find((x) => x.code === code) || PROMPTS[0];
+        const waveSvg = `<svg viewBox="0 0 58 18" aria-hidden="true"><path data-wave-path="prompt" d="M 1 9 H 57" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.5" stroke-linecap="square" vector-effect="non-scaling-stroke"/></svg>`;
+        const embedded03A = `<button type="button" class="m-ctrl-03a" data-prompt-toggle aria-label="Turn on reduced motion (${p.actionLbl})" aria-pressed="${String(isReduced())}">
+          ${waveSvg}
+          <span class="wave-cue">${p.actionLbl}</span>
+        </button>`;
+
+        if (code === "04A") {
+          return `<aside class="lp lp-04a" role="status" aria-live="polite" data-prompt-code="04A">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              ${embedded03A}
+              <button type="button" class="lp-dismiss" data-prompt-dismiss aria-label="Ignore motion suggestion">${p.dismissLbl}</button>
+            </div>
+            <p class="lp-copy">${p.copy}</p>
+            <div class="lp-progress"><i data-prog-bar></i></div>
+          </aside>`;
+        }
+        if (code === "04B") {
+          return `<aside class="lp lp-04b" role="status" aria-live="polite" data-prompt-code="04B">
+            ${embedded03A}
+            <p class="lp-copy">${p.copy}</p>
+            <button type="button" class="lp-dismiss" data-prompt-dismiss aria-label="Dismiss motion suggestion" style="border-radius:9999px;min-width:28px;height:28px;padding:0;">×</button>
+            <span class="lp-pill-rule" data-prog-bar></span>
+          </aside>`;
+        }
+        if (code === "04C") {
+          return `<aside class="lp lp-04c" role="status" aria-live="polite" data-prompt-code="04C">
+            <svg class="corner-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/></svg>
+            <span class="lp-sub">MOTION</span>
+            <p class="lp-copy">${p.copy}</p>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              ${embedded03A}
+              <button type="button" class="lp-dismiss" data-prompt-dismiss aria-label="Keep moving and dismiss">${p.dismissLbl}</button>
+            </div>
+            <div class="lp-progress"><i data-prog-bar></i></div>
+          </aside>`;
+        }
+        if (code === "04D") {
+          return `<aside class="lp lp-04d" role="status" aria-live="polite" data-prompt-code="04D">
+            <div class="lp-04d-inner">
+              <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <span class="lp-sub" style="color:var(--lomus-cobalt);">MOTION</span>
+                <p class="lp-copy">${p.copy}</p>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                ${embedded03A}
+                <button type="button" class="lp-dismiss" data-prompt-dismiss aria-label="Dismiss motion strip">${p.dismissLbl}</button>
+              </div>
+            </div>
+            <div class="lp-progress"><i data-prog-bar></i></div>
+          </aside>`;
+        }
+        if (code === "04E") {
+          return `<aside class="lp lp-04e" role="status" aria-live="polite" data-prompt-code="04E">
+            <div class="lp-04e-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <p class="lp-copy">${p.copy}</p>
+                <button type="button" class="lp-dismiss" data-prompt-dismiss aria-label="Dismiss margin callout" style="min-width:28px;height:28px;">×</button>
+              </div>
+              ${embedded03A}
+              <div class="lp-progress"><i data-prog-bar></i></div>
+            </div>
+            <div class="lp-04e-bracket" aria-hidden="true"></div>
+          </aside>`;
+        }
+        return `<aside class="lp lp-04f" role="status" aria-live="polite" data-prompt-code="04F">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span class="lp-sub" style="display:inline-flex;align-items:center;gap:6px;"><span class="sync-dot" aria-hidden="true"></span>FOOTER · 03A</span>
+            <button type="button" class="lp-dismiss" data-prompt-dismiss aria-label="Hide footer preview">${p.dismissLbl}</button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <p class="lp-copy">${p.copy}</p>
+            ${embedded03A}
+          </div>
+          <div class="lp-progress"><i data-prog-bar></i></div>
+        </aside>`;
+      }
+
+      function renderPromptAck(code) {
+        const p = PROMPTS.find((x) => x.code === code) || PROMPTS[0];
+        const ack = ACKS.find((x) => x.code === state.picks.ack.code) || ACKS[0];
+        const flatSvg = `<svg viewBox="0 0 58 18" style="width:42px;height:16px;flex-shrink:0;" aria-hidden="true"><path d="M 1 9 H 57" fill="none" stroke="var(--lomus-cobalt)" stroke-width="1.6" stroke-linecap="square" vector-effect="non-scaling-stroke"/></svg>`;
+        const msg = ack.code === "ACK-3" ? "STILL" : p.ackCopy;
+        const undoBtn = `<button type="button" class="lp-undo" data-prompt-undo aria-label="Undo reduced motion and restore full motion">Undo</button>`;
+
+        if (code === "04B") {
+          return `<aside class="lp lp-04b is-ack" role="status" aria-live="polite" data-prompt-code="04B">
+            ${flatSvg}
+            <p class="lp-copy">${msg}</p>
+            ${undoBtn}
+            <span class="lp-pill-rule" data-prog-bar></span>
+          </aside>`;
+        }
+        if (code === "04D") {
+          return `<aside class="lp lp-04d is-ack" role="status" aria-live="polite" data-prompt-code="04D">
+            <span class="ruler-sweep" aria-hidden="true"></span>
+            <div class="lp-04d-inner">
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${flatSvg}
+                <p class="lp-copy">${msg}</p>
+              </div>
+              ${undoBtn}
+            </div>
+            <div class="lp-progress"><i data-prog-bar></i></div>
+          </aside>`;
+        }
+        if (code === "04E") {
+          return `<aside class="lp lp-04e is-ack" role="status" aria-live="polite" data-prompt-code="04E">
+            <div class="lp-04e-card">
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${flatSvg}
+                <p class="lp-copy">${msg}</p>
+                ${undoBtn}
+              </div>
+              <div class="lp-progress"><i data-prog-bar></i></div>
+            </div>
+            <div class="lp-04e-bracket" aria-hidden="true"></div>
+          </aside>`;
+        }
+        if (code === "04F") {
+          return `<aside class="lp lp-04f is-ack" role="status" aria-live="polite" data-prompt-code="04F">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                ${flatSvg}
+                <p class="lp-copy">${msg}</p>
+              </div>
+              ${undoBtn}
+            </div>
+            <div class="lp-progress"><i data-prog-bar></i></div>
+          </aside>`;
+        }
+        if (code === "04C") {
+          return `<aside class="lp lp-04c is-ack" role="status" aria-live="polite" data-prompt-code="04C">
+            <svg class="corner-notch" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M 1 1 L 5 1 A 4 4 0 0 1 9 5 L 9 9" stroke="currentColor" stroke-width="1.6"/></svg>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                ${flatSvg}
+                <p class="lp-copy" style="font-size:12px;">${msg}</p>
+              </div>
+              ${undoBtn}
+            </div>
+            <div class="lp-progress"><i data-prog-bar></i></div>
+          </aside>`;
+        }
+        return `<aside class="lp lp-04a is-ack" role="status" aria-live="polite" data-prompt-code="04A">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              ${flatSvg}
+              <p class="lp-copy" style="font-size:12px;">${msg}</p>
+            </div>
+            ${undoBtn}
+          </div>
+          <div class="lp-progress"><i data-prog-bar></i></div>
+        </aside>`;
+      }
+
+      function bindPromptEvents(el) {
+        const pause = () => { if (activePrompt) activePrompt.hoverPaused = true; };
+        const resume = () => { if (activePrompt) { activePrompt.hoverPaused = false; activePrompt.lastTick = performance.now(); } };
+        el.addEventListener("mouseenter", pause);
+        el.addEventListener("mouseleave", resume);
+        el.addEventListener("focusin", pause);
+        el.addEventListener("focusout", (e) => {
+          if (!el.contains(e.relatedTarget)) resume();
+        });
+
+        const dismissBtn = el.querySelector("[data-prompt-dismiss]");
+        if (dismissBtn) {
+          dismissBtn.addEventListener("click", () => closeLivePrompt({ markDismissed: true }));
+        }
+
+        const toggleBtn = el.querySelector("[data-prompt-toggle]");
+        if (toggleBtn) {
+          toggleBtn.addEventListener("click", () => enterAckState());
+        }
+
+        const undoBtn = el.querySelector("[data-prompt-undo]");
+        if (undoBtn) {
+          undoBtn.addEventListener("click", () => {
+            applyMotion("full", "DEFAULT", { fromPrompt: true });
+            removeLivePromptImmediate();
+          });
+        }
+      }
+
+      function mountLivePrompt(code = state.picks.prompt.code, { fromHeuristic = false } = {}) {
+        clearPromptTimers();
+        if (fromHeuristic) {
+          state.sessionDismissed = true;
+          sSet(SESSION_SEEN_KEY, "1");
+        }
+        liveRoot.innerHTML = renderPromptOffer(code);
+        const el = liveRoot.querySelector(".lp");
+        activePrompt = {
+          code,
+          phase: "offer",
+          hoverPaused: false,
+          totalMs: 9000,
+          remainingMs: 9000,
+          lastTick: performance.now(),
+          timerId: null
+        };
+        bindPromptEvents(el);
+        updateDetectorStateBadge();
+      }
+
+      function enterAckState() {
+        if (!activePrompt) return;
+        const code = activePrompt.code;
+        const ack = ACKS.find((x) => x.code === state.picks.ack.code) || ACKS[0];
+
+        // Persist reduced motion cleanly and sync real footer 03A
+        applyMotion("reduced", "MANUAL", { fromPrompt: true });
+        state.sessionDismissed = true;
+        sSet(SESSION_SEEN_KEY, "1");
+
+        clearPromptTimers();
+        liveRoot.innerHTML = renderPromptAck(code);
+        const el = liveRoot.querySelector(".lp");
+        activePrompt = {
+          code,
+          phase: "ack",
+          hoverPaused: false,
+          totalMs: ack.holdMs,
+          remainingMs: ack.holdMs,
+          lastTick: performance.now(),
+          timerId: null
+        };
+        bindPromptEvents(el);
+
+        if (ack.code === "ACK-2") {
+          const trace = document.createElement("div");
+          trace.className = "handoff-trace";
+          if (code === "04C") { trace.style.right = "auto"; trace.style.left = "28px"; }
+          if (code === "04B") { trace.style.right = "auto"; trace.style.left = "50%"; }
+          document.body.appendChild(trace);
+          setTimeout(() => trace.remove(), 1250);
+        }
+        updateDetectorStateBadge();
+      }
+
+      /* ---------------------------------------------------------------
+         REAL HEURISTIC ROUGH-SCROLL DETECTOR
+         --------------------------------------------------------------- */
+      const detector = {
+        samples: [], // { t, y, dy, vel }
+        bursts: [],  // { t, dir }
+        reversals: [], // { t }
+        lastDir: 0,
+        lastDirDelta: 0,
+        lastBurstTime: 0,
+        lastY: window.scrollY,
+        lastT: performance.now(),
+        speed: 0,
+        score: 0,
+        programmaticIgnoreUntil: 0
+      };
+
+      function getDetectorStatus() {
+        if (activePrompt) return "TRIGGERED";
+        if (isReduced()) return "REDUCED";
+        if (state.motionSource === "MANUAL") return "SUPPRESSED";
+        if (state.sessionDismissed) return "DISMISSED";
+        return "ARMED";
+      }
+
+      function updateDetectorStateBadge() {
+        const status = getDetectorStatus();
+        const badge = document.getElementById("detectorStateBadge");
+        const txt = document.getElementById("detectorStateText");
+        badge.setAttribute("data-state", status);
+        const labels = {
+          ARMED: "ARMED",
+          TRIGGERED: "TRIGGERED",
+          DISMISSED: "DISMISSED · won't nag",
+          REDUCED: "REDUCED · off",
+          SUPPRESSED: "SUPPRESSED · manual override"
+        };
+        txt.textContent = labels[status] || status;
+      }
+
+      function renderDetectorMetrics() {
+        document.getElementById("mSpeed").innerHTML = `${Math.round(detector.speed)} <b>px/s</b>`;
+        document.getElementById("mBursts").textContent = String(detector.bursts.length);
+        document.getElementById("mReversals").textContent = String(detector.reversals.length);
+        const sc = Math.min(100, Math.round(detector.score));
+        document.getElementById("mScore").textContent = `${sc} / 100`;
+        const fill = document.getElementById("scoreFill");
+        fill.style.width = `${sc}%`;
+        fill.classList.toggle("is-hot", sc >= 100);
+        document.getElementById("scoreMeterRole").setAttribute("aria-valuenow", String(sc));
+      }
+
+      function evaluateHeuristic(now) {
+        const preset = PRESETS[state.picks.sensitivity] || PRESETS.balanced;
+        const cutoff = now - preset.windowMs;
+        detector.samples = detector.samples.filter((s) => s.t >= cutoff);
+        detector.bursts = detector.bursts.filter((b) => b.t >= cutoff);
+        detector.reversals = detector.reversals.filter((r) => r.t >= cutoff);
+
+        let rawScore = detector.bursts.length * preset.pointsPerBurst + detector.reversals.length * preset.pointsPerReversal;
+        // Single monotonic smooth glide cap: prevents false positive on long smooth flicks
+        if (detector.reversals.length === 0) {
+          rawScore = Math.min(rawScore, preset.singleGlideCap);
+        }
+        detector.score = Math.min(100, rawScore);
+        renderDetectorMetrics();
+
+        // Check eligibility gates before firing organically
+        if (detector.score >= preset.threshold) {
+          if (getDetectorStatus() === "ARMED") {
+            mountLivePrompt(state.picks.prompt.code, { fromHeuristic: true });
+          }
+        }
+      }
+
+      function processScrollDelta(dy, dtMs, now) {
+        if (Math.abs(dy) < 2) return;
+        const dt = Math.max(8, dtMs);
+        const vel = (Math.abs(dy) / dt) * 1000;
+        const preset = PRESETS[state.picks.sensitivity] || PRESETS.balanced;
+
+        detector.speed = vel;
+        detector.samples.push({ t: now, dy, vel });
+
+        const dir = dy > 0 ? 1 : -1;
+        if (detector.lastDir === dir) {
+          detector.lastDirDelta += Math.abs(dy);
+        } else {
+          if (detector.lastDir !== 0 && detector.lastDirDelta >= preset.reversalMinDelta && Math.abs(dy) >= preset.reversalMinDelta * 0.45) {
+            detector.reversals.push({ t: now });
+          }
+          detector.lastDir = dir;
+          detector.lastDirDelta = Math.abs(dy);
+        }
+
+        const isBurst = vel >= preset.burstVel && Math.abs(dy) >= preset.minBurstDelta * 0.45;
+        if (isBurst && now - detector.lastBurstTime >= 95) {
+          detector.bursts.push({ t: now, dir });
+          detector.lastBurstTime = now;
+        }
+
+        evaluateHeuristic(now);
+      }
+
+      let simTimers = [];
+      function clearSimTimers() {
+        simTimers.forEach((id) => clearTimeout(id));
+        simTimers = [];
+      }
+
+      function simulateRoughScroll() {
+        clearSimTimers();
+        // Reset rolling counters slightly if starting fresh
+        const startY = window.scrollY;
+        const steps = [
+          { dy: 240, dt: 60 },
+          { dy: -210, dt: 58 },
+          { dy: 260, dt: 56 },
+          { dy: -240, dt: 58 },
+          { dy: 220, dt: 55 },
+          { dy: -270, dt: 62 }
+        ];
+        let delay = 0;
+        let curY = startY;
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+
+        steps.forEach((st, i) => {
+          delay += st.dt;
+          simTimers.push(setTimeout(() => {
+            const now = performance.now();
+            // Feed through the exact same heuristic scoring function using realistic burst steps
+            // and nudge the real scroll position gently returning cleanly to startY
+            let targetY = Math.min(maxScroll, Math.max(0, curY + st.dy * 0.65));
+            if (i === steps.length - 1) targetY = startY;
+            detector.programmaticIgnoreUntil = now + 40;
+            if (maxScroll > 0) window.scrollTo({ top: targetY, behavior: "instant" });
+            curY = targetY;
+            detector.lastY = window.scrollY;
+            detector.lastT = now;
+            processScrollDelta(st.dy, st.dt, now);
+          }, delay));
+        });
+      }
+
+      window.addEventListener("scroll", () => {
+        const now = performance.now();
+        const y = window.scrollY;
+        const dy = y - detector.lastY;
+        const dt = now - detector.lastT;
+        detector.lastY = y;
+        detector.lastT = now;
+        if (now < detector.programmaticIgnoreUntil) return;
+        processScrollDelta(dy, dt, now);
+      }, { passive: true });
+
+      // Ignore smooth anchor link jumps so clicking nav doesn't trigger false positives
+      document.querySelectorAll('a[href^="#"]').forEach((a) => {
+        a.addEventListener("click", () => {
+          detector.programmaticIgnoreUntil = performance.now() + 1100;
+        });
+      });
+
+      function resetSession() {
+        clearSimTimers();
+        state.sessionDismissed = false;
+        sRem(SESSION_SEEN_KEY);
+        detector.samples = [];
+        detector.bursts = [];
+        detector.reversals = [];
+        detector.lastDir = 0;
+        detector.lastDirDelta = 0;
+        detector.lastBurstTime = 0;
+        detector.speed = 0;
+        detector.score = 0;
+        removeLivePromptImmediate();
+        renderDetectorMetrics();
+        updateDetectorStateBadge();
+      }
+
+      function updateRuleText() {
+        const p = PRESETS[state.picks.sensitivity] || PRESETS.balanced;
+        document.getElementById("ruleSummaryText").innerHTML =
+          `<b>Rule (${p.label}):</b> ${p.windowMs}ms rolling window · burst &ge; ${p.burstVel} px/s (+${p.pointsPerBurst}) · reversal &ge; ${p.reversalMinDelta}px (+${p.pointsPerReversal}) · single smooth glide capped at ${p.singleGlideCap} · triggers at ${p.threshold}.`;
+      }
+
+      /* ---------------------------------------------------------------
+         BUILD SECTIONS 01, 02 & RUNWAY ART
+         --------------------------------------------------------------- */
+      function buildS1() {
+        const host = document.getElementById("s1Grid");
+        host.innerHTML = PROMPTS.map((p) => `
+          <article class="opt-card${state.picks.prompt.code === p.code ? " is-picked" : ""}" id="card-${p.code}">
+            <div class="opt-head">
+              <div class="opt-id-group">
+                <span class="opt-code">${p.code}</span>
+                <span class="opt-name">${p.name}</span>
+              </div>
+              <span class="tag">${p.position}</span>
+            </div>
+            <div class="opt-stage">
+              <span class="tick tick-tl"></span><span class="tick tick-tr"></span>
+              <span class="tick tick-bl"></span><span class="tick tick-br"></span>
+              ${buildAnatomyPreview(p.code)}
+            </div>
+            <div class="opt-foot">
+              <div class="opt-copy-quote">“${p.copy}”</div>
+              <p class="opt-desc">${p.desc}</p>
+              <div class="opt-spec">
+                <span><b>MOTION:</b> ${p.ease}</span>
+                <span><b>FIT:</b> ${p.fit}</span>
+              </div>
+              <div class="opt-actions">
+                <button type="button" class="mini-btn" data-trigger-prompt="${p.code}">Mount &amp; Trigger Live</button>
+                <button type="button" class="ctrl-btn" data-select-prompt="${p.code}" aria-pressed="${state.picks.prompt.code === p.code}">
+                  ${state.picks.prompt.code === p.code ? "Selected ✓" : "Select"}
+                </button>
+              </div>
+            </div>
+          </article>
+        `).join("");
+
+        host.querySelectorAll("[data-select-prompt]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.dataset.selectPrompt;
+            const found = PROMPTS.find((x) => x.code === code);
+            if (!found) return;
+            state.picks.prompt = { code: found.code, name: found.name };
+            updatePickUI();
+            updateSummary();
+          });
+        });
+
+        host.querySelectorAll("[data-trigger-prompt]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.dataset.triggerPrompt;
+            const found = PROMPTS.find((x) => x.code === code);
+            if (!found) return;
+            state.picks.prompt = { code: found.code, name: found.name };
+            updatePickUI();
+            updateSummary();
+            mountLivePrompt(code, { fromHeuristic: false });
+          });
+        });
+      }
+
+      function buildS2() {
+        const host = document.getElementById("s2Grid");
+        host.innerHTML = ACKS.map((a) => `
+          <article class="opt-card${state.picks.ack.code === a.code ? " is-picked" : ""}" id="card-${a.code}">
+            <div class="opt-head">
+              <div class="opt-id-group">
+                <span class="opt-code">${a.code}</span>
+                <span class="opt-name">${a.name}</span>
+              </div>
+              <span class="tag">${a.tag}</span>
+            </div>
+            <div class="opt-stage" style="height:118px;">
+              <div class="ack-diagram">${buildAckDiagram(a.code)}</div>
+            </div>
+            <div class="opt-foot">
+              <p class="opt-desc">${a.desc}</p>
+              <div class="opt-spec"><span><b>FIT:</b> ${a.fit}</span></div>
+              <div class="opt-actions">
+                <button type="button" class="mini-btn" data-preview-ack="${a.code}">Preview Ack Exit</button>
+                <button type="button" class="ctrl-btn" data-select-ack="${a.code}" aria-pressed="${state.picks.ack.code === a.code}">
+                  ${state.picks.ack.code === a.code ? "Selected ✓" : "Select"}
+                </button>
+              </div>
+            </div>
+          </article>
+        `).join("");
+
+        host.querySelectorAll("[data-select-ack]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.dataset.selectAck;
+            const found = ACKS.find((x) => x.code === code);
+            if (!found) return;
+            state.picks.ack = { code: found.code, name: found.name };
+            updatePickUI();
+            updateSummary();
+          });
+        });
+
+        host.querySelectorAll("[data-preview-ack]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.dataset.previewAck;
+            const found = ACKS.find((x) => x.code === code);
+            if (!found) return;
+            state.picks.ack = { code: found.code, name: found.name };
+            updatePickUI();
+            updateSummary();
+            mountLivePrompt(state.picks.prompt.code, { fromHeuristic: false });
+            enterAckState();
+          });
+        });
+      }
+
+      function buildRunwayHero() {
+        const grid = document.getElementById("runwayHeroGrid");
+        const tiles = [
+          ["se", false], ["h", false], ["h", true], ["sw", false],
+          ["ne", true], ["h", false], ["h", false], ["nw", true]
+        ];
+        grid.innerHTML = tiles.map(([t, a]) => `<div class="mini-hero-cell">${m4TileSVG(t, a)}</div>`).join("");
+      }
+
+      function syncPerimButtons() {
+        document.querySelectorAll("[data-perim-rect]").forEach((rect) => {
+          const btn = rect.closest("button");
+          if (!btn) return;
+          const w = Math.max(20, Math.round(btn.offsetWidth) + 2);
+          const h = Math.max(20, Math.round(btn.offsetHeight) + 2);
+          const svg = btn.querySelector("svg.perim");
+          if (svg) svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+          rect.setAttribute("x", "0.9");
+          rect.setAttribute("y", "0.9");
+          rect.setAttribute("width", String(w - 1.8));
+          rect.setAttribute("height", String(h - 1.8));
+        });
+      }
+
+      /* ---------------------------------------------------------------
+         PICKS UI & MARKDOWN SUMMARY
+         --------------------------------------------------------------- */
+      function updatePickUI() {
+        document.querySelectorAll("[data-select-prompt]").forEach((btn) => {
+          const active = btn.dataset.selectPrompt === state.picks.prompt.code;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.textContent = active ? "Selected ✓" : "Select";
+          const card = btn.closest(".opt-card");
+          if (card) card.classList.toggle("is-picked", active);
+        });
+        document.querySelectorAll("[data-select-ack]").forEach((btn) => {
+          const active = btn.dataset.selectAck === state.picks.ack.code;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.textContent = active ? "Selected ✓" : "Select";
+          const card = btn.closest(".opt-card");
+          if (card) card.classList.toggle("is-picked", active);
+        });
+        document.querySelectorAll("[data-sensitivity]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.sensitivity === state.picks.sensitivity));
+        });
+        document.getElementById("activePromptTag").textContent = `PROMPT: ${state.picks.prompt.code}`;
+        document.getElementById("activeAckTag").textContent = `ACK: ${state.picks.ack.code}`;
+        updateRuleText();
+      }
+
+      function buildMarkdownSummary() {
+        const notes = (document.getElementById("picksNotes").value || "").trim();
+        const preset = PRESETS[state.picks.sensitivity] || PRESETS.balanced;
+        const lines = [
+          "## Lomus — Rough-Scroll Motion Prompt Picks",
+          `- **Locked Theme Toggle:** \`01F\` — Braided Bus Rocker`,
+          `- **Locked Page Transition:** \`02E\` — Pinch-Seam Split`,
+          `- **Locked Footer Control:** \`03A\` — Live Conduit Waveform → Flatline`,
+          `- **Rough-Scroll Prompt UI:** \`${state.picks.prompt.code}\` — ${state.picks.prompt.name}`,
+          `- **Acknowledgment Style:** \`${state.picks.ack.code}\` — ${state.picks.ack.name}`,
+          `- **Sensitivity Preset:** \`${preset.label}\` (${preset.windowMs}ms window · burst ${preset.burstVel} px/s · reversal ${preset.reversalMinDelta}px)`,
+          `- **Tested Surface:** \`${state.theme}\` · **Motion:** \`${state.motion}\` (source: \`${state.motionSource}\`)`
+        ];
+        if (notes) lines.push(`- **Notes:** ${notes}`);
+        return lines.join("\n");
+      }
+
+      function updateSummary() {
+        const preset = PRESETS[state.picks.sensitivity] || PRESETS.balanced;
+        document.getElementById("summaryText").innerHTML = [
+          `Locked <b>01F·02E·03A</b>`,
+          `Prompt <b>${state.picks.prompt.code}</b>`,
+          `Ack <b>${state.picks.ack.code}</b>`,
+          `${preset.label.toUpperCase()}`,
+          `${state.theme.toUpperCase()} · ${state.motion.toUpperCase()}`
+        ].join(" · ");
+        document.getElementById("drawerMdPreview").textContent = buildMarkdownSummary();
+      }
+
+      let toastTimer = null;
+      function showToast(htmlMsg) {
+        const el = document.getElementById("whisperToast");
+        el.innerHTML = htmlMsg;
+        el.classList.add("is-visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("is-visible"), 2000);
+      }
+
+      /* ---------------------------------------------------------------
+         UNIFIED rAF LOOP: Runway Breath + Packet + Live 03A Waves + Prompt Timer
+         --------------------------------------------------------------- */
+      const runwayAmbPath = document.getElementById("runwayAmbPath");
+      const runwayAmbSeg = document.getElementById("runwayAmbSeg");
+      const runwayAmbHead = document.getElementById("runwayAmbHead");
+      const runwayBraidPath = document.getElementById("runwayBraidPath");
+      const runwayBraidHead = document.getElementById("runwayBraidHead");
+      const ambLen = runwayAmbPath.getTotalLength();
+      const braidLen = runwayBraidPath.getTotalLength();
+
+      let waveAmp = state.motion === "full" ? 4.2 : 0;
+      const startTime = performance.now();
+
+      function tick(now) {
+        const reduced = isReduced();
+        const t = (now - startTime) / 1000;
+
+        // 1. Decay detector speed/score smoothly when idle
+        if (now - detector.lastT > 160) {
+          detector.speed *= 0.86;
+          if (detector.speed < 8) detector.speed = 0;
+          const preset = PRESETS[state.picks.sensitivity] || PRESETS.balanced;
+          const cutoff = now - preset.windowMs;
+          const prevB = detector.bursts.length;
+          const prevR = detector.reversals.length;
+          detector.bursts = detector.bursts.filter((b) => b.t >= cutoff);
+          detector.reversals = detector.reversals.filter((r) => r.t >= cutoff);
+          if (prevB !== detector.bursts.length || prevR !== detector.reversals.length || detector.speed > 0 || detector.score > 0) {
+            let raw = detector.bursts.length * preset.pointsPerBurst + detector.reversals.length * preset.pointsPerReversal;
+            if (detector.reversals.length === 0) raw = Math.min(raw, preset.singleGlideCap);
+            detector.score = Math.min(100, raw);
+            renderDetectorMetrics();
+          }
+        }
+
+        // 2. Runway 01A+01F calm ambient breath
+        if (reduced) {
+          runwayAmbSeg.setAttribute("opacity", "0");
+          runwayAmbHead.setAttribute("opacity", "0");
+        } else {
+          const cycle = (t % 4.8) / 4.8;
+          const u = cycle < 0.56 ? cycle / 0.56 : -1;
+          if (u < 0) {
+            runwayAmbSeg.setAttribute("opacity", "0");
+            runwayAmbHead.setAttribute("opacity", "0");
+          } else {
+            const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+            const env = u < 0.14 ? u / 0.14 : (u > 0.84 ? (1 - u) / 0.16 : 1);
+            const segLen = ambLen * 0.16;
+            const headDist = ease * ambLen;
+            const pt = runwayAmbPath.getPointAtLength(headDist);
+            runwayAmbSeg.setAttribute("stroke-dasharray", `${segLen.toFixed(1)} ${ambLen.toFixed(1)}`);
+            runwayAmbSeg.setAttribute("stroke-dashoffset", (-(headDist - segLen)).toFixed(1));
+            runwayAmbSeg.setAttribute("opacity", (env * 0.9).toFixed(2));
+            runwayAmbHead.setAttribute("cx", pt.x.toFixed(1));
+            runwayAmbHead.setAttribute("cy", pt.y.toFixed(1));
+            runwayAmbHead.setAttribute("opacity", (env * 0.95).toFixed(2));
+          }
+        }
+
+        // 3. Runway 03C-1 traveling packet
+        if (reduced) {
+          runwayBraidHead.setAttribute("cx", "106");
+          runwayBraidHead.setAttribute("cy", "33");
+        } else {
+          const p = (t * 0.34) % 1;
+          const pt = runwayBraidPath.getPointAtLength(p * braidLen);
+          runwayBraidHead.setAttribute("cx", pt.x.toFixed(1));
+          runwayBraidHead.setAttribute("cy", pt.y.toFixed(1));
+        }
+
+        // 4. Live 03A waveform → flatline damping across footer + active prompt
+        const targetAmp = reduced ? 0 : 4.2;
+        waveAmp += (targetAmp - waveAmp) * (reduced ? 1 : 0.08);
+        const paths = document.querySelectorAll("[data-wave-path]");
+        if (paths.length) {
+          let d;
+          if (waveAmp < 0.05) {
+            d = "M 1 9 H 57";
+          } else {
+            const pts = [];
+            for (let x = 1; x <= 57; x += 2) {
+              const norm = (x - 1) / 56;
+              const env = Math.sin(norm * Math.PI);
+              const y = 9 + Math.sin(norm * Math.PI * 3.5 - t * 3.2) * waveAmp * env;
+              pts.push(`${x === 1 ? "M" : "L"} ${x} ${y.toFixed(2)}`);
+            }
+            d = pts.join(" ");
+          }
+          paths.forEach((p) => p.setAttribute("d", d));
+        }
+
+        // 5. Active prompt auto-dismiss countdown (pauses on hover/focus)
+        if (activePrompt && (activePrompt.phase === "offer" || activePrompt.phase === "ack")) {
+          const dt = Math.min(80, Math.max(0, now - activePrompt.lastTick));
+          activePrompt.lastTick = now;
+          if (!activePrompt.hoverPaused) {
+            activePrompt.remainingMs = Math.max(0, activePrompt.remainingMs - dt);
+          }
+          const bar = liveRoot.querySelector("[data-prog-bar]");
+          if (bar) {
+            const ratio = activePrompt.totalMs > 0 ? activePrompt.remainingMs / activePrompt.totalMs : 0;
+            bar.style.transform = `scaleX(${ratio.toFixed(3)})`;
+          }
+          if (activePrompt.remainingMs <= 0) {
+            if (activePrompt.phase === "offer") {
+              closeLivePrompt({ markDismissed: true });
+            } else {
+              const exitCls = (activePrompt.code === "04A" && state.picks.ack.code === "ACK-2")
+                ? "is-ack-handoff"
+                : "is-exiting";
+              closeLivePrompt({ markDismissed: false, exitClass: exitCls });
+            }
+          }
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      /* ---------------------------------------------------------------
+         WIRE EVENTS & BOOT
+         --------------------------------------------------------------- */
+      document.getElementById("headerThemeBtn").addEventListener("click", switchTheme02E);
+      document.getElementById("footerMotionBtn").addEventListener("click", () => {
+        const next = isReduced() ? "full" : "reduced";
+        applyMotion(next, "MANUAL", { fromPrompt: false });
+      });
+      document.getElementById("labFlipMotionBtn").addEventListener("click", () => {
+        const next = isReduced() ? "full" : "reduced";
+        applyMotion(next, "MANUAL", { fromPrompt: false });
+      });
+      document.getElementById("simulateBtn").addEventListener("click", simulateRoughScroll);
+      document.getElementById("runwaySimBtn").addEventListener("click", simulateRoughScroll);
+      document.getElementById("showSelectedBtn").addEventListener("click", () => mountLivePrompt(state.picks.prompt.code, { fromHeuristic: false }));
+      document.getElementById("resetSessionBtn").addEventListener("click", resetSession);
+
+      document.querySelectorAll("[data-sensitivity]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.picks.sensitivity = btn.dataset.sensitivity;
+          updatePickUI();
+          updateSummary();
+        });
+      });
+
+      document.getElementById("toggleDrawerBtn").addEventListener("click", (e) => {
+        const drawer = document.getElementById("summaryDrawer");
+        const open = !drawer.classList.contains("is-open");
+        drawer.classList.toggle("is-open", open);
+        e.currentTarget.setAttribute("aria-expanded", String(open));
+      });
+      document.getElementById("picksNotes").addEventListener("input", updateSummary);
+
+      document.getElementById("copyPicksBtn").addEventListener("click", (e) => {
+        const btn = e.currentTarget;
+        const md = buildMarkdownSummary();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(md).catch(() => {});
+        }
+        const orig = btn.innerHTML;
+        btn.textContent = "Copied ✓";
+        showToast("Copied picks as <b>Markdown</b>");
+        setTimeout(() => { btn.innerHTML = orig; }, 1400);
+      });
+
+      window.addEventListener("resize", syncPerimButtons);
+
+      // Boot
+      html.setAttribute("data-theme", state.theme);
+      html.setAttribute("data-surface", state.theme);
+      html.setAttribute("data-motion", state.motion);
+      document.getElementById("footerMotionBtn").setAttribute("aria-pressed", String(isReduced()));
+      document.getElementById("footerWaveCue").textContent = `MOTION · ${isReduced() ? "STILL" : "LIVE"}`;
+      document.getElementById("mMotion").textContent = isReduced() ? "REDUCED" : "FULL";
+      document.getElementById("labFlipMotionBtn").textContent = `Motion: ${isReduced() ? "Reduced" : "Full"}`;
+
+      buildS1();
+      buildS2();
+      buildRunwayHero();
+      updatePickUI();
+      updateDetectorStateBadge();
+      renderDetectorMetrics();
+      updateSummary();
+      syncPerimButtons();
+
+      // Tiny read-only hook for automated verification script
+      window.__LOMUS_SCROLL_LAB__ = {
+        getState: () => ({
+          theme: state.theme,
+          motion: state.motion,
+          motionSource: state.motionSource,
+          sessionDismissed: state.sessionDismissed,
+          activePrompt: activePrompt ? { code: activePrompt.code, phase: activePrompt.phase, remainingMs: activePrompt.remainingMs } : null,
+          detectorStatus: getDetectorStatus(),
+          score: detector.score,
+          picks: { ...state.picks }
+        }),
+        getMarkdown: () => buildMarkdownSummary()
+      };
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
