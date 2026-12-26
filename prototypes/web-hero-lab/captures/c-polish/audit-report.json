@@ -1,0 +1,2077 @@
+{
+  "capturedCount": 72,
+  "outDir": "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-web-hero-lab/repo/prototypes/web-hero-lab/captures/c-polish",
+  "aliasCToC1": true,
+  "consoleErrors": [],
+  "pageErrors": [],
+  "overflowFailures": [],
+  "loadedFonts": [
+    "Funnel Display:500",
+    "Funnel Display:700",
+    "Funnel Sans:400",
+    "Funnel Sans:500",
+    "Geist Mono:400",
+    "Geist Mono:500",
+    "Geist Pixel:400"
+  ],
+  "lcpAudit": {
+    "C1": {
+      "found": true,
+      "h1Count": 1,
+      "tag": "H1",
+      "fontFamily": "\"Funnel Display\", system-ui, -apple-system, sans-serif",
+      "fontSize": "59.76px",
+      "opacity": "1"
+    },
+    "C2": {
+      "found": true,
+      "h1Count": 1,
+      "tag": "H1",
+      "fontFamily": "\"Funnel Display\", system-ui, -apple-system, sans-serif",
+      "fontSize": "59.76px",
+      "opacity": "1"
+    },
+    "C3": {
+      "found": true,
+      "h1Count": 1,
+      "tag": "H1",
+      "fontFamily": "\"Funnel Display\", system-ui, -apple-system, sans-serif",
+      "fontSize": "59.76px",
+      "opacity": "1"
+    }
+  },
+  "barClearance": {
+    "C1-1440-light": {
+      "ok": true,
+      "gapPx": 338.3
+    },
+    "C1-1440-dark": {
+      "ok": true,
+      "gapPx": 338.3
+    },
+    "C2-1440-light": {
+      "ok": true,
+      "gapPx": 338.3
+    },
+    "C2-1440-dark": {
+      "ok": true,
+      "gapPx": 338.3
+    },
+    "C3-1440-light": {
+      "ok": true,
+      "gapPx": 338.3
+    },
+    "C3-1440-dark": {
+      "ok": true,
+      "gapPx": 338.3
+    },
+    "C1-1280-dark": {
+      "ok": true,
+      "gapPx": 252.1
+    }
+  },
+  "bar0Alignment": [
+    "center",
+    "center",
+    "center"
+  ],
+  "c2MidRotateFlashPaths": 0,
+  "peak04c": {
+    "C1": 0,
+    "C2": 30,
+    "C3": 0
+  },
+  "reducedPhase": "reduced",
+  "zoomTelemetry": {
+    "dark": [
+      {
+        "p": 0,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "rx": 0,
+          "fill": "#559bff"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.16,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "rx": 0,
+          "fill": "#559bff"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.22,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 845.73,
+          "y": 281.77,
+          "width": 64.79,
+          "height": 54.67,
+          "rx": 14.81,
+          "fill": "rgb(85, 155, 255)"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.28,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 815.79,
+          "y": 260.83,
+          "width": 124.66,
+          "height": 96.55,
+          "rx": 20.51,
+          "fill": "rgb(80, 151, 250)"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.36,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 622.9,
+          "y": 129.48,
+          "width": 510.45,
+          "height": 359.26,
+          "rx": 50.6,
+          "fill": "rgb(46, 120, 218)"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.46,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 81.3,
+          "y": -228.28,
+          "width": 1593.65,
+          "height": 1074.78,
+          "rx": 114.64,
+          "fill": "rgb(9, 87, 183)"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.58,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "rgb(7, 85, 181)"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.72,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "rgb(7, 85, 181)"
+        },
+        "band2ContentOpacity": "0.992"
+      },
+      {
+        "p": 1,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "rgb(7, 85, 181)"
+        },
+        "band2ContentOpacity": "1"
+      }
+    ],
+    "light": [
+      {
+        "p": 0,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "rx": 0,
+          "fill": "#559bff"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.16,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "rx": 0,
+          "fill": "#559bff"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.22,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 845.73,
+          "y": 281.77,
+          "width": 64.79,
+          "height": 54.67,
+          "rx": 14.81,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.28,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 815.79,
+          "y": 260.83,
+          "width": 124.66,
+          "height": 96.55,
+          "rx": 20.51,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.36,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 622.9,
+          "y": 129.48,
+          "width": 510.45,
+          "height": 359.26,
+          "rx": 50.6,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.46,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 81.3,
+          "y": -228.28,
+          "width": 1593.65,
+          "height": 1074.78,
+          "rx": 114.64,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.58,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": "0"
+      },
+      {
+        "p": 0.72,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": "0.992"
+      },
+      {
+        "p": 1,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": "1"
+      }
+    ]
+  },
+  "idleSequences": {
+    "C1-dark": {
+      "rotatedTiles": [
+        7,
+        8,
+        13,
+        15
+      ],
+      "rotatedCount": 4,
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0044,
+      "maxConvergeU": 0,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0039,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.3132,
+              "currentPoint": {
+                "x": 54.85,
+                "y": 78.5
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.004,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 0.3836,
+              "currentPoint": {
+                "x": 80.31,
+                "y": 245.97
+              }
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "travel",
+          "cycleIdx": 2,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -90,
+            -90,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0044,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                8,
+                9,
+                15,
+                14,
+                8,
+                7
+              ],
+              "pointCount": 8,
+              "length": 568.73,
+              "maxGap": 0,
+              "currentU": 0.4281,
+              "currentPoint": {
+                "x": 350,
+                "y": 188.94
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "C1-light": {
+      "rotatedTiles": [
+        7,
+        8,
+        13,
+        15
+      ],
+      "rotatedCount": 4,
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0048,
+      "maxConvergeU": 0,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0048,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.3019,
+              "currentPoint": {
+                "x": 59.16,
+                "y": 71.15
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0009,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 0.3839,
+              "currentPoint": {
+                "x": 80.56,
+                "y": 246.08
+              }
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "travel",
+          "cycleIdx": 2,
+          "subMode": "switchyard",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -90,
+            -90,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0031,
+          "activePaths": [
+            {
+              "id": "live",
+              "tileIndices": [
+                2,
+                8,
+                9,
+                15,
+                14,
+                8,
+                7
+              ],
+              "pointCount": 8,
+              "length": 568.73,
+              "maxGap": 0,
+              "currentU": 0.4281,
+              "currentPoint": {
+                "x": 350,
+                "y": 188.97
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "C2-dark": {
+      "rotatedTiles": [
+        8,
+        15
+      ],
+      "rotatedCount": 2,
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0056,
+      "maxConvergeU": 0,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "archival-loop",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0044,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.3225,
+              "currentPoint": {
+                "x": 52.3,
+                "y": 84.96
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0031,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 0.58,
+              "currentPoint": {
+                "x": 232.5,
+                "y": 162
+              }
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "rotate",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 4,
+          "phase": "travel",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0056,
+          "activePaths": [
+            {
+              "id": "pinch-quartet",
+              "tileIndices": [
+                9,
+                15,
+                14,
+                8
+              ],
+              "pointCount": 5,
+              "length": 333.08,
+              "maxGap": 0,
+              "currentU": 0.4725,
+              "currentPoint": {
+                "x": 318.17,
+                "y": 246.59
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "C2-light": {
+      "rotatedTiles": [
+        8,
+        15
+      ],
+      "rotatedCount": 2,
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0056,
+      "maxConvergeU": 0,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "archival-loop",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0031,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.3228,
+              "currentPoint": {
+                "x": 52.23,
+                "y": 85.18
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0035,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 0.58,
+              "currentPoint": {
+                "x": 232.49,
+                "y": 161.99
+              }
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "rotate",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 4,
+          "phase": "travel",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0056,
+          "activePaths": [
+            {
+              "id": "pinch-quartet",
+              "tileIndices": [
+                9,
+                15,
+                14,
+                8
+              ],
+              "pointCount": 5,
+              "length": 333.08,
+              "maxGap": 0,
+              "currentU": 0.4725,
+              "currentPoint": {
+                "x": 318.17,
+                "y": 246.59
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "C3-dark": {
+      "rotatedTiles": [
+        13,
+        14
+      ],
+      "rotatedCount": 2,
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0059,
+      "maxConvergeU": 1,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "split",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0048,
+          "activePaths": [
+            {
+              "id": "split-cobalt",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.3476,
+              "currentPoint": {
+                "x": 50,
+                "y": 103.58
+              }
+            },
+            {
+              "id": "split-steel",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9,
+                8,
+                14,
+                15
+              ],
+              "pointCount": 8,
+              "length": 590.18,
+              "maxGap": 0,
+              "currentU": 0.3335,
+              "currentPoint": {
+                "x": 382.14,
+                "y": 246.72
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "split",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0034,
+          "activePaths": [
+            {
+              "id": "split-cobalt",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.6463,
+              "currentPoint": {
+                "x": 141.53,
+                "y": 227.85
+              }
+            },
+            {
+              "id": "split-steel",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9,
+                8,
+                14,
+                15
+              ],
+              "pointCount": 8,
+              "length": 590.18,
+              "maxGap": 0,
+              "currentU": 0.713,
+              "currentPoint": {
+                "x": 251.49,
+                "y": 187.84
+              }
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "converge",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            -90,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "split-cobalt",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            },
+            {
+              "id": "split-steel",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9,
+                8,
+                14,
+                15
+              ],
+              "pointCount": 8,
+              "length": 590.18,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "converge",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            -90,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0059,
+          "activePaths": [
+            {
+              "id": "converge-cobalt",
+              "tileIndices": [
+                2,
+                8,
+                7,
+                13,
+                14,
+                8,
+                9
+              ],
+              "pointCount": 8,
+              "length": 520.02,
+              "maxGap": 0,
+              "currentU": 0.5684,
+              "currentPoint": {
+                "x": 181.81,
+                "y": 246.59
+              }
+            },
+            {
+              "id": "converge-ink",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9
+              ],
+              "pointCount": 5,
+              "length": 305.81,
+              "maxGap": 0,
+              "currentU": 0.2661,
+              "currentPoint": {
+                "x": 497.17,
+                "y": 250
+              }
+            }
+          ]
+        },
+        {
+          "frame": 4,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "converge",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            -90,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0048,
+          "activePaths": [
+            {
+              "id": "converge-cobalt",
+              "tileIndices": [
+                2,
+                8,
+                7,
+                13,
+                14,
+                8,
+                9
+              ],
+              "pointCount": 8,
+              "length": 520.02,
+              "maxGap": 0,
+              "currentU": 0.9438,
+              "currentPoint": {
+                "x": 319.47,
+                "y": 150
+              }
+            },
+            {
+              "id": "converge-ink",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9
+              ],
+              "pointCount": 5,
+              "length": 305.81,
+              "maxGap": 0,
+              "currentU": 0.9044,
+              "currentPoint": {
+                "x": 350,
+                "y": 180.53
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "C3-light": {
+      "rotatedTiles": [
+        13,
+        14
+      ],
+      "rotatedCount": 2,
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0046,
+      "maxConvergeU": 1,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "split",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0018,
+          "activePaths": [
+            {
+              "id": "split-cobalt",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.3476,
+              "currentPoint": {
+                "x": 50,
+                "y": 103.54
+              }
+            },
+            {
+              "id": "split-steel",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9,
+                8,
+                14,
+                15
+              ],
+              "pointCount": 8,
+              "length": 590.18,
+              "maxGap": 0,
+              "currentU": 0.3334,
+              "currentPoint": {
+                "x": 382.18,
+                "y": 246.73
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "split",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0046,
+          "activePaths": [
+            {
+              "id": "split-cobalt",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.6463,
+              "currentPoint": {
+                "x": 141.52,
+                "y": 227.86
+              }
+            },
+            {
+              "id": "split-steel",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9,
+                8,
+                14,
+                15
+              ],
+              "pointCount": 8,
+              "length": 590.18,
+              "maxGap": 0,
+              "currentU": 0.713,
+              "currentPoint": {
+                "x": 251.49,
+                "y": 187.82
+              }
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "converge",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            -90,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "split-cobalt",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            },
+            {
+              "id": "split-steel",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9,
+                8,
+                14,
+                15
+              ],
+              "pointCount": 8,
+              "length": 590.18,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "converge",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            -90,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0025,
+          "activePaths": [
+            {
+              "id": "converge-cobalt",
+              "tileIndices": [
+                2,
+                8,
+                7,
+                13,
+                14,
+                8,
+                9
+              ],
+              "pointCount": 8,
+              "length": 520.02,
+              "maxGap": 0,
+              "currentU": 0.5684,
+              "currentPoint": {
+                "x": 181.79,
+                "y": 246.58
+              }
+            },
+            {
+              "id": "converge-ink",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9
+              ],
+              "pointCount": 5,
+              "length": 305.81,
+              "maxGap": 0,
+              "currentU": 0.266,
+              "currentPoint": {
+                "x": 497.19,
+                "y": 250
+              }
+            }
+          ]
+        },
+        {
+          "frame": 4,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "converge",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            -90,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.004,
+          "activePaths": [
+            {
+              "id": "converge-cobalt",
+              "tileIndices": [
+                2,
+                8,
+                7,
+                13,
+                14,
+                8,
+                9
+              ],
+              "pointCount": 8,
+              "length": 520.02,
+              "maxGap": 0,
+              "currentU": 0.9437,
+              "currentPoint": {
+                "x": 319.45,
+                "y": 150
+              }
+            },
+            {
+              "id": "converge-ink",
+              "tileIndices": [
+                17,
+                16,
+                15,
+                9
+              ],
+              "pointCount": 5,
+              "length": 305.81,
+              "maxGap": 0,
+              "currentU": 0.9043,
+              "currentPoint": {
+                "x": 350,
+                "y": 180.55
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "files": [
+    "C1-desktop-light-t0.png",
+    "C1-desktop-dark-t0.png",
+    "C2-desktop-light-t0.png",
+    "C2-desktop-dark-t0.png",
+    "C3-desktop-light-t0.png",
+    "C3-desktop-dark-t0.png",
+    "C1-desktop-dark-bar0.png",
+    "C1-1280x720-dark.png",
+    "C1-1280x720-light.png",
+    "C1-1920x1080-dark.png",
+    "C1-768x1024-light.png",
+    "C1-390x844-dark.png",
+    "C1-390x844-light.png",
+    "C2-390x844-dark.png",
+    "C3-390x844-dark.png",
+    "C1-desktop-light-reduced.png",
+    "zoom-dark-p000.png",
+    "zoom-dark-p016.png",
+    "zoom-dark-p022.png",
+    "zoom-dark-p028.png",
+    "zoom-dark-p036.png",
+    "zoom-dark-p046.png",
+    "zoom-dark-p058.png",
+    "zoom-dark-p072.png",
+    "zoom-dark-p100.png",
+    "zoom-crop-dark-p020.png",
+    "zoom-crop-dark-p026.png",
+    "zoom-crop-dark-p034.png",
+    "zoom-crop-dark-p044.png",
+    "zoom-crop-dark-p054.png",
+    "zoom-light-p000.png",
+    "zoom-light-p016.png",
+    "zoom-light-p022.png",
+    "zoom-light-p028.png",
+    "zoom-light-p036.png",
+    "zoom-light-p046.png",
+    "zoom-light-p058.png",
+    "zoom-light-p072.png",
+    "zoom-light-p100.png",
+    "zoom-crop-light-p020.png",
+    "zoom-crop-light-p026.png",
+    "zoom-crop-light-p034.png",
+    "zoom-crop-light-p044.png",
+    "zoom-crop-light-p054.png",
+    "idle-C1-dark-f0.png",
+    "idle-C1-dark-f1.png",
+    "idle-C1-dark-f2.png",
+    "idle-C1-dark-f3.png",
+    "idle-C1-light-f0.png",
+    "idle-C1-light-f1.png",
+    "idle-C1-light-f2.png",
+    "idle-C1-light-f3.png",
+    "idle-C2-dark-f0.png",
+    "idle-C2-dark-f1.png",
+    "idle-C2-dark-f2.png",
+    "idle-C2-dark-f3.png",
+    "idle-C2-dark-f4.png",
+    "idle-C2-light-f0.png",
+    "idle-C2-light-f1.png",
+    "idle-C2-light-f2.png",
+    "idle-C2-light-f3.png",
+    "idle-C2-light-f4.png",
+    "idle-C3-dark-f0.png",
+    "idle-C3-dark-f1.png",
+    "idle-C3-dark-f2.png",
+    "idle-C3-dark-f3.png",
+    "idle-C3-dark-f4.png",
+    "idle-C3-light-f0.png",
+    "idle-C3-light-f1.png",
+    "idle-C3-light-f2.png",
+    "idle-C3-light-f3.png",
+    "idle-C3-light-f4.png"
+  ]
+}

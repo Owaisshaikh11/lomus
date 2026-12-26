@@ -111,8 +111,8 @@ export function m4TileSVG(type, accent = false) {
     return `<svg viewBox="0 0 100 100" aria-hidden="true">
       <path d="M 0 50 H 44 A 6 6 0 0 1 50 56 V 100" fill="none" stroke="${main}" stroke-width="11"/>
       <path d="M 50 0 V 44 A 6 6 0 0 0 56 50 H 100" fill="none" stroke="${guide}" stroke-width="2"/>
-      <rect x="53" y="18" width="26" height="22" rx="6" fill="var(--lomus-accent-bg)"/>
-      <circle cx="50" cy="50" r="5" fill="var(--lomus-cobalt)"/>
+      <rect data-pinch-block x="53" y="18" width="26" height="22" rx="6" fill="var(--lomus-accent-bg)"/>
+      <circle data-pinch-node cx="50" cy="50" r="5" fill="var(--lomus-cobalt)"/>
     </svg>`;
   }
   return "";

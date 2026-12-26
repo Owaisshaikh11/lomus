@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-surface="dark" data-motion="full" data-variant="A" data-bar="1">
+<html lang="en" data-surface="dark" data-motion="full" data-variant="C1" data-bar="1">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,8 +9,9 @@
     /* Zero-FOUC URL param + reduced-motion bootstrap */
     (function () {
       var p = new URLSearchParams(window.location.search);
-      var v = (p.get("variant") || "A").toUpperCase();
-      if (v !== "A" && v !== "B" && v !== "C") v = "A";
+      var v = (p.get("variant") || "C1").toUpperCase();
+      if (v === "C") v = "C1";
+      if (v !== "C1" && v !== "C2" && v !== "C3") v = "C1";
       var t = (p.get("theme") || "dark").toLowerCase();
       if (t !== "dark" && t !== "light") t = "dark";
       var m = (p.get("motion") || "").toLowerCase();
@@ -87,9 +88,9 @@
   <div class="proto-bar-wrap" id="protoBarWrap" role="region" aria-label="Prototype variant controls">
     <div class="proto-bar" id="protoBar">
       <span class="proto-tag proto-hide-mobile proto-detail">LAB</span>
-      <button type="button" class="proto-btn" data-set-variant="A" aria-pressed="true" title="Variant A — Master Tape Splice">A</button>
-      <button type="button" class="proto-btn" data-set-variant="B" aria-pressed="false" title="Variant B — Drafting Press &amp; Tangent Spine">B</button>
-      <button type="button" class="proto-btn" data-set-variant="C" aria-pressed="false" title="Variant C — Acoustic Aperture Plate">C</button>
+      <button type="button" class="proto-btn" data-set-variant="C1" aria-pressed="true" title="C1 — Live Switchyard">C1</button>
+      <button type="button" class="proto-btn" data-set-variant="C2" aria-pressed="false" title="C2 — Antiphonal Relay">C2</button>
+      <button type="button" class="proto-btn" data-set-variant="C3" aria-pressed="false" title="C3 — Dual-Stream Sync">C3</button>
       <span class="proto-sep"></span>
       <button type="button" class="proto-btn" id="barThemeBtn" aria-pressed="false" title="Toggle Mono Light / Mono Dark">DK</button>
       <button type="button" class="proto-btn" id="barMotionBtn" aria-pressed="false" title="Toggle Full / Reduced motion">FULL</button>
