@@ -1,0 +1,899 @@
+{
+  "capturedCount": 51,
+  "outDir": "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-web-site-combined/repo/prototypes/web-site/captures/159-hero-c2",
+  "consoleErrors": [],
+  "pageErrors": [],
+  "overflowFailures": [],
+  "loadedFonts": [
+    "Funnel Display:500",
+    "Funnel Display:700",
+    "Funnel Sans:400",
+    "Funnel Sans:500",
+    "Geist Mono:400",
+    "Geist Mono:500",
+    "Geist Pixel:400"
+  ],
+  "lcpAudit": {
+    "light": {
+      "found": true,
+      "h1Count": 1,
+      "tag": "H1",
+      "fontFamily": "\"Funnel Display\", system-ui, -apple-system, sans-serif",
+      "fontSize": "59.76px",
+      "opacity": "1"
+    },
+    "dark": {
+      "found": true,
+      "h1Count": 1,
+      "tag": "H1",
+      "fontFamily": "\"Funnel Display\", system-ui, -apple-system, sans-serif",
+      "fontSize": "59.76px",
+      "opacity": "1"
+    }
+  },
+  "barClearance": {
+    "1440-light": {
+      "ok": true,
+      "gapPx": 421.4
+    },
+    "1440-dark": {
+      "ok": true,
+      "gapPx": 421.4
+    },
+    "1280-dark": {
+      "ok": true,
+      "gapPx": 335.2
+    }
+  },
+  "bar0Alignment": {
+    "light": [
+      "center",
+      "center",
+      "center"
+    ],
+    "dark": [
+      "center",
+      "center",
+      "center"
+    ]
+  },
+  "pinHeights": {
+    "1440x900": 214.6,
+    "1280x560": 120
+  },
+  "variantBtnCount": 0,
+  "band2StubPresent": true,
+  "guardrails": {
+    "hasMIT": true,
+    "hasSHA256": true,
+    "hasTempR2": true,
+    "hasAndroidPlanned": true,
+    "hasShiftM": false
+  },
+  "c2MidRotateFlashPaths": 0,
+  "peak04c": 0,
+  "reducedPhase": "reduced",
+  "zoomTelemetry": {
+    "dark": [
+      {
+        "p": 0,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "rx": 0,
+          "fill": "#559bff"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.22,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 845.73,
+          "y": 281.77,
+          "width": 64.79,
+          "height": 54.67,
+          "rx": 14.81,
+          "fill": "rgb(85, 155, 255)"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.26,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 832.4,
+          "y": 272.35,
+          "width": 91.44,
+          "height": 73.52,
+          "rx": 17.54,
+          "fill": "rgb(83, 153, 253)"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.28,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 815.79,
+          "y": 260.83,
+          "width": 124.66,
+          "height": 96.55,
+          "rx": 20.51,
+          "fill": "rgb(80, 151, 250)"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.34,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 694.75,
+          "y": 178.1,
+          "width": 366.75,
+          "height": 262.01,
+          "rx": 39.95,
+          "fill": "rgb(59, 132, 230)"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.44,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 180.78,
+          "y": -163.62,
+          "width": 1394.68,
+          "height": 945.46,
+          "rx": 104.83,
+          "fill": "rgb(12, 89, 186)"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.58,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "rgb(7, 85, 181)"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.72,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "rgb(7, 85, 181)"
+        },
+        "band2ContentOpacity": 0.992
+      },
+      {
+        "p": 1,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "rgb(7, 85, 181)"
+        },
+        "band2ContentOpacity": 1
+      }
+    ],
+    "light": [
+      {
+        "p": 0,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "rx": 0,
+          "fill": "#559bff"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.22,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 845.73,
+          "y": 281.77,
+          "width": 64.79,
+          "height": 54.67,
+          "rx": 14.81,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.26,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 832.4,
+          "y": 272.35,
+          "width": 91.44,
+          "height": 73.52,
+          "rx": 17.54,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.28,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 815.79,
+          "y": 260.83,
+          "width": 124.66,
+          "height": 96.55,
+          "rx": 20.51,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.34,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 694.75,
+          "y": 178.1,
+          "width": 366.75,
+          "height": 262.01,
+          "rx": 39.95,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.44,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": 180.78,
+          "y": -163.62,
+          "width": 1394.68,
+          "height": 945.46,
+          "rx": 104.83,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.58,
+        "portalOpacity": "1",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 0
+      },
+      {
+        "p": 0.72,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 0.992
+      },
+      {
+        "p": 1,
+        "portalOpacity": "0",
+        "portalRect": {
+          "x": -161.97,
+          "y": -384.68,
+          "width": 2080.19,
+          "height": 1387.59,
+          "rx": 135.46,
+          "fill": "#0755b5"
+        },
+        "band2ContentOpacity": 1
+      }
+    ]
+  },
+  "idleSequences": {
+    "dark": {
+      "rotatedTiles": [
+        8,
+        15
+      ],
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0057,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "archival-loop",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0037,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.323,
+              "currentPoint": {
+                "x": 52.19,
+                "y": 85.33
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0035,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 0.58,
+              "currentPoint": {
+                "x": 232.49,
+                "y": 161.99
+              }
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "rotate",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 4,
+          "phase": "travel",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0057,
+          "activePaths": [
+            {
+              "id": "pinch-quartet",
+              "tileIndices": [
+                9,
+                15,
+                14,
+                8
+              ],
+              "pointCount": 5,
+              "length": 333.08,
+              "maxGap": 0,
+              "currentU": 0.4574,
+              "currentPoint": {
+                "x": 322.76,
+                "y": 244.53
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "light": {
+      "rotatedTiles": [
+        8,
+        15
+      ],
+      "tile2Rotated": false,
+      "hiddenCellViolation": false,
+      "maxGapSeen": 0,
+      "maxTrackDeviationPx": 0.0066,
+      "frames": [
+        {
+          "frame": 0,
+          "phase": "travel",
+          "cycleIdx": 0,
+          "subMode": "archival-loop",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0048,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 0.3268,
+              "currentPoint": {
+                "x": 51.43,
+                "y": 88.07
+              }
+            }
+          ]
+        },
+        {
+          "frame": 1,
+          "phase": "rotate",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "archival-loop",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                2
+              ],
+              "pointCount": 10,
+              "length": 749.86,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "phase": "travel",
+          "cycleIdx": 1,
+          "subMode": "pinch-meridian",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0066,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 0.5801,
+              "currentPoint": {
+                "x": 232.52,
+                "y": 162.02
+              }
+            }
+          ]
+        },
+        {
+          "frame": 3,
+          "phase": "rotate",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0,
+          "activePaths": [
+            {
+              "id": "pinch-meridian",
+              "tileIndices": [
+                2,
+                1,
+                0,
+                6,
+                12,
+                13,
+                7,
+                8,
+                14,
+                15,
+                9,
+                8,
+                2
+              ],
+              "pointCount": 14,
+              "length": 1082.94,
+              "maxGap": 0,
+              "currentU": 1,
+              "currentPoint": null
+            }
+          ]
+        },
+        {
+          "frame": 4,
+          "phase": "travel",
+          "cycleIdx": 2,
+          "subMode": "pinch-quartet",
+          "rotations": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            180,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            90,
+            0,
+            0
+          ],
+          "maxTrackDeviationPx": 0.0065,
+          "activePaths": [
+            {
+              "id": "pinch-quartet",
+              "tileIndices": [
+                9,
+                15,
+                14,
+                8
+              ],
+              "pointCount": 5,
+              "length": 333.08,
+              "maxGap": 0,
+              "currentU": 0.4726,
+              "currentPoint": {
+                "x": 318.15,
+                "y": 246.61
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "files": [
+    "desktop-light-t0.png",
+    "desktop-light-bar0.png",
+    "desktop-dark-t0.png",
+    "desktop-dark-bar0.png",
+    "1280x720-dark.png",
+    "1280x720-light.png",
+    "1920x1080-dark.png",
+    "768x1024-light.png",
+    "390x844-dark.png",
+    "390x844-light.png",
+    "desktop-light-reduced.png",
+    "zoom-dark-p000.png",
+    "zoom-dark-p022.png",
+    "zoom-dark-p026.png",
+    "zoom-dark-p028.png",
+    "zoom-dark-p034.png",
+    "zoom-dark-p044.png",
+    "zoom-dark-p058.png",
+    "zoom-dark-p072.png",
+    "zoom-dark-p100.png",
+    "zoom-crop-dark-p022.png",
+    "zoom-crop-dark-p026.png",
+    "zoom-crop-dark-p028.png",
+    "zoom-crop-dark-p034.png",
+    "zoom-crop-dark-p044.png",
+    "zoom-crop-dark-p058.png",
+    "zoom-light-p000.png",
+    "zoom-light-p022.png",
+    "zoom-light-p026.png",
+    "zoom-light-p028.png",
+    "zoom-light-p034.png",
+    "zoom-light-p044.png",
+    "zoom-light-p058.png",
+    "zoom-light-p072.png",
+    "zoom-light-p100.png",
+    "zoom-crop-light-p022.png",
+    "zoom-crop-light-p026.png",
+    "zoom-crop-light-p028.png",
+    "zoom-crop-light-p034.png",
+    "zoom-crop-light-p044.png",
+    "zoom-crop-light-p058.png",
+    "idle-dark-f0.png",
+    "idle-dark-f1.png",
+    "idle-dark-f2.png",
+    "idle-dark-f3.png",
+    "idle-dark-f4.png",
+    "idle-light-f0.png",
+    "idle-light-f1.png",
+    "idle-light-f2.png",
+    "idle-light-f3.png",
+    "idle-light-f4.png"
+  ]
+}
