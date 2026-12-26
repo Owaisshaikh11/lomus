@@ -1,0 +1,1042 @@
+/* =====================================================================
+   LOMUS HERO LAB — 3 ART-DIRECTION VARIANTS + COBALT BAND 2 (R2 POLISH)
+   Decoupled 3-stage scroll (hero exit 0–0.28 · cobalt shield 0.14–0.64 ·
+   Band 2 content 0.64–0.96). Zero mid-scroll slicing, zero drop shadows.
+   ===================================================================== */
+
+/* Shared copy typography (no kicker above H1) */
+.hero-h1 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  color: var(--lomus-ink);
+  opacity: 1;
+}
+
+.hero-pitch {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 1rem;
+  line-height: 1.56;
+  max-width: 42ch;
+  color: var(--lomus-muted);
+  opacity: 1;
+}
+
+.hero-platforms {
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--lomus-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-datum {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--lomus-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.hero-ctas--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: none;
+}
+
+/* Shared pin shell (desktop full-motion) */
+.hero-pin-wrap {
+  position: relative;
+  width: 100%;
+  background: var(--lomus-bg);
+}
+
+.hero-sticky {
+  position: sticky;
+  top: var(--header-h);
+  width: 100%;
+  height: var(--stage-h);
+  overflow: hidden;
+  background: var(--lomus-bg);
+}
+
+.hero-pin-wrap[data-variant="A"] { height: calc(var(--stage-h) + 100svh); }
+.hero-pin-wrap[data-variant="B"] { height: calc(var(--stage-h) + 110svh); }
+.hero-pin-wrap[data-variant="C"] { height: calc(var(--stage-h) + 120svh); }
+
+@media (min-width: 1024px) and (max-height: 599px) {
+  .hero-pin-wrap[data-variant="A"],
+  .hero-pin-wrap[data-variant="B"],
+  .hero-pin-wrap[data-variant="C"] {
+    height: 120svh;
+  }
+}
+
+/* Disable pin on tablet, mobile, and reduced motion */
+@media (max-width: 1023px) {
+  .hero-pin-wrap[data-variant] { height: auto; }
+  .hero-sticky { position: static; height: auto; overflow: visible; }
+}
+
+html[data-motion="reduced"] .hero-pin-wrap[data-variant] { height: auto; }
+html[data-motion="reduced"] .hero-sticky { position: static; height: auto; overflow: visible; }
+
+/* =====================================================================
+   BAND 2 — SOLID COBALT SHIELD (#0755b5) + DECOUPLED CONTENT WRAPPER
+   Solid #f4f2e8 ink everywhere · 3-state interactive proof toggle
+   ===================================================================== */
+.band-2-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #0755b5;
+  will-change: transform, clip-path;
+}
+
+.band-2 {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  background: #0755b5;
+  color: #f4f2e8;
+  overflow: hidden;
+}
+
+.band-2-content {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 24px 36px 58px;
+  will-change: transform, opacity;
+}
+
+@media (max-width: 1023px) {
+  .band-2-layer {
+    position: static;
+    clip-path: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .band-2 {
+    height: auto;
+    min-height: 0;
+  }
+  .band-2-content {
+    height: auto;
+    opacity: 1 !important;
+    transform: none !important;
+    pointer-events: auto !important;
+    padding: 28px 24px 56px;
+    gap: 24px;
+  }
+}
+
+html[data-motion="reduced"] .band-2-layer {
+  position: static;
+  clip-path: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+html[data-motion="reduced"] .band-2 {
+  height: auto;
+  min-height: 76svh;
+}
+html[data-motion="reduced"] .band-2-content {
+  opacity: 1 !important;
+  transform: none !important;
+  pointer-events: auto !important;
+}
+
+.band-2-seam {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  border-bottom: 1px solid rgba(244, 242, 232, 0.30);
+  padding-bottom: 14px;
+}
+
+.band-2-seam .hairline-conduit {
+  max-width: 480px;
+  width: 100%;
+}
+
+.band-2-ver {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  color: #f4f2e8;
+  white-space: nowrap;
+}
+
+.band-2-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(320px, 1.0fr);
+  gap: clamp(28px, 4.5vw, 72px);
+  align-items: center;
+  margin: auto 0;
+  padding: 24px 0 12px;
+}
+
+.band-2-h2 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(2rem, 3.85vw, 3.7rem);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  color: #f4f2e8;
+  text-wrap: balance;
+  max-width: 15ch;
+}
+
+.band-2-lead {
+  margin-top: 18px;
+  max-width: 44ch;
+  font-size: 1rem;
+  line-height: 1.56;
+  color: #f4f2e8;
+}
+
+/* Compact hairline metadata strip (3 plain-English facts, zero cards) */
+.band-2-strip {
+  margin-top: 28px;
+  border-top: 1px solid rgba(244, 242, 232, 0.34);
+  display: flex;
+  flex-direction: column;
+}
+
+.strip-item {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(244, 242, 232, 0.34);
+  align-items: baseline;
+}
+
+.strip-item dt {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: #f4f2e8;
+}
+
+.strip-item dd {
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: #f4f2e8;
+}
+
+/* Interactive 3-state proof toggle */
+.proof-panel {
+  width: 100%;
+  max-width: 540px;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.proof-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid #f4f2e8;
+  background: #0755b5;
+}
+
+.proof-tab {
+  height: 38px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: #f4f2e8;
+  border-right: 1px solid #f4f2e8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transition: background 140ms var(--ease-roll), color 140ms var(--ease-roll);
+}
+
+.proof-tab:last-child { border-right: 0; }
+
+.proof-tab[aria-selected="true"] {
+  background: #f4f2e8;
+  color: #0755b5;
+}
+
+@media (max-width: 1023px) {
+  .proof-tab { min-height: 44px; height: 44px; font-size: 0.7rem; padding: 0 6px; }
+}
+
+/* 16px-radius archival terminal frame with 135deg hatched offset plane */
+.term-offset-wrap {
+  position: relative;
+  padding: 0 12px 12px 0;
+  width: 100%;
+}
+
+.term-hatch-plane {
+  position: absolute;
+  inset: 12px 0 0 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(244, 242, 232, 0.50);
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(244, 242, 232, 0.38) 0px,
+    rgba(244, 242, 232, 0.38) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+  pointer-events: none;
+}
+
+.term-frame {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid #f4f2e8;
+  background: #064291;
+  color: #f4f2e8;
+  overflow: hidden;
+}
+
+.term-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(244, 242, 232, 0.30);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #f4f2e8;
+}
+
+.term-dots { display: inline-flex; align-items: center; gap: 7px; }
+
+.term-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  border: 1px solid #f4f2e8;
+  background-image: repeating-linear-gradient(
+    135deg,
+    #f4f2e8 0px,
+    #f4f2e8 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.term-body {
+  padding: 18px 20px 20px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.66;
+  color: #f4f2e8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.term-cmd { font-weight: 500; }
+
+.band-2-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid rgba(244, 242, 232, 0.30);
+  padding-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #f4f2e8;
+}
+
+@media (max-width: 1023px) {
+  .band-2-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 0;
+  }
+  .proof-panel { justify-self: start; max-width: 100%; }
+  .band-2-seam { flex-direction: column; align-items: flex-start; gap: 8px; }
+}
+
+@media (max-width: 639px) {
+  .band-2-content { padding: 20px 16px 40px; gap: 18px; }
+  .band-2-h2 { font-size: clamp(1.75rem, 8.2vw, 2.25rem); max-width: none; }
+  .band-2-lead { margin-top: 10px; font-size: 0.92rem; line-height: 1.48; }
+  .band-2-strip { margin-top: 16px; }
+  .strip-item { grid-template-columns: 88px minmax(0, 1fr); padding: 7px 0; font-size: 0.86rem; }
+  .term-body { font-size: 0.69rem; padding: 12px 14px 14px; line-height: 1.56; }
+  .band-2-seam { padding-bottom: 10px; }
+  .band-2-foot { font-size: 0.68rem; gap: 8px; padding-top: 10px; }
+}
+
+/* =====================================================================
+   VARIANT A — MASTER TAPE SPLICE (01A+01F SOLO · EXACT 2 FULL ROWS 6×2)
+   Full-bleed 100vw edge-to-edge floor with zero row-3 amputation
+   ===================================================================== */
+.varA-hero-layer {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+
+.varA-masthead {
+  position: relative;
+  z-index: 3;
+  flex: 1 1 0%;
+  min-height: 0;
+  background: var(--lomus-bg);
+  border-bottom: 1px solid var(--lomus-border);
+  will-change: transform, opacity;
+}
+
+.varA-masthead-inner {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 66.6667%) minmax(0, 33.3333%);
+  will-change: transform, opacity;
+}
+
+.varA-title-zone {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(16px, 2.8vw, 38px) clamp(20px, 3vw, 44px);
+  min-width: 0;
+}
+
+.varA-h1 {
+  font-size: clamp(2.7rem, 5.75vw, 5.7rem);
+  line-height: 0.94;
+  letter-spacing: -0.035em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.03em;
+}
+
+.varA-h1 .line-indent { padding-left: clamp(0px, 6.2vw, 108px); }
+
+.varA-rail {
+  border-left: 1px solid var(--lomus-border);
+  padding: clamp(16px, 2.4vw, 34px) clamp(20px, 2.6vw, 36px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--lomus-bg);
+}
+
+.varA-rail-top {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: auto 0;
+}
+
+.varA-rail-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.varA-rail-counter {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-top: 1px solid var(--lomus-border);
+  padding-top: 8px;
+}
+
+/* Exactly 2 square rows across 100vw: 2 * (100vw / 6) = 33.3333vw */
+.varA-floor {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: calc(100vw / 3);
+  max-height: 62%;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.varA-shutter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  background: var(--lomus-bg);
+  will-change: transform;
+}
+
+.varA-shutter--left { left: 0; width: 66.6667%; }
+.varA-shutter--right { left: 66.6667%; width: 33.3333%; }
+
+.varA-shutter--left::after,
+.varA-shutter--right::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--lomus-cobalt);
+  z-index: 6;
+  pointer-events: none;
+  opacity: var(--seam-alpha, 0);
+}
+.varA-shutter--left::after { right: 0; }
+.varA-shutter--right::before { left: 0; }
+
+.varA-matrix-wrap {
+  position: relative;
+  height: auto;
+  width: 150%;
+}
+
+.varA-matrix-wrap--right {
+  width: 300%;
+  margin-left: -200%;
+}
+
+.varA-matrix-wrap .m4-grid {
+  border-top: 0;
+  border-left: 0;
+  width: 100%;
+}
+
+/* Tighten 1280×720 masthead comfortably above exact 426.7px 2-row floor */
+@media (min-width: 1024px) and (max-height: 760px) {
+  .varA-h1 { font-size: clamp(2.4rem, 5.1vw, 4.3rem); }
+  .varA-rail { padding: 14px 24px; gap: 10px; }
+  .varA-rail-top { gap: 12px; }
+  .hero-pitch { font-size: 0.92rem; line-height: 1.46; }
+  .varA-floor { max-height: 64%; }
+}
+
+@media (min-width: 1024px) and (max-height: 599px) {
+  .varA-floor { height: calc(100vw / 6); max-height: 46%; }
+  .varA-h1 { font-size: clamp(2.2rem, 4.6vw, 3.6rem); }
+}
+
+/* Responsive Variant A */
+@media (max-width: 1023px) {
+  .varA-hero-layer { height: auto; }
+  .varA-masthead { flex: none; transform: none !important; opacity: 1 !important; }
+  .varA-masthead-inner { grid-template-columns: 1fr; transform: none !important; opacity: 1 !important; }
+  .varA-title-zone { padding: 36px 24px 26px; }
+  .varA-h1 { font-size: clamp(2.45rem, 7.6vw, 4.3rem); }
+  .varA-h1 .line-indent { padding-left: clamp(0px, 5vw, 48px); }
+  .varA-rail { border-left: 0; border-top: 1px solid var(--lomus-border); padding: 24px; gap: 18px; }
+  .varA-rail-top { margin: 0; gap: 16px; }
+  .hero-ctas--stacked { flex-direction: row; width: auto; }
+  .varA-floor { height: auto; max-height: none; overflow: hidden; }
+  .varA-shutter { position: relative; left: 0 !important; width: 100% !important; transform: none !important; }
+  .varA-shutter--right { display: none; }
+  .varA-shutter--left::after, .varA-shutter--right::before { display: none; }
+  .varA-matrix-wrap { width: 100%; }
+}
+
+@media (max-width: 639px) {
+  .varA-title-zone { padding: 28px 16px 20px; }
+  .varA-h1 { font-size: clamp(2.15rem, 9.8vw, 3rem); }
+  .varA-h1 .line-indent { padding-left: 0; }
+  .varA-rail { padding: 20px 16px 22px; }
+}
+
+html[data-motion="reduced"] .varA-hero-layer { height: auto; }
+html[data-motion="reduced"] .varA-masthead {
+  flex: none;
+  transform: none !important;
+  opacity: 1 !important;
+}
+html[data-motion="reduced"] .varA-masthead-inner {
+  transform: none !important;
+  opacity: 1 !important;
+}
+html[data-motion="reduced"] .varA-floor {
+  height: calc(100vw / 3);
+  max-height: none;
+  overflow: hidden;
+}
+html[data-motion="reduced"] .varA-shutter {
+  position: relative;
+  left: 0 !important;
+  width: 100% !important;
+  transform: none !important;
+}
+html[data-motion="reduced"] .varA-shutter--right { display: none; }
+html[data-motion="reduced"] .varA-matrix-wrap { width: 100%; }
+
+/* =====================================================================
+   VARIANT B — DRAFTING PRESS & TANGENT SPINE
+   Bit-identical 3-column tracks (overlay 1px dividers -> zero shearing),
+   crisp Tri-Device Conduit, intact 1280×720 pinch tile
+   ===================================================================== */
+.varB-hero-layer {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1.24fr) minmax(360px, 0.96fr);
+  background: var(--lomus-bg);
+}
+
+.varB-gutter {
+  border-right: 1px solid var(--lomus-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 22px;
+  background: var(--lomus-bg);
+}
+
+.varB-ruler {
+  flex: 1;
+  width: 100%;
+  margin: 0 0 18px;
+  background-image:
+    linear-gradient(to bottom, var(--lomus-border-strong) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--lomus-guide) 1px, transparent 1px);
+  background-size: 20px 64px, 10px 16px;
+  background-position: right top, right top;
+  background-repeat: repeat-y;
+}
+
+.varB-gutter-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  will-change: opacity, transform;
+}
+
+.varB-folio {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: clamp(24px, 3.6vw, 48px) clamp(24px, 3.6vw, 48px) 72px;
+  overflow: hidden;
+  border-right: 1px solid var(--lomus-border);
+}
+
+/* Crisp architectural Tri-Device Conduit (zero faint ghost void) */
+.varB-tri-conduit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 96%;
+  max-width: none;
+  height: auto;
+  color: var(--lomus-border-strong);
+  opacity: 1;
+  pointer-events: none;
+  z-index: 0;
+  will-change: opacity, transform;
+}
+
+.varB-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  will-change: opacity, transform;
+}
+
+.varB-h1 {
+  font-size: clamp(2.7rem, 5.1vw, 5.05rem);
+  line-height: 0.96;
+  letter-spacing: -0.035em;
+  max-width: 11.5ch;
+}
+
+/* Monumental 90°-rotated 3×6 vertical conduit tower — equal pixel tracks */
+.varB-tower {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--lomus-bg);
+}
+
+.varB-tower-cols {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+  height: 100%;
+}
+
+/* Exact 1px vertical channel hairlines outside grid box-sizing -> ZERO shearing */
+.varB-tower-cols::before,
+.varB-tower-cols::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--lomus-border);
+  pointer-events: none;
+  z-index: 5;
+}
+.varB-tower-cols::before { left: 33.3333%; }
+.varB-tower-cols::after { left: 66.6667%; }
+
+.varB-track {
+  display: flex;
+  flex-direction: column;
+  border-right: 0;
+  will-change: transform;
+  background: var(--lomus-bg);
+}
+
+.varB-track .m4-cell {
+  border-right: 0;
+  border-bottom: 1px solid var(--lomus-border);
+  flex-shrink: 0;
+}
+
+.varB-track .m4-cell svg { transform: rotate(90deg); }
+
+.varB-tower-ambient {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1 / 2;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 4;
+}
+
+.varB-curtain-rule {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--lomus-cobalt);
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* Keep blue pinch tile (row 4 of 6) 100% intact on 1280×720 laptops */
+@media (min-width: 1024px) and (max-height: 760px) {
+  .varB-hero-layer {
+    grid-template-columns: 52px minmax(0, 1fr) 456px;
+  }
+  .varB-h1 { font-size: clamp(2.4rem, 4.5vw, 3.85rem); }
+  .varB-folio { padding: 28px 36px 68px; }
+}
+
+@media (max-width: 1023px) {
+  .varB-hero-layer {
+    grid-template-columns: 48px minmax(0, 1fr) minmax(240px, 0.78fr);
+    min-height: 74svh;
+  }
+  .varB-track { transform: none !important; }
+  .varB-copy, .varB-tri-conduit, .varB-gutter-meta { opacity: 1 !important; transform: none !important; }
+  .varB-h1 { font-size: clamp(2.2rem, 5.4vw, 3.5rem); }
+  .varB-folio { padding: 36px 24px 36px; }
+  .varB-curtain-rule { display: none; }
+}
+
+@media (max-width: 639px) {
+  .varB-hero-layer { grid-template-columns: 1fr; min-height: 0; }
+  .varB-gutter { display: none; }
+  .varB-folio { border-right: 0; padding: 112px 16px 28px; border-bottom: 1px solid var(--lomus-border); }
+  .varB-tri-conduit { width: 100%; }
+  .varB-h1 { font-size: clamp(2.2rem, 10vw, 3.05rem); }
+  .varB-tower-cols { grid-template-columns: repeat(3, 1fr); height: auto; }
+  .varB-track .m4-cell:nth-child(n+4) { display: none; }
+  .varB-tower-ambient { display: none; }
+}
+
+@media (min-width: 1024px) {
+  html[data-motion="reduced"] .varB-hero-layer {
+    height: var(--stage-h);
+    max-height: var(--stage-h);
+    overflow: hidden;
+  }
+}
+html[data-motion="reduced"] .varB-track { transform: none !important; }
+html[data-motion="reduced"] .varB-copy,
+html[data-motion="reduced"] .varB-tri-conduit,
+html[data-motion="reduced"] .varB-gutter-meta {
+  opacity: 1 !important;
+  transform: none !important;
+}
+html[data-motion="reduced"] .varB-curtain-rule { display: none; }
+
+/* =====================================================================
+   VARIANT C — ACOUSTIC APERTURE PLATE (01A+01F SOLO · SINGLE <h1>)
+   ALL 18 tiles mounted; slots [3,4,5,10,11] toggle cleanly for intact
+   mobile/tablet 6×3 plate. Portal zooms 1.0 -> 4.8 into cobalt block!
+   ===================================================================== */
+.varC-hero-layer {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--lomus-bg);
+}
+
+.varC-matrix-band {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-bottom: 1px solid var(--lomus-border);
+  background-color: var(--lomus-bg);
+  /* Continuous horizontal extension hairlines across ultrawide outer margins */
+  background-image:
+    linear-gradient(to bottom, var(--lomus-border) 0%, var(--lomus-border) 100%),
+    linear-gradient(to bottom, var(--lomus-border) 0%, var(--lomus-border) 100%);
+  background-size: 100% 1px, 100% 1px;
+  background-position: 0 33.3333%, 0 66.6667%;
+  background-repeat: no-repeat;
+}
+
+.varC-plate-zoom {
+  position: relative;
+  width: 100%;
+  --tile: min(calc(100vw / 6), calc((var(--stage-h) - 120px) / 3));
+  max-width: calc(var(--tile) * 6);
+  margin: 0 auto;
+  transform-origin: 61% 43%;
+  will-change: transform;
+}
+
+.varC-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  width: 100%;
+  border-left: 1px solid var(--lomus-border);
+  border-top: 0;
+  background: var(--lomus-bg);
+  position: relative;
+}
+
+.varC-grid .m4-cell {
+  grid-column: var(--c);
+  grid-row: var(--r);
+}
+
+.varC-desktop-empty {
+  display: none;
+}
+
+/* Single semantic <h1> spanning knock-out cells via CSS subgrid */
+.varC-h1 {
+  grid-column: 4 / 7;
+  grid-row: 1 / 3;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(2.15rem, 4.15vw, 4.9rem);
+  line-height: 0.94;
+  letter-spacing: -0.035em;
+  color: var(--lomus-ink);
+  z-index: 4;
+  pointer-events: none;
+  opacity: 1;
+  will-change: opacity, transform;
+}
+
+.varC-ko {
+  background: var(--lomus-bg);
+  border-right: 1px solid var(--lomus-border);
+  border-bottom: 1px solid var(--lomus-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(14px, 2vw, 30px) clamp(18px, 2.4vw, 36px);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.varC-ko--top {
+  grid-column: 1 / 4;
+  grid-row: 1;
+}
+
+.varC-ko--mid {
+  grid-column: 2 / 4;
+  grid-row: 2;
+}
+
+.varC-datum-rail {
+  flex: 1 1 auto;
+  min-height: 112px;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(140px, 1fr) minmax(0, 2fr);
+  align-items: center;
+  background: var(--lomus-bg);
+  will-change: opacity, transform;
+}
+
+.varC-datum-cell {
+  height: 100%;
+  padding: 16px 28px;
+  border-right: 1px solid var(--lomus-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+.varC-datum-cell:first-child {
+  justify-content: flex-start;
+  padding-top: 14px;
+}
+
+.varC-datum-cell .hero-pitch {
+  font-size: 0.9rem;
+  line-height: 1.4;
+  max-width: 58ch;
+}
+
+.varC-datum-cell:last-child {
+  border-right: 0;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.varC-datum-center {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.varC-portal-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  border: 1px solid #f4f2e8;
+  opacity: 0;
+  will-change: clip-path, opacity;
+}
+
+/* Tablet & Mobile: intact seamless 18-tile 6×3 plate + same single <h1> on row 1 */
+@media (max-width: 1023px) {
+  .varC-hero-layer { height: auto; }
+  .varC-matrix-band { overflow: visible; background-image: none; border-bottom: 1px solid var(--lomus-border); }
+  .varC-plate-zoom { max-width: 100%; transform: none !important; }
+  .varC-grid {
+    grid-template-columns: repeat(6, 1fr);
+    grid-template-rows: auto repeat(3, 1fr);
+    border-left: 0;
+  }
+  .varC-grid .m4-cell {
+    grid-column: var(--c);
+    grid-row: calc(var(--r) + 1);
+  }
+  .varC-desktop-empty {
+    display: block;
+  }
+  .varC-h1 {
+    grid-column: 1 / 7;
+    grid-row: 1;
+    display: block;
+    background: var(--lomus-bg);
+    border-bottom: 1px solid var(--lomus-border);
+    padding: 32px 24px 24px;
+    font-size: clamp(2.4rem, 6.2vw, 3.8rem);
+    line-height: 0.98;
+    opacity: 1 !important;
+    transform: none !important;
+    pointer-events: auto;
+  }
+  .varC-ko {
+    display: inline;
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+  .varC-ko--top::after { content: " "; }
+  .varC-ko br { display: none; }
+  .varC-grid .m4-ambient-svg {
+    grid-column: 1 / 7;
+    grid-row: 2 / 5;
+    position: relative;
+    inset: auto;
+  }
+  .varC-datum-rail {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .varC-datum-cell {
+    border-right: 0;
+    border-bottom: 1px solid var(--lomus-border);
+    padding: 20px 24px;
+    align-items: flex-start !important;
+    text-align: left !important;
+  }
+  .varC-datum-cell:first-child {
+  justify-content: flex-start;
+  padding-top: 14px;
+}
+
+.varC-datum-cell .hero-pitch {
+  font-size: 0.9rem;
+  line-height: 1.4;
+  max-width: 58ch;
+}
+
+.varC-datum-cell:last-child { border-bottom: 0; }
+  .varC-datum-center { flex-direction: row; justify-content: space-between; padding: 14px 24px; }
+  .varC-portal-frame { display: none; }
+}
+
+@media (max-width: 639px) {
+  .varC-h1 {
+    padding: 26px 16px 20px;
+    font-size: clamp(2.1rem, 9.6vw, 2.95rem);
+  }
+  .varC-datum-cell { padding: 16px; }
+}
+
+html[data-motion="reduced"] .varC-plate-zoom { transform: none !important; }
+html[data-motion="reduced"] .varC-h1,
+html[data-motion="reduced"] .varC-datum-rail { opacity: 1 !important; transform: none !important; }
+html[data-motion="reduced"] .varC-portal-frame { display: none; }
