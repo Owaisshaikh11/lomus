@@ -126,77 +126,30 @@ function renderProofTerminal(key) {
 }
 
 function buildBand2HTML() {
-  const tabsHTML = Object.entries(PROOF_STATES)
-    .map(
-      ([k, v]) =>
-        `<button type="button" role="tab" class="proof-tab" data-proof-tab="${k}" aria-selected="${String(
-          k === state.proofKey
-        )}">${v.label}</button>`
-    )
-    .join("");
-
   return `
-  <!-- SLICE #160 PLACEHOLDER START: Band 2 opens on solid #0755b5 cobalt + 02B-1 top seam -->
-  <section class="band-2-layer" id="band-2-layer" data-band2-stub aria-label="Bit-exact audio identity">
+  <!-- SLICE #160 BAND 2 ARRIVAL: solid #0755b5 cobalt + locked 02B-1 top seam -->
+  <section class="band-2-layer" id="band-2-layer" data-band2-stub aria-label="How Lomus Works opener">
     <div class="band-2 cobalt-surface" id="band-2">
       <div class="band-2-content" id="band2Content">
         <div class="band-2-seam">
           ${DIVIDER_02B1_SVG}
-          <span class="band-2-ver">v0.1.0 · MIT</span>
+          <span class="band-2-ver">BAND 02 · #how-it-works · #0755b5 COBALT (1/2)</span>
         </div>
 
-        <div class="band-2-grid">
-          <div id="docs">
-            <h2 class="band-2-h2">Identity lives in the audio stream, not the filename.</h2>
-            <p class="band-2-lead">
-              Change folders, rewrite tags, or move drives—Lomus matches every track by deterministic audio hash.
-            </p>
-
-            <dl class="band-2-strip">
-              <div class="strip-item">
-                <dt>Identity</dt>
-                <dd>FLAC MD5 / decoded PCM SHA-256</dd>
-              </div>
-              <div class="strip-item">
-                <dt>Transfer</dt>
-                <dd>LAN P2P direct + temporary R2 staging</dd>
-              </div>
-              <div class="strip-item">
-                <dt>Conflicts</dt>
-                <dd>Newest edit wins, queued for review</dd>
-              </div>
-            </dl>
-          </div>
-
-          <div class="proof-panel" id="install">
-            <div class="proof-tabs" role="tablist" aria-label="Test file mutation against audio identity">
-              ${tabsHTML}
-            </div>
-            <div class="term-offset-wrap">
-              <div class="term-hatch-plane" aria-hidden="true"></div>
-              <div class="term-frame">
-                <div class="term-head">
-                  <span class="term-dots" aria-hidden="true">
-                    <span class="term-dot"></span>
-                    <span class="term-dot"></span>
-                    <span class="term-dot"></span>
-                  </span>
-                  <span>lomus-cli · proof</span>
-                </div>
-                <pre class="term-body" id="proofTermBody">${renderProofTerminal(state.proofKey)}</pre>
-              </div>
-            </div>
-          </div>
+        <div class="wf-b2-opener" id="docs">
+          <h2 class="wf-b2-opener-h2">Your local folder stays yours.</h2>
+          <p class="wf-b2-opener-lead">
+            FLAC MD5 / decoded PCM SHA-256 · .lomus/tmp/ atomic writes · 30d .lomus/trash/
+          </p>
         </div>
 
         <div class="band-2-foot">
-          <span>30-day .lomus/trash/ safety net</span>
-          <span>No filename lock-in</span>
+          <span>PIN ~170svh · SOLID #f4f2e8 ON #0755b5</span>
+          <span>↓ Step through pillars 01–04</span>
         </div>
       </div>
     </div>
-  </section>
-  <!-- SLICE #160 PLACEHOLDER END -->`;
+  </section>`;
 }
 
 /* =====================================================================

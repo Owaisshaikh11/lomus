@@ -33,6 +33,7 @@
   />
   <link rel="stylesheet" href="./tokens.css" />
   <link rel="stylesheet" href="./variants.css" />
+  <link rel="stylesheet" href="./wireframe-160.css" />
 </head>
 <body>
   <!-- Sticky Lomus header: 49px desktop / 81px tablet / 65px mobile -->
@@ -74,8 +75,491 @@
   </header>
 
   <main id="top">
-    <!-- Locked #159 Hero (C2 — Antiphonal Relay) + fenced #160 Band 2 placeholder mount here -->
+    <!-- Locked #159 Hero (C2 — Antiphonal Relay) + Band 2 cobalt arrival seam -->
     <div id="hero-mount"></div>
+
+    <!-- =================================================================
+         SLICE #160 — OPTION (A) STRUCTURAL RHYTHM WIREFRAME (BANDS 2 -> 6)
+         ================================================================= -->
+
+    <!-- BAND 2 · #how-it-works · Solid #0755b5 Cobalt (1/2) · PIN ~170svh -->
+    <section class="wf-b2-wrap cobalt-surface" id="wf-band2-wrap" aria-label="How Lomus Works">
+      <div class="wf-b2-sticky" id="how-it-works">
+        <div class="wf-container wf-b2-inner">
+          <span class="wf-tag">BAND 02 · #how-it-works · #0755b5 COBALT (1/2) · PIN ~170svh</span>
+
+          <div class="wf-b2-split">
+            <div class="wf-b2-left">
+              <h2 class="wf-b2-title">How Lomus Works</h2>
+              <p class="wf-b2-desc">Plain-English 5s answer: local folder stays yours, bit-exact across devices</p>
+
+              <div class="wf-pillar-list" role="tablist" aria-label="How Lomus works pillars">
+                <button type="button" role="tab" class="wf-pillar-row" data-pillar-step="0" data-pillar-label="01 · WHAT LOMUS SEES" aria-selected="true">
+                  <span class="wf-pillar-num">01</span>
+                  <span class="wf-pillar-body">
+                    <span class="wf-pillar-name">What Lomus sees</span>
+                    <span class="wf-pillar-detail">Library Root + flat 1-level Playlists · audio vs. tags</span>
+                  </span>
+                </button>
+                <button type="button" role="tab" class="wf-pillar-row" data-pillar-step="1" data-pillar-label="02 · WHAT STAYS UNTOUCHED" aria-selected="false">
+                  <span class="wf-pillar-num">02</span>
+                  <span class="wf-pillar-body">
+                    <span class="wf-pillar-name">What stays untouched</span>
+                    <span class="wf-pillar-detail">Original audio streams · bit-exact, zero transcode</span>
+                  </span>
+                </button>
+                <button type="button" role="tab" class="wf-pillar-row" data-pillar-step="2" data-pillar-label="03 · WHAT CHANGES SAFELY" aria-selected="false">
+                  <span class="wf-pillar-num">03</span>
+                  <span class="wf-pillar-body">
+                    <span class="wf-pillar-name">What changes safely</span>
+                    <span class="wf-pillar-detail">Tags &amp; cross-OS names · .lomus/tmp/ + 30d .lomus/trash/</span>
+                  </span>
+                </button>
+                <button type="button" role="tab" class="wf-pillar-row" data-pillar-step="3" data-pillar-label="04 · HOW CONFLICTS STAY BORING" aria-selected="false">
+                  <span class="wf-pillar-num">04</span>
+                  <span class="wf-pillar-body">
+                    <span class="wf-pillar-name">How conflicts stay boring</span>
+                    <span class="wf-pillar-detail">seq &lt;n&gt; per-field LWW · inspect/revert in Hygiene</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="wf-b2-right">
+              <div class="wf-b2-right-head">
+                <span class="wf-b2-right-label" id="wfB2Label">01 · WHAT LOMUS SEES</span>
+                <span class="wf-counter" id="wfB2Counter">01 / 04</span>
+              </div>
+              <hr class="wf-dotted-rule" />
+              <svg class="wf-iso-svg" viewBox="0 0 470 320" fill="none" aria-hidden="true">
+                <!-- Vertical registration axis -->
+                <line x1="262" y1="22" x2="262" y2="296" stroke="#f4f2e8" stroke-opacity="0.28" stroke-dasharray="2 5" />
+                <!-- Plate 04 (bottom) -->
+                <g class="wf-iso-plate" data-iso-plate="3" data-active="false">
+                  <polygon points="262,186 408,238 262,290 116,238" />
+                  <line x1="100" y1="238" x2="116" y2="238" stroke="#f4f2e8" stroke-width="1" stroke-opacity="0.65" />
+                  <circle class="wf-iso-dot" cx="424" cy="238" r="3" />
+                  <line x1="408" y1="238" x2="421" y2="238" stroke="#f4f2e8" stroke-width="1" />
+                  <text x="92" y="242" text-anchor="end">04 HYGIENE</text>
+                </g>
+                <!-- Plate 03 -->
+                <g class="wf-iso-plate" data-iso-plate="2" data-active="false">
+                  <polygon points="262,136 408,188 262,240 116,188" />
+                  <line x1="100" y1="188" x2="116" y2="188" stroke="#f4f2e8" stroke-width="1" stroke-opacity="0.65" />
+                  <circle class="wf-iso-dot" cx="424" cy="188" r="3" />
+                  <line x1="408" y1="188" x2="421" y2="188" stroke="#f4f2e8" stroke-width="1" />
+                  <text x="92" y="192" text-anchor="end">03 ATOMIC</text>
+                </g>
+                <!-- Plate 02 -->
+                <g class="wf-iso-plate" data-iso-plate="1" data-active="false">
+                  <polygon points="262,86 408,138 262,190 116,138" />
+                  <line x1="100" y1="138" x2="116" y2="138" stroke="#f4f2e8" stroke-width="1" stroke-opacity="0.65" />
+                  <circle class="wf-iso-dot" cx="424" cy="138" r="3" />
+                  <line x1="408" y1="138" x2="421" y2="138" stroke="#f4f2e8" stroke-width="1" />
+                  <text x="92" y="142" text-anchor="end">02 AUDIO</text>
+                </g>
+                <!-- Plate 01 (top) -->
+                <g class="wf-iso-plate" data-iso-plate="0" data-active="true">
+                  <polygon points="262,36 408,88 262,140 116,88" />
+                  <line x1="100" y1="88" x2="116" y2="88" stroke="#f4f2e8" stroke-width="1" stroke-opacity="0.65" />
+                  <circle class="wf-iso-dot" cx="424" cy="88" r="3" />
+                  <line x1="408" y1="88" x2="421" y2="88" stroke="#f4f2e8" stroke-width="1" />
+                  <text x="92" y="92" text-anchor="end">01 SCAN</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BAND 3 · #sync · Free Scroll · Sync Mode Switcher -->
+    <section class="wf-band3 wf-surface-base" id="sync" aria-label="How a track travels">
+      <div class="wf-container wf-b3-stack">
+        <span class="wf-tag">BAND 03 · #sync · FREE SCROLL · MODE SWITCHER</span>
+
+        <div class="wf-b3-head">
+          <div class="wf-b3-title-group">
+            <h2 class="wf-h2">How a track travels</h2>
+            <p class="wf-lead">One content-addressed relay; pick the path per device or network.</p>
+          </div>
+          <div class="wf-seg" role="tablist" aria-label="Sync mode selector">
+            <button type="button" role="tab" class="wf-seg-btn" data-sync-mode="auto" aria-selected="true">auto</button>
+            <button type="button" role="tab" class="wf-seg-btn" data-sync-mode="local" aria-selected="false">local-only</button>
+            <button type="button" role="tab" class="wf-seg-btn" data-sync-mode="cloud" aria-selected="false">cloud-only</button>
+          </div>
+        </div>
+
+        <div class="wf-relay-stage">
+          <!-- Horizontal desktop relay diagram -->
+          <svg class="wf-relay-svg wf-relay-svg--desktop" viewBox="0 0 1120 250" fill="none" role="img" aria-label="Track sync relay flow diagram">
+            <!-- Base connector wires -->
+            <line class="wf-relay-wire" x1="168" y1="125" x2="216" y2="125" />
+            <line class="wf-relay-wire" x1="744" y1="125" x2="776" y2="125" opacity="0" />
+            <line class="wf-relay-wire" x1="900" y1="125" x2="948" y2="125" />
+
+            <!-- Branch: LAN P2P -->
+            <g class="wf-relay-branch" data-branch="lan" data-active="true">
+              <path class="wf-relay-wire" d="M 384 125 L 424 125 L 424 66 L 468 66" />
+              <path class="wf-relay-wire" d="M 672 66 L 716 66 L 716 125 L 756 125" />
+              <g class="wf-relay-node">
+                <rect x="468" y="34" width="204" height="64" />
+                <text class="rn-title" x="570" y="61" text-anchor="middle">LAN P2P</text>
+                <text class="rn-sub" x="570" y="80" text-anchor="middle">HTTPS/1.1 + mDNS + Range</text>
+              </g>
+            </g>
+
+            <!-- Branch: R2 Stage -->
+            <g class="wf-relay-branch" data-branch="r2" data-active="true">
+              <path class="wf-relay-wire" d="M 384 125 L 424 125 L 424 184 L 468 184" />
+              <path class="wf-relay-wire" d="M 672 184 L 716 184 L 716 125 L 756 125" />
+              <g class="wf-relay-node">
+                <rect x="468" y="152" width="204" height="64" />
+                <text class="rn-title" x="570" y="179" text-anchor="middle">R2 Stage</text>
+                <text class="rn-sub" x="570" y="198" text-anchor="middle">ack-deleted · 7d TTL</text>
+              </g>
+            </g>
+
+            <!-- Spine Nodes -->
+            <g class="wf-relay-node">
+              <rect x="16" y="91" width="152" height="68" />
+              <text class="rn-title" x="92" y="120" text-anchor="middle">Raw Files</text>
+              <text class="rn-sub" x="92" y="139" text-anchor="middle">Library Root</text>
+            </g>
+            <g class="wf-relay-node">
+              <rect x="216" y="91" width="168" height="68" />
+              <text class="rn-title" x="300" y="120" text-anchor="middle">Identity</text>
+              <text class="rn-sub" x="300" y="139" text-anchor="middle">FLAC MD5 / SHA-256</text>
+            </g>
+            <g class="wf-relay-node">
+              <rect x="756" y="91" width="144" height="68" />
+              <text class="rn-title" x="828" y="120" text-anchor="middle">Merge</text>
+              <text class="rn-sub" x="828" y="139" text-anchor="middle">seq &lt;n&gt; LWW</text>
+            </g>
+            <g class="wf-relay-node">
+              <rect x="948" y="91" width="156" height="68" />
+              <text class="rn-title" x="1026" y="120" text-anchor="middle">Atomic Write</text>
+              <text class="rn-sub" x="1026" y="139" text-anchor="middle">.lomus/tmp/ → rename</text>
+            </g>
+          </svg>
+
+          <!-- Vertical mobile/tablet relay diagram -->
+          <svg class="wf-relay-svg wf-relay-svg--mobile" viewBox="0 0 360 490" fill="none" role="img" aria-label="Track sync relay flow diagram">
+            <line class="wf-relay-wire" x1="180" y1="68" x2="180" y2="98" />
+            <line class="wf-relay-wire" x1="180" y1="362" x2="180" y2="394" />
+
+            <!-- Branch: LAN P2P -->
+            <g class="wf-relay-branch" data-branch="lan" data-active="true">
+              <path class="wf-relay-wire" d="M 180 156 L 180 180 L 90 180 L 90 202" />
+              <path class="wf-relay-wire" d="M 90 264 L 90 286 L 180 286 L 180 306" />
+              <g class="wf-relay-node">
+                <rect x="14" y="202" width="152" height="62" />
+                <text class="rn-title" x="90" y="229" text-anchor="middle">LAN P2P</text>
+                <text class="rn-sub" x="90" y="246" text-anchor="middle">HTTPS + mDNS + Range</text>
+              </g>
+            </g>
+
+            <!-- Branch: R2 Stage -->
+            <g class="wf-relay-branch" data-branch="r2" data-active="true">
+              <path class="wf-relay-wire" d="M 180 156 L 180 180 L 270 180 L 270 202" />
+              <path class="wf-relay-wire" d="M 270 264 L 270 286 L 180 286 L 180 306" />
+              <g class="wf-relay-node">
+                <rect x="194" y="202" width="152" height="62" />
+                <text class="rn-title" x="270" y="229" text-anchor="middle">R2 Stage</text>
+                <text class="rn-sub" x="270" y="246" text-anchor="middle">ack-deleted · 7d TTL</text>
+              </g>
+            </g>
+
+            <g class="wf-relay-node">
+              <rect x="86" y="12" width="188" height="56" />
+              <text class="rn-title" x="180" y="36" text-anchor="middle">Raw Files</text>
+              <text class="rn-sub" x="180" y="53" text-anchor="middle">Library Root</text>
+            </g>
+            <g class="wf-relay-node">
+              <rect x="86" y="98" width="188" height="58" />
+              <text class="rn-title" x="180" y="123" text-anchor="middle">Identity</text>
+              <text class="rn-sub" x="180" y="140" text-anchor="middle">FLAC MD5 / SHA-256</text>
+            </g>
+            <g class="wf-relay-node">
+              <rect x="86" y="306" width="188" height="56" />
+              <text class="rn-title" x="180" y="330" text-anchor="middle">Merge</text>
+              <text class="rn-sub" x="180" y="347" text-anchor="middle">seq &lt;n&gt; LWW</text>
+            </g>
+            <g class="wf-relay-node">
+              <rect x="86" y="394" width="188" height="58" />
+              <text class="rn-title" x="180" y="419" text-anchor="middle">Atomic Write</text>
+              <text class="rn-sub" x="180" y="436" text-anchor="middle">.lomus/tmp/ → rename</text>
+            </g>
+          </svg>
+        </div>
+
+        <p class="wf-relay-readout" id="wfSyncReadout">
+          <b>ACTIVE PATH · auto</b> — LAN P2P direct first; falls back to R2 Stage (ack-deleted · 7d TTL) when peers are off-network.
+        </p>
+
+        <hr class="wf-dotted-rule" />
+
+        <div class="wf-b3-cols">
+          <div class="wf-b3-col">
+            <span class="num">01</span>
+            <h3>Read audio only</h3>
+            <p>Hash decoded PCM / FLAC MD5; ignore renames, mtimes, and ID3 rewrites.</p>
+          </div>
+          <div class="wf-b3-col">
+            <span class="num">02</span>
+            <h3>Pick the path</h3>
+            <p>Route over local HTTPS/1.1 + mDNS first, or stage temporarily in R2.</p>
+          </div>
+          <div class="wf-b3-col">
+            <span class="num">03</span>
+            <h3>Merge seq &lt;n&gt;</h3>
+            <p>Per-field monotonic merge; conflicts land visibly in Hygiene.</p>
+          </div>
+          <div class="wf-b3-col">
+            <span class="num">04</span>
+            <h3>Write safely</h3>
+            <p>Stage inside .lomus/tmp/ and swap atomically; 30d .lomus/trash/ safety net.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BAND 4 · #tui · #ece9dc / #121722 · PIN ~240svh · ONLY 16px FRAME -->
+    <section class="wf-b4-wrap wf-surface-alt" id="tui" aria-label="Desktop TUI capture slots">
+      <div class="wf-b4-sticky">
+        <div class="wf-container wf-b4-inner">
+          <span class="wf-tag">BAND 04 · #tui · #ece9dc / #121722 · PIN ~240svh · ONLY 16px FRAME</span>
+
+          <div class="wf-b4-split">
+            <div class="wf-b4-left">
+              <span class="wf-counter" id="wfB4Counter">01 / 04</span>
+              <h2 class="wf-b4-active-title" id="wfB4Title">Library</h2>
+              <p class="wf-b4-active-desc" id="wfB4Desc">Playlists, search, multi-select batch edit, metadata inspector</p>
+
+              <div class="wf-tui-steps" role="tablist" aria-label="TUI views">
+                <button type="button" role="tab" class="wf-tui-step" data-tui-step="0" data-tui-title="Library" data-tui-desc="Playlists, search, multi-select batch edit, metadata inspector" aria-selected="true">
+                  <span class="ts-label">[1] Library</span>
+                  <span class="ts-sub">Playlists, search, multi-select batch edit</span>
+                </button>
+                <button type="button" role="tab" class="wf-tui-step" data-tui-step="1" data-tui-title="Sync &amp; LAN Serve" data-tui-desc="Fleet health, lag, Sync Mode, live progress, LAN Serve toggle" aria-selected="false">
+                  <span class="ts-label">[2] Sync &amp; LAN Serve</span>
+                  <span class="ts-sub">Fleet health, lag, Sync Mode, LAN Serve toggle</span>
+                </button>
+                <button type="button" role="tab" class="wf-tui-step" data-tui-step="2" data-tui-title="Hygiene" data-tui-desc="Conflicts, Duplicates (±3s), Missing Tags, Trash" aria-selected="false">
+                  <span class="ts-label">[3] Hygiene</span>
+                  <span class="ts-sub">Conflicts, Duplicates (±3s), Missing Tags</span>
+                </button>
+                <button type="button" role="tab" class="wf-tui-step" data-tui-step="3" data-tui-title="Devices &amp; Trash" data-tui-desc="QR pairing, revoke, seed reconcile, 30d .lomus/trash/ restore" aria-selected="false">
+                  <span class="ts-label">[4] Devices &amp; Trash</span>
+                  <span class="ts-sub">QR pairing, revoke, seed reconcile, restore</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- THE ONLY 16px RADIUS WINDOW FRAME ON THE PAGE -->
+            <div class="wf-tui-offset-wrap">
+              <div class="wf-tui-hatch" aria-hidden="true"></div>
+              <div class="wf-tui-frame">
+                <div class="wf-tui-head">
+                  <span class="wf-tui-dots" aria-hidden="true">
+                    <span class="wf-tui-dot"></span>
+                    <span class="wf-tui-dot"></span>
+                    <span class="wf-tui-dot"></span>
+                  </span>
+                  <span>lomus-tui · capture slot</span>
+                </div>
+                <div class="wf-tui-slot" id="wfTuiSlot">
+                  <span class="wf-slot-kicker">REAL .lomus-dev/ TUI CAPTURE SLOT (#158)</span>
+                  <span class="wf-slot-view" id="wfSlotView">[1] Library</span>
+                  <span class="wf-slot-dims" id="wfSlotDims">aspect 16:10 · real capture pending</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BAND 5 · #install · Free Scroll · Off-Axis 04D+Wheel Patch Bay -->
+    <section class="wf-band5 wf-surface-base" id="install" aria-label="Install Lomus">
+      <div class="wf-container wf-b5-stack">
+        <span class="wf-tag">BAND 05 · #install · FREE SCROLL · OFF-AXIS PATCH BAY</span>
+
+        <div class="wf-b5-grid">
+          <div class="wf-install-col">
+            <h2 class="wf-h2">Install Lomus</h2>
+            <p class="wf-lead">Single static binary for Linux and Windows. Zero runtime dependencies.</p>
+
+            <div>
+              <div class="wf-seg" role="tablist" aria-label="Operating system">
+                <button type="button" role="tab" class="wf-seg-btn" data-os="linux" aria-selected="true">Linux</button>
+                <button type="button" role="tab" class="wf-seg-btn" data-os="windows" aria-selected="false">Windows</button>
+              </div>
+            </div>
+
+            <div class="wf-cmd-bar">
+              <code class="wf-cmd-code" id="wfCmdCode">curl -fsSL https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.sh | sh</code>
+              <button type="button" class="wf-cmd-copy" id="wfCmdCopy" data-copied="false" aria-label="Copy install command">COPY</button>
+            </div>
+
+            <p class="wf-install-meta">SHA-256 verified · v0.1.0 · lomus update</p>
+
+            <hr class="wf-dotted-rule" />
+
+            <div class="wf-install-links">
+              <a href="https://github.com/Owaisshaikh11/lomus/releases" target="_blank" rel="noreferrer">Releases</a>
+              <a href="https://github.com/Owaisshaikh11/lomus" target="_blank" rel="noreferrer">Source · MIT</a>
+            </div>
+          </div>
+
+          <!-- Right Recessed 04D+Wheel Easter-Egg Patch Bay (zero 04E circles/halos) -->
+          <aside class="wf-patch-bay" aria-label="04D+Wheel tangent tile patch bay">
+            <div class="wf-bay-head">
+              <span>04D+WHEEL · PATCH BAY</span>
+              <button type="button" class="wf-bay-reset" id="wfBayReset">RESET</button>
+            </div>
+
+            <div class="wf-bay-grid" id="wfBayGrid">
+              <!-- Row 1 -->
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 1"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 100 32 A 68 68 0 0 0 32 100" fill="none" stroke="var(--lomus-guide)" stroke-width="2"/><path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="var(--lomus-ink)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 2"><svg viewBox="0 0 100 100" aria-hidden="true"><line x1="0" y1="32" x2="100" y2="32" stroke="var(--lomus-guide)" stroke-width="2"/><line x1="0" y1="50" x2="100" y2="50" stroke="var(--lomus-cobalt)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 3"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="var(--lomus-ink)" stroke-width="11"/><path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="var(--lomus-cobalt)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 4"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 32 A 68 68 0 0 1 68 100" fill="none" stroke="var(--lomus-guide)" stroke-width="2"/><path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="var(--lomus-ink)" stroke-width="11"/></svg></button>
+              <!-- Row 2 -->
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 5"><svg viewBox="0 0 100 100" aria-hidden="true"><line x1="32" y1="0" x2="32" y2="100" stroke="var(--lomus-guide)" stroke-width="2"/><line x1="50" y1="0" x2="50" y2="100" stroke="var(--lomus-ink)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 6"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 50 A 50 50 0 0 1 50 100" fill="none" stroke="var(--lomus-cobalt)" stroke-width="11"/><path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="var(--lomus-ink)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 7"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 50 H 44 A 6 6 0 0 1 50 56 V 100" fill="none" stroke="var(--lomus-ink)" stroke-width="11"/><path d="M 50 0 V 44 A 6 6 0 0 0 56 50 H 100" fill="none" stroke="var(--lomus-guide)" stroke-width="2"/><rect x="53" y="18" width="26" height="22" rx="0" fill="var(--lomus-cobalt)"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 8"><svg viewBox="0 0 100 100" aria-hidden="true"><line x1="68" y1="0" x2="68" y2="100" stroke="var(--lomus-guide)" stroke-width="2"/><line x1="50" y1="0" x2="50" y2="100" stroke="var(--lomus-cobalt)" stroke-width="11"/></svg></button>
+              <!-- Row 3 -->
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 9"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 100 68 A 68 68 0 0 1 32 0" fill="none" stroke="var(--lomus-guide)" stroke-width="2"/><path d="M 100 50 A 50 50 0 0 1 50 0" fill="none" stroke="var(--lomus-cobalt)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 10"><svg viewBox="0 0 100 100" aria-hidden="true"><line x1="0" y1="68" x2="100" y2="68" stroke="var(--lomus-guide)" stroke-width="2"/><line x1="0" y1="50" x2="100" y2="50" stroke="var(--lomus-ink)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 11"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="var(--lomus-cobalt)" stroke-width="11"/><path d="M 100 50 A 50 50 0 0 0 50 100" fill="none" stroke="var(--lomus-ink)" stroke-width="11"/></svg></button>
+              <button type="button" class="wf-bay-tile" aria-label="Rotate tile 12"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 0 68 A 68 68 0 0 0 68 0" fill="none" stroke="var(--lomus-guide)" stroke-width="2"/><path d="M 0 50 A 50 50 0 0 0 50 0" fill="none" stroke="var(--lomus-ink)" stroke-width="11"/></svg></button>
+            </div>
+
+            <div class="wf-bay-cue">
+              <span class="cue-pointer">↕ hover &amp; scroll here · or click</span>
+              <span class="cue-touch">Tap tiles</span>
+            </div>
+            <p class="wf-bay-note">TILE WHEEL: ON IN BAY · SOLVABLE LOOP-CLOSED COBALT PAYOFF SLOT</p>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- BAND 6 · #faq · #ece9dc / #121722 · 0 JS Native <details> -->
+    <section class="wf-band6 wf-surface-alt" id="faq" aria-label="Frequently asked questions">
+      <div class="wf-container wf-b6-stack">
+        <span class="wf-tag">BAND 06 · #faq · #ece9dc / #121722 · 0 JS NATIVE &lt;details&gt;</span>
+
+        <div class="wf-b6-split">
+          <div class="wf-faq-rail">
+            <h2 class="wf-h2">Questions</h2>
+            <nav class="wf-faq-index" aria-label="FAQ categories">
+              <a href="#faq-why"><span class="num">01</span><span>Why Lomus exists</span></a>
+              <a href="#faq-files"><span class="num">02</span><span>Your files &amp; privacy</span></a>
+              <a href="#faq-costs"><span class="num">03</span><span>Running &amp; costs</span></a>
+            </nav>
+          </div>
+
+          <div class="wf-faq-list">
+            <div class="wf-faq-group-lbl" id="faq-why">01 · Why Lomus exists</div>
+
+            <details class="wf-faq-item" name="lomus-faq">
+              <summary>
+                <span>Why not Syncthing, rsync, or Dropbox?</span>
+                <svg class="wf-faq-icon" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                  <line x1="7" y1="1" x2="7" y2="13" stroke="currentColor" stroke-width="1.5" />
+                  <line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <p class="wf-faq-answer">[SLOT · filename-sync vs. audio-stream identity, cross-OS tags, and Hygiene conflict queue]</p>
+            </details>
+
+            <details class="wf-faq-item" name="lomus-faq">
+              <summary>
+                <span>Why does Lomus hash my music instead of filenames?</span>
+                <svg class="wf-faq-icon" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                  <line x1="7" y1="1" x2="7" y2="13" stroke="currentColor" stroke-width="1.5" />
+                  <line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <p class="wf-faq-answer">[SLOT · FLAC MD5 / decoded PCM SHA-256 stability across renames, moves, and tag edits]</p>
+            </details>
+
+            <details class="wf-faq-item" name="lomus-faq">
+              <summary>
+                <span>Why no built-in audio player?</span>
+                <svg class="wf-faq-icon" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                  <line x1="7" y1="1" x2="7" y2="13" stroke="currentColor" stroke-width="1.5" />
+                  <line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <p class="wf-faq-answer">[SLOT · scope boundary: sync &amp; hygiene engine, playback stays in your chosen player]</p>
+            </details>
+
+            <div class="wf-faq-group-lbl" id="faq-files">02 · Your files &amp; privacy</div>
+
+            <details class="wf-faq-item" name="lomus-faq">
+              <summary>
+                <span>Will it alter audio bytes or delete files silently?</span>
+                <svg class="wf-faq-icon" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                  <line x1="7" y1="1" x2="7" y2="13" stroke="currentColor" stroke-width="1.5" />
+                  <line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <p class="wf-faq-answer">[SLOT · bit-exact audio invariant, .lomus/tmp/ atomic writes, 30d .lomus/trash/ safety net]</p>
+            </details>
+
+            <details class="wf-faq-item" name="lomus-faq">
+              <summary>
+                <span>What if two devices edit the same Track?</span>
+                <svg class="wf-faq-icon" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                  <line x1="7" y1="1" x2="7" y2="13" stroke="currentColor" stroke-width="1.5" />
+                  <line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <p class="wf-faq-answer">[SLOT · seq &lt;n&gt; per-field LWW merge + inspect/revert inside Hygiene]</p>
+            </details>
+
+            <details class="wf-faq-item" name="lomus-faq">
+              <summary>
+                <span>Is Cloudflare R2 backing up my library?</span>
+                <svg class="wf-faq-icon" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                  <line x1="7" y1="1" x2="7" y2="13" stroke="currentColor" stroke-width="1.5" />
+                  <line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <p class="wf-faq-answer">[SLOT · temporary ack-deleted staging (7d TTL) vs. permanent library backup]</p>
+            </details>
+
+            <div class="wf-faq-group-lbl" id="faq-costs">03 · Running &amp; costs</div>
+
+            <details class="wf-faq-item" name="lomus-faq">
+              <summary>
+                <span>What does it cost, what works today, and what license?</span>
+                <svg class="wf-faq-icon" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                  <line x1="7" y1="1" x2="7" y2="13" stroke="currentColor" stroke-width="1.5" />
+                  <line x1="1" y1="7" x2="13" y2="7" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <p class="wf-faq-answer">[SLOT · MIT license, v0.1.0 Linux &amp; Windows CLI/TUI scope, self-host R2 cost note]</p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIM #161 HANDOFF STRIP -->
+    <footer class="wf-handoff" id="handoff-161" aria-label="Slice 161 handoff datum">
+      <div class="wf-container">
+        <hr class="wf-dotted-rule" />
+        <div class="wf-handoff-inner">
+          <span>#161 HANDOFF · Pre-Footer Split CTA + 03C-1 Braided Conduit Spine + Footer</span>
+          <span>1 spare #0755b5 Cobalt Band left (2/2 total)</span>
+        </div>
+      </div>
+    </footer>
   </main>
 
   <!-- Transient 02E pinch-seam transition overlay layer -->
@@ -98,5 +582,6 @@
   </div>
 
   <script type="module" src="./app.js"></script>
+  <script defer src="./wireframe-160.js"></script>
 </body>
 </html>
