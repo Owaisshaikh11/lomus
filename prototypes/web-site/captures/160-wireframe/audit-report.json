@@ -1,6 +1,6 @@
 {
   "outDir": "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe",
-  "capturedCount": 18,
+  "capturedCount": 19,
   "consoleErrors": [],
   "pageErrors": [],
   "overflowChecks": {
@@ -48,14 +48,14 @@
   "overflowFailureCount": 0,
   "heights": {
     "viewportH": 900,
-    "totalPagePx": 7760,
-    "totalPageSvh": 8.62,
+    "totalPagePx": 7714,
+    "totalPageSvh": 8.57,
     "header": 49,
     "heroPinWrap": 1931,
     "band2StickyWrap": 1530,
-    "band3Sync": 741,
+    "band3Sync": 709,
     "band4TuiWrap": 2160,
-    "band5Install": 548,
+    "band5Install": 533,
     "band6Faq": 711,
     "handoff161": 90
   },
@@ -95,6 +95,25 @@
     "band2ContentOpacityAtP72": 0.992,
     "peak04c": 68
   },
+  "band2InkAudit": {
+    "lowOpacityCount": 0,
+    "lowOpacity": []
+  },
+  "localBypassCheck": {
+    "branchOpacity": "1",
+    "bypassedDisplay": "block"
+  },
+  "wheelGuards": {
+    "desktop1280": true,
+    "reduced1440": false,
+    "tablet768": false,
+    "mobile390": false
+  },
+  "openerDedupe": {
+    "reduced1440": "none",
+    "tablet768": "none",
+    "mobile390": "none"
+  },
   "contrastChecks": {
     "light": {
       "b2Cobalt": 6.29,
@@ -114,7 +133,9 @@
       "b4Muted": 7.02,
       "b5Cmd": 17.21,
       "b6Q": 15.97,
-      "handoff": 7.57
+      "handoff": 7.57,
+      "faqIndexLink": 9.97,
+      "faqGroupLabel": 9.97
     }
   },
   "interactions": {
@@ -129,6 +150,7 @@
     "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe/1440x900-light-full.png",
     "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe/1440x900-dark-full.png",
     "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe/1440x900-light-reduced-full.png",
+    "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe/1280x720-light-band2-hero-seam.png",
     "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe/1280x720-light-band2.png",
     "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe/1280x720-light-band3-auto.png",
     "/home/owaiss/.gemini/antigravity-cli/worktrees/lomus-160-wireframe/repo/prototypes/web-site/captures/160-wireframe/1280x720-light-band3-local.png",

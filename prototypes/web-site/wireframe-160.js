@@ -90,7 +90,11 @@
     setTimeout(() => { copyBtn.textContent = "COPY"; copyBtn.dataset.copied = "false"; }, 1600);
   });
 
-  /* Band 5 · Off-axis 4×3 04D+Wheel Patch Bay (hover-gated wheel + click) */
+  /* Band 5 · Off-axis 4×3 04D+Wheel Patch Bay (desktop hover-gated wheel + click) */
+  const isBayWheelEnabled = () =>
+    window.matchMedia("(min-width: 1024px)").matches &&
+    document.documentElement.getAttribute("data-motion") !== "reduced" &&
+    (!window.matchMedia("(hover: none)").matches);
   const bayGrid = qs("#wfBayGrid"), tiles = qsa(".wf-bay-tile"), rots = tiles.map(() => 0);
   const rotate = (idx, d) => {
     const c = idx % 4, r = Math.floor(idx / 4);
@@ -107,7 +111,7 @@
     tiles.forEach((t, i) => {
       t.addEventListener("click", () => rotate(i, 90));
       t.addEventListener("wheel", (e) => {
-        if (!hovered || Math.abs(e.deltaY) < 4) return;
+        if (!isBayWheelEnabled() || !hovered || Math.abs(e.deltaY) < 4) return;
         e.preventDefault(); rotate(i, e.deltaY > 0 ? 90 : -90);
       }, { passive: false });
     });
@@ -116,5 +120,5 @@
     rots[i] = 0; const s = t.querySelector("svg"); if (s) s.style.transform = "rotate(0deg)";
   }));
 
-  window.__WF_160__ = { setB2Step, setSyncMode, setB4Step };
+  window.__WF_160__ = { setB2Step, setSyncMode, setB4Step, isBayWheelEnabled };
 })();
