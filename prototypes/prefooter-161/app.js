@@ -1,12 +1,13 @@
 /* =====================================================================
-   LOMUS #161 PROTOTYPE — APP CONTROLLER & THREE DISTINCT VARIANTS
-   Switchable via ?v=patchbay|cantilever|specimen, ?theme=dark|light,
-   ?motion=live|still, ?prompt=1, ?clean=1
+   LOMUS #161 — PATCHBAY v3 APP CONTROLLER (SINGLE LOCKED DIRECTION)
+   URL params: ?theme=dark|light, ?motion=live|still, ?prompt=1, ?clean=1
+   Dynamic DOM-measured 1px horizontal datum connectors knit CTA & Footer
+   directly into the legend-free, cage-free braided conduit spine.
    ===================================================================== */
 
-import { createBraidedSpine } from "./spine.js";
+import { createBraidedSpine, SPINE_VB_W, SPINE_LANE_X } from "./spine.js";
 
-const VARIANTS = ["patchbay", "cantilever", "specimen"];
+const SVG_NS = "http://www.w3.org/2000/svg";
 const REPO_URL = "https://github.com/Owaisshaikh11/lomus";
 const RELEASES_URL = `${REPO_URL}/releases/tag/v0.1.0`;
 
@@ -23,7 +24,7 @@ const PERIM_RECT_SVG = `<svg class="perim" viewBox="0 0 100 40" preserveAspectRa
   <rect class="perim-stroke" x="0" y="0" width="100" height="40" pathLength="100"/>
 </svg>`;
 
-/* Custom geometric tangent schematic (NOT octocat) for Patchbay GitHub bay */
+/* Custom geometric tangent schematic mark (NOT octocat) for GitHub bay */
 const SCHEMATIC_MARK_SVG = `<svg class="pb-bay-schematic" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
   <rect x="2" y="2" width="52" height="52" stroke-opacity="0.35"/>
   <path d="M 12 44 L 12 22 A 10 10 0 0 1 22 12 L 44 12" stroke-opacity="0.45"/>
@@ -34,6 +35,7 @@ const SCHEMATIC_MARK_SVG = `<svg class="pb-bay-schematic" viewBox="0 0 56 56" fi
   <circle cx="44" cy="12" r="2.2" fill="currentColor"/>
 </svg>`;
 
+/* Every line strictly <= 45ch so commands & output fit cleanly on desktop and 390px mobile */
 const CLI_TABS = {
   linux: {
     label: "Linux",
@@ -41,23 +43,24 @@ const CLI_TABS = {
     raw: `curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.sh | sh`,
     lines: [
       `<span class="t-meta">$ </span><span class="t-cmd">curl</span> <span class="t-flag">--proto</span> <span class="t-str">'=https'</span> <span class="t-flag">--tlsv1.2</span> <span class="t-flag">-fsSL</span> \\`,
-      `  <span class="t-str">https://github.com/Owaisshaikh11/lomus/</span>\\`,
-      `  <span class="t-str">releases/latest/download/install.sh</span> | <span class="t-cmd">sh</span>`,
-      `<span class="t-meta">  → target  </span> <span class="t-str">x86_64-unknown-linux-musl</span>`,
-      `<span class="t-meta">  → archive </span> <span class="t-key">lomus-v0.1.0-linux-x86_64.tar.gz</span>`,
-      `<span class="t-meta">  → verify  </span> <span class="t-str">SHA256SUMS.txt</span> · <span class="t-num">match OK</span>`,
-      `<span class="t-meta">  → attest  </span> <span class="t-flag">actions/attest@v4</span> · <span class="t-num">SLSA OK</span>`,
-      `<span class="t-meta">  ✓ install </span> <span class="t-str">~/.local/bin/lomus</span> <span class="t-meta">(v0.1.0)</span>`,
+      `  <span class="t-str">https://github.com/Owaisshaikh11/</span>\\`,
+      `  <span class="t-str">lomus/releases/latest/download/</span>\\`,
+      `  <span class="t-str">install.sh</span> | <span class="t-cmd">sh</span>`,
+      `<span class="t-meta">  → target </span> <span class="t-str">x86_64-unknown-linux-musl</span>`,
+      `<span class="t-meta">  → archive</span> <span class="t-key">lomus-v0.1.0-linux-x86_64</span>`,
+      `<span class="t-meta">  → verify </span> <span class="t-str">SHA256SUMS.txt</span> · <span class="t-num">match OK</span>`,
+      `<span class="t-meta">  → attest </span> <span class="t-flag">actions/attest@v4</span> · <span class="t-num">SLSA OK</span>`,
+      `<span class="t-meta">  ✓ install</span> <span class="t-str">~/.local/bin/lomus</span> <span class="t-meta">(v0.1.0)</span>`,
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">init</span>`,
-      `<span class="t-meta">  ✓ catalog </span> <span class="t-str">~/Music/library.db</span> <span class="t-meta">(SQLite WAL)</span>`,
+      `<span class="t-meta">  ✓ catalog</span> <span class="t-str">~/Music/library.db</span> <span class="t-meta">(WAL)</span>`,
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">update --check</span>`,
-      `<span class="t-meta">  ✓ </span><span class="t-key">v0.1.0</span>   <span class="t-meta">latest · MIT license</span>`,
+      `<span class="t-meta">  ✓ </span><span class="t-key">v0.1.0</span>  <span class="t-meta">latest · MIT license</span>`,
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">devices list</span>`,
-      `<span class="t-num">  01</span>  arch-ws       <span class="t-str">linux</span>    <span class="t-meta">lan · online</span>`,
-      `<span class="t-num">  02</span>  thinkpad-win  <span class="t-str">windows</span>  <span class="t-meta">lan · idle</span>`,
-      `<span class="t-num">  03</span>  android-app   <span class="t-flag">planned</span>  <span class="t-meta">not shipped</span>`,
+      `<span class="t-num">  01</span> arch-ws      <span class="t-str">linux</span>   <span class="t-meta">lan · online</span>`,
+      `<span class="t-num">  02</span> thinkpad-win <span class="t-str">windows</span> <span class="t-meta">lan · idle</span>`,
+      `<span class="t-num">  03</span> android-app  <span class="t-flag">planned</span> <span class="t-meta">not shipped</span>`,
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">sync --mode auto</span>`,
-      `<span class="t-meta">  ✓ synced  </span> <span class="t-num">2,418</span> tracks · <span class="t-num">0</span> conflicts`
+      `<span class="t-meta">  ✓ synced </span> <span class="t-num">2,418</span> tracks · <span class="t-num">0</span> conflicts`
     ]
   },
   windows: {
@@ -65,24 +68,25 @@ const CLI_TABS = {
     target: "SLSA · actions/attest@v4 · windows-msvc",
     raw: `irm https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.ps1 | iex`,
     lines: [
-      `<span class="t-meta">PS&gt; </span><span class="t-cmd">irm</span> <span class="t-str">https://github.com/Owaisshaikh11/</span>\\`,
-      `    <span class="t-str">lomus/releases/latest/download/</span>\\`,
-      `    <span class="t-str">install.ps1</span> | <span class="t-cmd">iex</span>`,
-      `<span class="t-meta">  → target  </span> <span class="t-str">x86_64-pc-windows-msvc</span>`,
-      `<span class="t-meta">  → archive </span> <span class="t-key">lomus-v0.1.0-win-x86_64.zip</span>`,
-      `<span class="t-meta">  → verify  </span> <span class="t-str">SHA256SUMS.txt</span> · <span class="t-num">match OK</span>`,
-      `<span class="t-meta">  → attest  </span> <span class="t-flag">actions/attest@v4</span> · <span class="t-num">SLSA OK</span>`,
-      `<span class="t-meta">  ✓ path    </span> <span class="t-str">%LOCALAPPDATA%\\lomus\\bin</span>`,
+      `<span class="t-meta">PS&gt; </span><span class="t-cmd">irm</span> <span class="t-str">https://github.com/</span>\\`,
+      `    <span class="t-str">Owaisshaikh11/lomus/releases/</span>\\`,
+      `    <span class="t-str">latest/download/install.ps1</span> \\`,
+      `    | <span class="t-cmd">iex</span>`,
+      `<span class="t-meta">  → target </span> <span class="t-str">x86_64-pc-windows-msvc</span>`,
+      `<span class="t-meta">  → archive</span> <span class="t-key">lomus-v0.1.0-win-x86_64.zip</span>`,
+      `<span class="t-meta">  → verify </span> <span class="t-str">SHA256SUMS.txt</span> · <span class="t-num">match OK</span>`,
+      `<span class="t-meta">  → attest </span> <span class="t-flag">actions/attest@v4</span> · <span class="t-num">SLSA OK</span>`,
+      `<span class="t-meta">  ✓ path   </span> <span class="t-str">%LOCALAPPDATA%\\lomus\\bin</span>`,
       `<span class="t-meta">PS&gt; </span><span class="t-cmd">lomus</span> <span class="t-flag">init</span>`,
-      `<span class="t-meta">  ✓ catalog </span> <span class="t-str">library.db</span> <span class="t-meta">(SQLite WAL)</span>`,
+      `<span class="t-meta">  ✓ catalog</span> <span class="t-str">library.db</span> <span class="t-meta">(SQLite WAL)</span>`,
       `<span class="t-meta">PS&gt; </span><span class="t-cmd">lomus</span> <span class="t-flag">update --check</span>`,
-      `<span class="t-meta">  ✓ </span><span class="t-key">v0.1.0</span>   <span class="t-meta">latest · MIT license</span>`,
+      `<span class="t-meta">  ✓ </span><span class="t-key">v0.1.0</span>  <span class="t-meta">latest · MIT license</span>`,
       `<span class="t-meta">PS&gt; </span><span class="t-cmd">lomus</span> <span class="t-flag">devices list</span>`,
-      `<span class="t-num">  01</span>  thinkpad-win  <span class="t-str">windows</span>  <span class="t-meta">lan · online</span>`,
-      `<span class="t-num">  02</span>  arch-ws       <span class="t-str">linux</span>    <span class="t-meta">lan · idle</span>`,
-      `<span class="t-num">  03</span>  android-app   <span class="t-flag">planned</span>  <span class="t-meta">not shipped</span>`,
+      `<span class="t-num">  01</span> thinkpad-win <span class="t-str">windows</span> <span class="t-meta">lan · online</span>`,
+      `<span class="t-num">  02</span> arch-ws      <span class="t-str">linux</span>   <span class="t-meta">lan · idle</span>`,
+      `<span class="t-num">  03</span> android-app  <span class="t-flag">planned</span> <span class="t-meta">not shipped</span>`,
       `<span class="t-meta">PS&gt; </span><span class="t-cmd">lomus</span> <span class="t-flag">sync --mode auto</span>`,
-      `<span class="t-meta">  ✓ synced  </span> <span class="t-key">bit-exact</span> · <span class="t-num">0</span> conflicts`
+      `<span class="t-meta">  ✓ synced </span> <span class="t-key">bit-exact</span> · <span class="t-num">0</span> conflicts`
     ]
   },
   sync: {
@@ -91,21 +95,21 @@ const CLI_TABS = {
     raw: `lomus init && lomus sync --mode auto`,
     lines: [
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">init</span>`,
-      `<span class="t-meta">  → root    </span> <span class="t-str">~/Music</span> · SQLite WAL <span class="t-num">ready</span>`,
+      `<span class="t-meta">  → root   </span> <span class="t-str">~/Music</span> · SQLite WAL <span class="t-num">ready</span>`,
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">sync --mode auto</span>`,
-      `<span class="t-meta">  → scan    </span> <span class="t-num">2,418</span> tracks · <span class="t-num">0</span> errors`,
-      `<span class="t-meta">  → hash    </span> FLAC MD5 + full-file SHA-256`,
-      `<span class="t-meta">  → route   </span> direct LAN P2P peer link`,
-      `<span class="t-meta">  → stage   </span> <span class="t-flag">R2 bucket</span> idle (0 pending)`,
-      `<span class="t-meta">  → delta   </span> <span class="t-num">0</span> uploads · <span class="t-num">0</span> tombstones`,
-      `<span class="t-meta">  → verify  </span> <span class="t-str">100%</span> digest match (2/2 peers)`,
-      `<span class="t-meta">  → conflict</span> <span class="t-num">0</span> sync conflicts detected`,
+      `<span class="t-meta">  → scan   </span> <span class="t-num">2,418</span> tracks · <span class="t-num">0</span> errors`,
+      `<span class="t-meta">  → hash   </span> FLAC MD5 + full-file SHA-256`,
+      `<span class="t-meta">  → route  </span> direct LAN P2P peer link`,
+      `<span class="t-meta">  → stage  </span> <span class="t-flag">R2 bucket</span> idle (0 pending)`,
+      `<span class="t-meta">  → delta  </span> <span class="t-num">0</span> uploads · <span class="t-num">0</span> tombstones`,
+      `<span class="t-meta">  → verify </span> <span class="t-str">100%</span> digest match (2/2 peers)`,
+      `<span class="t-meta">  → clashes</span> <span class="t-num">0</span> sync conflicts detected`,
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">devices list</span>`,
-      `<span class="t-num">  01</span>  arch-ws       <span class="t-str">linux</span>    <span class="t-meta">lan · online</span>`,
-      `<span class="t-num">  02</span>  thinkpad-win  <span class="t-str">windows</span>  <span class="t-meta">lan · online</span>`,
-      `<span class="t-num">  03</span>  android-app   <span class="t-flag">planned</span>  <span class="t-meta">not shipped</span>`,
+      `<span class="t-num">  01</span> arch-ws      <span class="t-str">linux</span>   <span class="t-meta">lan · online</span>`,
+      `<span class="t-num">  02</span> thinkpad-win <span class="t-str">windows</span> <span class="t-meta">lan · online</span>`,
+      `<span class="t-num">  03</span> android-app  <span class="t-flag">planned</span> <span class="t-meta">not shipped</span>`,
       `<span class="t-meta">$ </span><span class="t-cmd">lomus</span> <span class="t-flag">update --check</span>`,
-      `<span class="t-meta">  ✓ </span><span class="t-key">v0.1.0</span>   <span class="t-meta">up to date · MIT</span>`
+      `<span class="t-meta">  ✓ </span><span class="t-key">v0.1.0</span>  <span class="t-meta">up to date · MIT</span>`
     ]
   }
 };
@@ -197,25 +201,18 @@ function renderMotionControl03A(isReduced) {
   </button>`;
 }
 
-function renderLaneButtons() {
-  return `
-  <button type="button" class="spine-lane-btn" data-lane="lnx"><svg class="spine-lane-swatch" viewBox="0 0 18 8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" stroke="currentColor" stroke-width="2.8"/></svg>LNX</button>
-  <button type="button" class="spine-lane-btn" data-lane="win"><svg class="spine-lane-swatch" viewBox="0 0 18 8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" stroke="currentColor" stroke-width="2.1" stroke-dasharray="5 2.5"/></svg>WIN</button>
-  <button type="button" class="spine-lane-btn" data-lane="and"><svg class="spine-lane-swatch" viewBox="0 0 18 8" aria-hidden="true"><line x1="1" y1="4" x2="17" y2="4" stroke="currentColor" stroke-width="1.9" stroke-dasharray="1.5 3.2" stroke-linecap="round"/></svg>AND · Planned</button>`;
-}
-
-function renderFooterLockup(extraClass = "") {
-  return `<a href="#top" class="footer-lockup ${extraClass}" aria-label="Lomus back to top">
+function renderFooterLockup() {
+  return `<a href="#top" class="footer-lockup pb-footer-lockup" aria-label="Lomus back to top">
     ${PINCH_L_SVG}
     <span class="footer-lockup-word">Lomus</span>
   </a>`;
 }
 
-function renderFooterCols(titleCls, listCls) {
+function renderFooterCols() {
   return `
   <div>
-    <h3 class="${titleCls}">Project</h3>
-    <ul class="${listCls}">
+    <h3 class="pb-col-title">Project</h3>
+    <ul class="pb-col-links">
       <li><a href="${REPO_URL}" target="_blank" rel="noreferrer">GitHub Repository</a></li>
       <li><a href="${RELEASES_URL}" target="_blank" rel="noreferrer">Releases · v0.1.0</a></li>
       <li><a href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noreferrer">License · MIT</a></li>
@@ -223,8 +220,8 @@ function renderFooterCols(titleCls, listCls) {
     </ul>
   </div>
   <div>
-    <h3 class="${titleCls}">Docs</h3>
-    <ul class="${listCls}">
+    <h3 class="pb-col-title">Docs</h3>
+    <ul class="pb-col-links">
       <li><a href="#get-lomus">Quickstart CLI</a></li>
       <li><a href="#faq">Bit-Exact Hashing</a></li>
       <li><a href="#faq">LAN P2P + R2 Stage</a></li>
@@ -232,8 +229,8 @@ function renderFooterCols(titleCls, listCls) {
     </ul>
   </div>
   <div>
-    <h3 class="${titleCls}">Verify</h3>
-    <ul class="${listCls}">
+    <h3 class="pb-col-title">Verify</h3>
+    <ul class="pb-col-links">
       <li><a href="${RELEASES_URL}" target="_blank" rel="noreferrer">SHA256SUMS.txt</a></li>
       <li><a href="${RELEASES_URL}" target="_blank" rel="noreferrer">release-manifest.json</a></li>
       <li><a href="${RELEASES_URL}" target="_blank" rel="noreferrer">actions/attest@v4</a></li>
@@ -242,29 +239,21 @@ function renderFooterCols(titleCls, listCls) {
   </div>`;
 }
 
-/* ---------------- VARIANT A: PATCHBAY ---------------- */
 function renderPatchbay(cliTab, isReduced) {
   return `
   ${FAQ_HTML}
-  <div class="v-patchbay cobalt-surface" data-variant-root="patchbay">
-    <aside class="pb-spine-col" aria-label="Braided conduit spine">
-      <div class="pb-spine-head">
-        <span class="pb-spine-code">BIT-EXACT BUS</span>
-        <div class="pb-spine-lanes">${renderLaneButtons()}</div>
-      </div>
-      <div class="pb-spine-canvas">
-        <div class="spine-host" id="spineHost"></div>
-      </div>
-      <div class="pb-spine-foot">
-        <span>SYNC</span>
-        <span>v0.1.0</span>
-      </div>
-    </aside>
+  <div class="v-patchbay cobalt-surface" id="patchbayRoot">
+    <svg class="pb-datum-lines" id="pbDatumLines" aria-hidden="true"></svg>
+    <svg class="pb-datum-taps" id="pbDatumTaps" aria-hidden="true"></svg>
+
+    <div class="pb-spine-col" id="spineCol" aria-hidden="true">
+      <div class="spine-host" id="spineHost"></div>
+    </div>
 
     <section class="pb-cta" id="get-lomus" data-section-polarity="cobalt" aria-labelledby="ctaHeading">
       <div class="pb-cta-left">
         <div class="pb-cta-copy">
-          <h2 class="pb-cta-headline" id="ctaHeading">Keep every copy bit-exact.</h2>
+          <h2 class="pb-cta-headline" id="ctaHeading">Keep every copy <span class="no-break">bit-exact.</span></h2>
           <p class="pb-cta-desc">Static musl and MSVC binaries with verified SHA-256 checksums, local SQLite catalogs, and SLSA provenance.</p>
           <div class="pb-cta-actions">
             ${renderActionButton("primary", "Install v0.1.0", RELEASES_URL)}
@@ -273,7 +262,7 @@ function renderPatchbay(cliTab, isReduced) {
         </div>
 
         <div>
-          <div class="pb-keystone-rail">
+          <div class="pb-keystone-rail" id="pbKeystoneRail">
             <span>PLATFORMS</span>
             <span>Linux · Windows · Android Planned</span>
           </div>
@@ -291,14 +280,14 @@ function renderPatchbay(cliTab, isReduced) {
             <a class="pb-bay" href="${REPO_URL}#readme" target="_blank" rel="noreferrer">
               <span class="pb-bay-title">Docs</span>
               <div class="pb-bay-meta">
-                <span>CLI &amp; Sync Guide</span>
+                <span>CLI &amp; Sync</span>
                 <span>↗</span>
               </div>
             </a>
             <a class="pb-bay" href="${RELEASES_URL}" target="_blank" rel="noreferrer">
               <span class="pb-bay-title">Releases</span>
               <div class="pb-bay-meta">
-                <span>v0.1.0 · MIT</span>
+                <span>v0.1.0</span>
                 <span>↗</span>
               </div>
             </a>
@@ -316,11 +305,11 @@ function renderPatchbay(cliTab, isReduced) {
         <div>
           <p class="pb-footer-tagline">Your music, bit-exact across every device.</p>
         </div>
-        ${renderFooterCols("pb-col-title", "pb-col-links")}
+        ${renderFooterCols()}
       </div>
       <div class="pb-footer-void" aria-hidden="true"></div>
-      <div class="pb-footer-bottom">
-        ${renderFooterLockup("pb-footer-lockup")}
+      <div class="pb-footer-bottom" id="pbFooterBottom">
+        ${renderFooterLockup()}
         <div class="pb-footer-meta-ctrl">
           <span class="footer-sync-note" id="footerSyncNote"><span class="sync-dot" aria-hidden="true"></span><span id="footerSyncText">Still mode on · Lives here</span></span>
           ${renderMotionControl03A(isReduced)}
@@ -331,192 +320,111 @@ function renderPatchbay(cliTab, isReduced) {
   </div>`;
 }
 
-/* ---------------- VARIANT B: CANTILEVER ---------------- */
-function renderCantilever(cliTab, isReduced) {
-  return `
-  <div class="v-cantilever-wrap" data-variant-root="cantilever">
-    <div class="cv-upper">
-      <div class="cv-faq-bg" data-section-polarity="faq" aria-hidden="true"></div>
-      <div class="cv-faq-slot">
-        ${FAQ_HTML.replace('faq-band"', 'faq-band" style="background:transparent;border-bottom:0;"')}
-      </div>
+/* =====================================================================
+   DYNAMIC DOM-MEASURED HORIZONTAL 1px DATUM CONNECTORS
+   Plugs structural horizontal hairlines straight into the braid:
+   1. PLATFORMS strip top hairline         -> right rail
+   2. Split CTA / Footer horizontal seam   -> center track
+   3. Footer lower 1A Lomus lockup hairline -> right rail
+   ===================================================================== */
+let lastDatumSnapshot = [];
 
-      <div class="cv-cli-cantilever">
-        ${renderCliWindow(cliTab)}
-      </div>
-
-      <div class="cv-cobalt-bg cobalt-surface" data-section-polarity="cobalt" aria-hidden="true"></div>
-
-      <section class="cv-cta-slot cobalt-surface" id="get-lomus" data-section-polarity="cobalt" aria-labelledby="ctaHeading">
-        <div>
-          <h2 class="cv-cta-headline" id="ctaHeading">Bit-exact across every device.</h2>
-          <p class="cv-cta-desc">Verify every release against SHA256SUMS.txt and actions/attest@v4 provenance. No cloud lock-in.</p>
-          <div class="cv-cta-actions">
-            ${renderActionButton("primary", "Install v0.1.0", RELEASES_URL)}
-            <a class="cv-cta-link" href="${REPO_URL}#readme" target="_blank" rel="noreferrer">Read the Docs →</a>
-          </div>
-        </div>
-
-        <div>
-          <div class="cv-register-strip">
-            <span>CROSS-OS CONDUIT</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">${renderLaneButtons()}</div>
-          </div>
-          <div class="cv-tiles">
-            <a class="cv-tile" href="${REPO_URL}" target="_blank" rel="noreferrer">
-              <span class="cv-tile-k">Source ↗</span>
-              <span class="cv-tile-v">GitHub</span>
-            </a>
-            <a class="cv-tile" href="${REPO_URL}#readme" target="_blank" rel="noreferrer">
-              <span class="cv-tile-k">Manual ↗</span>
-              <span class="cv-tile-v">Docs</span>
-            </a>
-            <a class="cv-tile" href="${RELEASES_URL}" target="_blank" rel="noreferrer">
-              <span class="cv-tile-k">v0.1.0 ↗</span>
-              <span class="cv-tile-v">Releases</span>
-            </a>
-            <a class="cv-tile" href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noreferrer">
-              <span class="cv-tile-k">Open Source</span>
-              <span class="cv-tile-v">MIT</span>
-            </a>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <div class="cv-bridge-wrap">
-      <div class="cv-horizon-cobalt cobalt-surface" id="cvHorizonCobalt" data-section-polarity="cobalt" aria-hidden="true"></div>
-      <div class="cv-horizon-mono" id="cvHorizonMono" data-section-polarity="mono" aria-hidden="true"></div>
-
-      <div class="cv-ruler-col" aria-hidden="true">
-        <span class="cv-ruler-top">00</span>
-        <span class="cv-ruler-top">25</span>
-        <span class="cv-ruler-bot">50</span>
-        <span class="cv-ruler-bot">75</span>
-        <span class="cv-ruler-bot">100</span>
-      </div>
-
-      <div class="cv-spine-rail-top" aria-hidden="true"></div>
-      <div class="cv-spine-rail-bot" aria-hidden="true"></div>
-      <div class="cv-spine-bridge">
-        <div class="spine-host" id="spineHost"></div>
-      </div>
-
-      <div class="cv-top-meta">
-        <span class="cv-top-meta-note">SYNCS ACROSS · LNX · WIN · AND</span>
-        <span class="cv-top-meta-note">VERIFY · v0.1.0</span>
-      </div>
-
-      <footer class="cv-footer-colophon site-footer" id="realFooter" data-section-polarity="mono">
-        <div class="cv-footer-top-rail">
-          <span class="font-mono" style="font-size:10.5px;letter-spacing:0.04em;color:var(--mono-muted)">MIT · v0.1.0 · ANDROID PLANNED</span>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-            <span class="footer-sync-note" id="footerSyncNote"><span class="sync-dot" aria-hidden="true"></span><span id="footerSyncText">Still mode on · Lives here</span></span>
-            ${renderMotionControl03A(isReduced)}
-          </div>
-        </div>
-
-        <div class="cv-footer-index">
-          ${renderFooterCols("cv-col-title", "cv-col-links")}
-        </div>
-
-        <div class="cv-footer-void" aria-hidden="true"></div>
-      </footer>
-
-      <div class="cv-footer-wordmark-band">
-        ${renderFooterLockup("cv-footer-lockup")}
-        <span class="cv-footer-colophon-tag">Your music, bit-exact across every device.</span>
-      </div>
-    </div>
-  </div>`;
+function svgEl(tag, attrs = {}) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    node.setAttribute(k, String(v));
+  }
+  return node;
 }
 
-/* ---------------- VARIANT C: SPECIMEN ---------------- */
-function renderSpecimen(cliTab, isReduced) {
-  return `
-  ${FAQ_HTML}
-  <div class="v-specimen" data-variant-root="specimen">
-    <div class="sp-cta-band">
-      <section class="sp-cta" id="get-lomus" data-section-polarity="mono" aria-labelledby="ctaHeading">
-        <div class="sp-spine-stage" aria-label="Braided conduit spine">
-          <div class="sp-spine-coord">
-            <span>BIT-EXACT BUS</span>
-            <span>1:1</span>
-          </div>
-          <div class="sp-spine-canvas">
-            <div class="spine-host" id="spineHost"></div>
-          </div>
-          <div class="sp-spine-legend">
-            ${renderLaneButtons()}
-          </div>
-        </div>
+function updateDatumConnectors() {
+  const root = document.getElementById("patchbayRoot");
+  const linesSvg = document.getElementById("pbDatumLines");
+  const tapsSvg = document.getElementById("pbDatumTaps");
+  const spineHost = document.getElementById("spineHost");
+  if (!root || !linesSvg || !tapsSvg || !spineHost) return;
 
-        <div class="sp-center">
-          <div class="sp-head-block">
-            <div class="sp-coord-tag">SHA-256 · ATTESTED</div>
-            <h2 class="sp-headline" id="ctaHeading">Every track, bit-exact.</h2>
-            <p class="sp-desc">Zero transcoding, local SQLite catalog, and reproducible musl and MSVC builds.</p>
-            <div class="sp-actions">
-              ${renderActionButton("primary", "Install v0.1.0", RELEASES_URL)}
-              ${renderActionButton("secondary", "Read the Docs", `${REPO_URL}#readme`)}
-            </div>
-          </div>
+  const rootRect = root.getBoundingClientRect();
+  const spineRect = spineHost.getBoundingClientRect();
+  if (rootRect.width < 1 || rootRect.height < 1 || spineRect.width < 1) return;
 
-          <nav class="sp-ledger" aria-label="Destination ledger">
-            <a class="sp-ledger-row" href="${REPO_URL}" target="_blank" rel="noreferrer">
-              <span class="sp-leader" aria-hidden="true"></span>
-              <span class="sp-ledger-num">01</span>
-              <span class="sp-ledger-name">GitHub / Source ↗</span>
-              <span class="sp-ledger-val">Owaisshaikh11/lomus</span>
-            </a>
-            <a class="sp-ledger-row" href="${REPO_URL}#readme" target="_blank" rel="noreferrer">
-              <span class="sp-leader" aria-hidden="true"></span>
-              <span class="sp-ledger-num">02</span>
-              <span class="sp-ledger-name">Docs / Manual ↗</span>
-              <span class="sp-ledger-val">CLI &amp; Sync Guide</span>
-            </a>
-            <a class="sp-ledger-row" href="${RELEASES_URL}" target="_blank" rel="noreferrer">
-              <span class="sp-leader" aria-hidden="true"></span>
-              <span class="sp-ledger-num">03</span>
-              <span class="sp-ledger-name">Releases / v0.1.0 ↗</span>
-              <span class="sp-ledger-val">SHA256SUMS.txt</span>
-            </a>
-            <a class="sp-ledger-row" href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noreferrer">
-              <span class="sp-leader" aria-hidden="true"></span>
-              <span class="sp-ledger-num">04</span>
-              <span class="sp-ledger-name">License / MIT</span>
-              <span class="sp-ledger-val">Android · Planned</span>
-            </a>
-          </nav>
-        </div>
+  const isMobile = (window.innerWidth || 1440) < 640;
+  const vbScale = spineRect.width / SPINE_VB_W;
+  const centerTrackX = spineRect.left - rootRect.left + SPINE_LANE_X[1] * vbScale;
+  const rightRailX = spineRect.left - rootRect.left + SPINE_LANE_X[2] * vbScale;
+  const dotR = isMobile ? 2.6 : 3.5;
 
-        <div class="sp-right">
-          ${renderCliWindow(cliTab)}
-        </div>
-      </section>
-    </div>
+  const keystoneRail = document.getElementById("pbKeystoneRail");
+  const ctaEl = document.getElementById("get-lomus");
+  const footerBottom = document.getElementById("pbFooterBottom");
+  const lockupEl = root.querySelector(".pb-footer-lockup");
+  const lockupTarget =
+    footerBottom && getComputedStyle(footerBottom).display !== "contents"
+      ? footerBottom
+      : lockupEl;
 
-    <div class="sp-footer-band" id="spFooterBand">
-      <footer class="sp-footer site-footer" id="realFooter" data-section-polarity="mono">
-        <div class="sp-footer-tier1">
-          <p class="sp-footer-note">Your music, bit-exact across every device.</p>
-          ${renderFooterCols("cv-col-title", "cv-col-links")}
-          <div class="font-mono" style="font-size:10px;color:var(--mono-muted);letter-spacing:0.04em;white-space:nowrap">v0.1.0 · MIT</div>
-        </div>
+  const connectors = [];
+  if (keystoneRail) {
+    const r = keystoneRail.getBoundingClientRect();
+    connectors.push({
+      id: "platforms_top",
+      x1: Number(rightRailX.toFixed(1)),
+      x2: Number((r.left - rootRect.left).toFixed(1)),
+      y: Math.floor(r.top - rootRect.top) + 0.5
+    });
+  }
+  if (ctaEl) {
+    const r = ctaEl.getBoundingClientRect();
+    connectors.push({
+      id: "footer_seam",
+      x1: Number(centerTrackX.toFixed(1)),
+      x2: Number((r.left - rootRect.left).toFixed(1)),
+      y: Math.floor(r.bottom - rootRect.top - 1) + 0.5
+    });
+  }
+  if (lockupTarget) {
+    const r = lockupTarget.getBoundingClientRect();
+    connectors.push({
+      id: "lockup_top",
+      x1: Number(rightRailX.toFixed(1)),
+      x2: Number((r.left - rootRect.left).toFixed(1)),
+      y: Math.floor(r.top - rootRect.top) + 0.5
+    });
+  }
 
-        <div class="sp-footer-void" aria-hidden="true"></div>
+  const rw = Math.round(rootRect.width);
+  const rh = Math.round(rootRect.height);
+  linesSvg.setAttribute("viewBox", `0 0 ${rw} ${rh}`);
+  tapsSvg.setAttribute("viewBox", `0 0 ${rw} ${rh}`);
+  linesSvg.innerHTML = "";
+  tapsSvg.innerHTML = "";
 
-        <div class="sp-footer-tier2">
-          ${renderFooterLockup("sp-footer-lockup")}
-          <div class="sp-footer-right">
-            <span class="footer-sync-note" id="footerSyncNote"><span class="sync-dot" aria-hidden="true"></span><span id="footerSyncText">Still mode on · Lives here</span></span>
-            ${renderMotionControl03A(isReduced)}
-            <span class="sp-footer-legal">MIT · Linux &amp; Windows · Android Planned</span>
-          </div>
-        </div>
-      </footer>
-    </div>
-  </div>`;
+  for (const c of connectors) {
+    if (c.x2 <= c.x1) continue;
+    linesSvg.appendChild(
+      svgEl("line", {
+        x1: c.x1,
+        y1: c.y,
+        x2: c.x2,
+        y2: c.y,
+        stroke: "rgba(244,242,232,0.34)",
+        "stroke-width": "1",
+        "shape-rendering": "crispEdges"
+      })
+    );
+    tapsSvg.appendChild(
+      svgEl("circle", {
+        cx: c.x1,
+        cy: c.y,
+        r: dotR,
+        fill: "#f4f2e8",
+        stroke: "#0755b5",
+        "stroke-width": isMobile ? "1.2" : "1.5"
+      })
+    );
+  }
+
+  lastDatumSnapshot = connectors;
 }
 
 /* =====================================================================
@@ -524,7 +432,6 @@ function renderSpecimen(cliTab, isReduced) {
    ===================================================================== */
 const params = new URLSearchParams(window.location.search);
 const state = {
-  variant: normalizeVariant(params.get("v")),
   theme: document.documentElement.getAttribute("data-surface") === "light" ? "light" : "dark",
   motion: document.documentElement.getAttribute("data-motion") === "reduced" ? "reduced" : "full",
   promptOpen: params.get("prompt") === "1",
@@ -532,6 +439,7 @@ const state = {
 };
 
 let spineCtrl = null;
+let datumObs = null;
 let headerObs = null;
 let headerScrollFn = null;
 let waveRaf = null;
@@ -541,16 +449,10 @@ let promptTimer = null;
 let promptPaused = false;
 let promptRemaining = 9000;
 let promptTotal = 9000;
-let promptAckMode = false;
 let promptLastTs = 0;
 let syncTimer = null;
 let vtRunId = 0;
 let cliTypeTimer = null;
-
-function normalizeVariant(v) {
-  const s = (v || "patchbay").toLowerCase();
-  return VARIANTS.includes(s) ? s : "patchbay";
-}
 
 function isReduced() {
   return state.motion === "reduced";
@@ -558,7 +460,7 @@ function isReduced() {
 
 function syncUrl() {
   const u = new URL(window.location.href);
-  u.searchParams.set("v", state.variant);
+  u.searchParams.delete("v");
   u.searchParams.set("theme", state.theme);
   u.searchParams.set("motion", isReduced() ? "still" : "live");
   if (state.promptOpen) u.searchParams.set("prompt", "1");
@@ -567,29 +469,16 @@ function syncUrl() {
 }
 
 function updateControlsUI() {
-  document.documentElement.setAttribute("data-variant", state.variant);
   document.documentElement.setAttribute("data-surface", state.theme);
   document.documentElement.setAttribute("data-theme", state.theme);
   document.documentElement.setAttribute("data-motion", state.motion);
   document.documentElement.setAttribute("data-prompt", state.promptOpen ? "1" : "0");
 
-  document.querySelectorAll("[data-var-btn]").forEach((btn) => {
-    btn.setAttribute("aria-pressed", String(btn.dataset.varBtn === state.variant));
-  });
   const thBtn = document.getElementById("headerThemeBtn");
   if (thBtn) thBtn.setAttribute("aria-pressed", String(state.theme === "light"));
-  const pTh = document.getElementById("protoThemeBtn");
-  if (pTh) {
-    pTh.textContent = state.theme === "dark" ? "DK" : "LT";
-    pTh.setAttribute("aria-pressed", String(state.theme === "light"));
-  }
-  const pMo = document.getElementById("protoMotionBtn");
-  if (pMo) {
-    pMo.textContent = isReduced() ? "STILL" : "LIVE";
-    pMo.setAttribute("aria-pressed", String(isReduced()));
-  }
-  const pPr = document.getElementById("protoPromptBtn");
-  if (pPr) pPr.setAttribute("aria-pressed", String(state.promptOpen));
+
+  const pBtn = document.getElementById("previewPromptBtn");
+  if (pBtn) pBtn.setAttribute("aria-pressed", String(state.promptOpen));
 
   const fmBtn = document.getElementById("footerMotionBtn");
   const fmCue = document.getElementById("footerWaveCue");
@@ -597,10 +486,14 @@ function updateControlsUI() {
   if (fmCue) fmCue.textContent = isReduced() ? "MOTION · STILL" : "MOTION · LIVE";
 }
 
-function mountVariant() {
+function mountApp() {
   if (spineCtrl) {
     spineCtrl.destroy();
     spineCtrl = null;
+  }
+  if (datumObs) {
+    datumObs.disconnect();
+    datumObs = null;
   }
   if (headerObs) {
     headerObs.disconnect();
@@ -613,9 +506,7 @@ function mountVariant() {
   clearInterval(cliTypeTimer);
 
   const mount = document.getElementById("appMount");
-  if (state.variant === "cantilever") mount.innerHTML = renderCantilever(state.cliTab, isReduced());
-  else if (state.variant === "specimen") mount.innerHTML = renderSpecimen(state.cliTab, isReduced());
-  else mount.innerHTML = renderPatchbay(state.cliTab, isReduced());
+  mount.innerHTML = renderPatchbay(state.cliTab, isReduced());
 
   // Wire CLI tabs & copy
   mount.querySelectorAll("[data-cli-tab]").forEach((btn) => {
@@ -623,7 +514,9 @@ function mountVariant() {
       const next = btn.dataset.cliTab;
       if (!CLI_TABS[next]) return;
       state.cliTab = next;
-      mount.querySelectorAll("[data-cli-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.cliTab === next)));
+      mount.querySelectorAll("[data-cli-tab]").forEach((b) =>
+        b.setAttribute("aria-selected", String(b.dataset.cliTab === next))
+      );
       const targetEl = mount.querySelector("[data-cli-target]");
       if (targetEl) targetEl.textContent = CLI_TABS[next].target;
       playCliLines(next);
@@ -651,42 +544,38 @@ function mountVariant() {
     });
   }
 
-  // Mount 03C-1 spine
+  // Mount legend-free cobalt braided spine
   const host = document.getElementById("spineHost");
   if (host) {
-    const mode = state.variant === "patchbay" ? "cobalt" : state.variant === "cantilever" ? "split" : "mono";
-    spineCtrl = createBraidedSpine(host, {
-      mode,
-      isReduced,
-      getSplitPx: mode === "split"
-        ? () => {
-            const hc = document.getElementById("cvHorizonCobalt");
-            if (!hc) return 140;
-            return hc.getBoundingClientRect().bottom - host.getBoundingClientRect().top;
-          }
-        : null
-    });
+    spineCtrl = createBraidedSpine(host, { isReduced });
   }
 
-  // Wire interactive LNX/WIN/AND strand focus tracing
-  const laneBtns = mount.querySelectorAll(".spine-lane-btn");
-  laneBtns.forEach((btn) => {
-    const enter = () => {
-      const lane = btn.dataset.lane;
-      laneBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.lane === lane));
-      if (spineCtrl) spineCtrl.setActiveLane(lane);
-    };
-    const leave = () => {
-      laneBtns.forEach((b) => b.classList.remove("is-active"));
-      if (spineCtrl) spineCtrl.setActiveLane(null);
-    };
-    btn.addEventListener("mouseenter", enter);
-    btn.addEventListener("mouseleave", leave);
-    btn.addEventListener("focus", enter);
-    btn.addEventListener("blur", leave);
-  });
+  // Measure and attach ResizeObserver + fonts.ready recompute for datum connectors
+  updateDatumConnectors();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      updateDatumConnectors();
+    });
+  }
+  if (typeof ResizeObserver !== "undefined") {
+    let roRaf = null;
+    datumObs = new ResizeObserver(() => {
+      if (roRaf !== null) cancelAnimationFrame(roRaf);
+      roRaf = requestAnimationFrame(() => {
+        roRaf = null;
+        updateDatumConnectors();
+      });
+    });
+    const targets = [
+      document.getElementById("patchbayRoot"),
+      document.getElementById("get-lomus"),
+      document.getElementById("pbKeystoneRail"),
+      document.getElementById("realFooter"),
+      document.getElementById("pbFooterBottom")
+    ].filter(Boolean);
+    targets.forEach((t) => datumObs.observe(t));
+  }
 
-  // Navbar 400ms polarity flip via IntersectionObserver
   setupHeaderPolarityObserver();
   updateControlsUI();
 }
@@ -698,6 +587,7 @@ function playCliLines(tabId) {
   const lines = CLI_TABS[tabId].lines;
   if (isReduced()) {
     body.innerHTML = lines.map((l) => `<span class="cli-line">${l}</span>`).join("");
+    updateDatumConnectors();
     return;
   }
   let idx = 1;
@@ -706,6 +596,7 @@ function playCliLines(tabId) {
     if (idx >= lines.length) {
       clearInterval(cliTypeTimer);
       body.innerHTML = lines.map((l) => `<span class="cli-line">${l}</span>`).join("");
+      updateDatumConnectors();
       return;
     }
     idx++;
@@ -713,6 +604,7 @@ function playCliLines(tabId) {
     body.innerHTML = shown
       .map((l, i) => `<span class="cli-line">${l}${i === shown.length - 1 ? '<span class="cli-cursor"></span>' : ""}</span>`)
       .join("");
+    updateDatumConnectors();
   }, 85);
 }
 
@@ -723,11 +615,11 @@ function setupHeaderPolarityObserver() {
 
   const updateFromViewport = () => {
     const hdrBottom = header.getBoundingClientRect().bottom + 2;
-    let mode = "mono";
+    let mode = "faq";
     for (const s of sections) {
       const r = s.getBoundingClientRect();
       if (r.top <= hdrBottom && r.bottom > hdrBottom) {
-        mode = s.dataset.sectionPolarity || "mono";
+        mode = s.dataset.sectionPolarity || "faq";
         break;
       }
     }
@@ -756,6 +648,7 @@ function applyTheme(nextTheme) {
     updateControlsUI();
     syncUrl();
     if (spineCtrl) spineCtrl.rebuild();
+    updateDatumConnectors();
   };
 
   if (isReduced()) {
@@ -812,16 +705,13 @@ function applyTheme(nextTheme) {
 
 function triggerFooterSync(text) {
   const footer = document.getElementById("realFooter");
-  const spBand = document.getElementById("spFooterBand");
   const syncText = document.getElementById("footerSyncText");
   if (!footer || !syncText) return;
   syncText.textContent = text;
   footer.classList.add("is-synced");
-  if (spBand) spBand.classList.add("is-synced");
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
     footer.classList.remove("is-synced");
-    if (spBand) spBand.classList.remove("is-synced");
   }, 3200);
 }
 
@@ -836,7 +726,7 @@ function applyMotion(nextMotion, opts = {}) {
   }
 }
 
-/* 03A live waveform -> flatline loop (exact LOCKED_MOTION_SPEC math) */
+/* 03A live waveform -> flatline loop */
 function tickWave(now) {
   const reduced = isReduced();
   const targetAmp = reduced ? 0 : 4.2;
@@ -865,7 +755,6 @@ function mountPrompt04C(ack = false) {
   const root = document.getElementById("livePromptRoot");
   if (!root) return;
   cancelAnimationFrame(promptTimer);
-  promptAckMode = ack;
   promptPaused = false;
   promptTotal = ack ? 2800 : 9000;
   promptRemaining = promptTotal;
@@ -932,7 +821,6 @@ function mountPrompt04C(ack = false) {
     });
   }
 
-  // Keep open during headless ?prompt=1 screenshot verification unless interacted with
   const autoCountdown = params.get("prompt") !== "1" || ack;
   if (autoCountdown) {
     const step = (now) => {
@@ -963,38 +851,12 @@ function closePrompt04C() {
   setTimeout(() => { root.innerHTML = ""; }, isReduced() ? 10 : 320);
 }
 
-/* Variant switcher & keyboard navigation */
-function switchVariant(next) {
-  const v = normalizeVariant(next);
-  if (v === state.variant) return;
-  state.variant = v;
-  syncUrl();
-  mountVariant();
-  window.scrollTo({ top: 0, behavior: "instant" });
-}
-
+/* Global event bindings */
 document.getElementById("headerThemeBtn")?.addEventListener("click", () => {
   applyTheme(state.theme === "dark" ? "light" : "dark");
 });
 
-document.querySelectorAll("[data-var-btn]").forEach((btn) => {
-  btn.addEventListener("click", () => switchVariant(btn.dataset.varBtn));
-});
-document.getElementById("protoPrev")?.addEventListener("click", () => {
-  const idx = VARIANTS.indexOf(state.variant);
-  switchVariant(VARIANTS[(idx - 1 + VARIANTS.length) % VARIANTS.length]);
-});
-document.getElementById("protoNext")?.addEventListener("click", () => {
-  const idx = VARIANTS.indexOf(state.variant);
-  switchVariant(VARIANTS[(idx + 1) % VARIANTS.length]);
-});
-document.getElementById("protoThemeBtn")?.addEventListener("click", () => {
-  applyTheme(state.theme === "dark" ? "light" : "dark");
-});
-document.getElementById("protoMotionBtn")?.addEventListener("click", () => {
-  applyMotion(isReduced() ? "full" : "reduced");
-});
-document.getElementById("protoPromptBtn")?.addEventListener("click", () => {
+document.getElementById("previewPromptBtn")?.addEventListener("click", () => {
   if (state.promptOpen) {
     closePrompt04C();
   } else {
@@ -1005,30 +867,24 @@ document.getElementById("protoPromptBtn")?.addEventListener("click", () => {
   }
 });
 
-document.addEventListener("keydown", (e) => {
-  const tag = (e.target && e.target.tagName) || "";
-  if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
-  if (e.key === "ArrowLeft") {
-    const idx = VARIANTS.indexOf(state.variant);
-    switchVariant(VARIANTS[(idx - 1 + VARIANTS.length) % VARIANTS.length]);
-  } else if (e.key === "ArrowRight") {
-    const idx = VARIANTS.indexOf(state.variant);
-    switchVariant(VARIANTS[(idx + 1) % VARIANTS.length]);
-  }
+window.addEventListener("resize", () => {
+  updateDatumConnectors();
 });
 
 /* Initial mount */
-mountVariant();
+mountApp();
 if (state.promptOpen) mountPrompt04C(false);
 waveRaf = requestAnimationFrame(tickWave);
 
 window.addEventListener("beforeunload", () => {
   if (waveRaf !== null) cancelAnimationFrame(waveRaf);
   if (spineCtrl) spineCtrl.destroy();
+  if (datumObs) datumObs.disconnect();
 });
 
-/* Expose minimal inspection helper for capture.mjs telemetry */
+/* Minimal inspection helper for capture.mjs telemetry */
 window.__prefooter161Debug = () => {
+  const spineCol = document.getElementById("spineCol");
   const spine = document.getElementById("spineHost");
   const prompt = document.querySelector(".lp-04c");
   const ctrl03a = document.getElementById("footerMotionBtn");
@@ -1044,30 +900,22 @@ window.__prefooter161Debug = () => {
     const emptyBottom = Math.max(0, bodyRect.bottom - padBottom - lastRect.bottom);
     cliDeadVoidPct = Number(((emptyBottom / Math.max(1, bodyRect.height)) * 100).toFixed(1));
   }
-  let cvCobaltDeadVoidPct = null;
-  const cvTiles = document.querySelector(".cv-tiles");
-  const cvCli = document.querySelector(".cv-cli-cantilever .cli-window");
-  const cvCobaltBg = document.querySelector(".cv-cobalt-bg");
-  if (cvTiles && cvCli && cvCobaltBg) {
-    const tilesRect = cvTiles.getBoundingClientRect();
-    const cliRect = cvCli.getBoundingClientRect();
-    const bgRect = cvCobaltBg.getBoundingClientRect();
-    const belowCli = Math.max(0, bgRect.bottom - cliRect.bottom);
-    cvCobaltDeadVoidPct = Number(((belowCli / Math.max(1, tilesRect.height + 96)) * 100).toFixed(1));
-  }
   return {
-    variant: state.variant,
     theme: state.theme,
     motion: state.motion,
     headerMode: header?.getAttribute("data-hdr-mode") || null,
     spineProgress: spine?.dataset.spineProgress || null,
     spineTarget: spine?.dataset.spineTarget || null,
+    spineCycles: Number(spine?.dataset.spineCycles || 0),
+    spineTextLength: (spineCol?.innerText || "").trim().length,
+    spineBorderRightWidth: spineCol ? getComputedStyle(spineCol).borderRightWidth : null,
+    datumConnectors: lastDatumSnapshot,
     scrollY: Math.round(window.scrollY),
     maxScroll: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
+    cliScrollOverflowPx: cliBody ? Math.max(0, cliBody.scrollWidth - cliBody.clientWidth) : 0,
     cliDeadVoidPct,
-    cvCobaltDeadVoidPct,
     innerText: document.body.innerText,
     spineRect: spine ? spine.getBoundingClientRect().toJSON() : null,
     promptRect: prompt ? prompt.getBoundingClientRect().toJSON() : null,

@@ -1,10 +1,11 @@
 /* =====================================================================
-   PLAYWRIGHT CAPTURE MATRIX & TELEMETRY — WAYFINDER #161
+   PLAYWRIGHT CAPTURE MATRIX & TELEMETRY — PATCHBAY v3 (ROUND 3)
    Serves prototypes/prefooter-161/ locally on an ephemeral port, captures:
-   - 3 variants × 2 themes × 3 viewports × 5 scroll keyframes (clean=1)
-   - 04C clearance shots (prompt=1&clean=1) on d1440 & m390 at 50% & 100%
-   - 18 horizontal 5-up contact sheets (_strip.png) stitched in-browser canvas
-   - telemetry.json with fonts, errors, overflow, bbox overlap, contrast checks
+   - Patchbay (default route /) × 2 themes × 3 viewports × 5 keyframes
+   - 6 horizontal 5-up contact sheets (_strip.png) stitched in-browser canvas
+   - 4 04C clearance shots (dark/light × d1440/m390) + dark d1440 50% shot
+   - telemetry.json with fonts, errors, overflow, bbox overlap, contrast,
+     spine widths/cycles/text/border, datum connector coords, CLI overflow
    ===================================================================== */
 
 import http from "node:http";
@@ -15,7 +16,7 @@ import { createRequire } from "node:module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR =
-  "/home/owaiss/.gemini/antigravity-cli/brain/d6da921f-02a5-4548-97b9-03c9531145df/scratch/proto-161/round2";
+  "/home/owaiss/.gemini/antigravity-cli/brain/d6da921f-02a5-4548-97b9-03c9531145df/scratch/proto-161/round3";
 fs.rmSync(OUT_DIR, { recursive: true, force: true });
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -36,7 +37,6 @@ const MIME = {
   ".json": "application/json"
 };
 
-const VARIANTS = ["patchbay", "cantilever", "specimen"];
 const THEMES = ["dark", "light"];
 const VIEWPORTS = [
   { key: "d1440", width: 1440, height: 900 },
@@ -177,163 +177,162 @@ async function main() {
     const stitchCtx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     const stitchPage = await stitchCtx.newPage();
 
-    for (const variant of VARIANTS) {
-      for (const theme of THEMES) {
-        for (const vp of VIEWPORTS) {
-          const ctx = await browser.newContext({
-            viewport: { width: vp.width, height: vp.height },
-            deviceScaleFactor: 1
-          });
-          const page = await ctx.newPage();
-          page.on("console", (msg) => {
-            if (msg.type() === "error") {
-              telemetry.consoleErrors.push({ combo: `${variant}_${theme}_${vp.key}`, text: msg.text() });
-            }
-          });
-          page.on("pageerror", (err) => {
-            telemetry.pageErrors.push({ combo: `${variant}_${theme}_${vp.key}`, text: err.message });
-          });
-
-          const url = `${baseUrl}/?v=${variant}&theme=${theme}&motion=live&clean=1`;
-          await page.goto(url, { waitUntil: "networkidle" });
-          await page.evaluate(() => document.fonts.ready);
-          await page.waitForTimeout(300);
-
-          // Collect loaded fonts once
-          if (telemetry.loadedFonts.length === 0) {
-            telemetry.loadedFonts = await page.evaluate(() =>
-              [...document.fonts]
-                .filter((f) => f.status === "loaded")
-                .map((f) => `${f.family} ${f.weight}`)
-                .filter((v, i, a) => a.indexOf(v) === i)
-            );
+    for (const theme of THEMES) {
+      for (const vp of VIEWPORTS) {
+        const ctx = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          deviceScaleFactor: 1
+        });
+        const page = await ctx.newPage();
+        page.on("console", (msg) => {
+          if (msg.type() === "error") {
+            telemetry.consoleErrors.push({ combo: `${theme}_${vp.key}`, text: msg.text() });
           }
+        });
+        page.on("pageerror", (err) => {
+          telemetry.pageErrors.push({ combo: `${theme}_${vp.key}`, text: err.message });
+        });
 
-          // Contrast spot checks on desktop
-          if (vp.key === "d1440") {
-            const spots = await page.evaluate(() => {
-              const read = (label, sel, bgSel) => {
-                const el = document.querySelector(sel);
-                if (!el) return null;
-                let bgEl = bgSel ? document.querySelector(bgSel) : el;
-                let bg = bgEl ? getComputedStyle(bgEl).backgroundColor : "";
-                while (bgEl && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) {
-                  bgEl = bgEl.parentElement;
-                  bg = bgEl ? getComputedStyle(bgEl).backgroundColor : "";
-                }
-                return { label, fg: getComputedStyle(el).color, bg };
-              };
-              return [
-                read("cta_headline", "#ctaHeading", ".cobalt-surface, .v-specimen"),
-                read("cta_desc", ".pb-cta-desc, .cv-cta-desc, .sp-desc", ".cobalt-surface, .v-specimen"),
-                read("faq_q", ".faq-q", ".faq-band"),
-                read("faq_ans", ".faq-answer", ".faq-band"),
-                read("cli_cmd", ".cli-line .t-cmd", ".cli-window"),
-                read("cli_str", ".cli-line .t-str", ".cli-window"),
-                read("cli_flag", ".cli-line .t-flag", ".cli-window"),
-                read("cli_num", ".cli-line .t-num", ".cli-window"),
-                read("cli_key", ".cli-line .t-key", ".cli-window"),
-                read("cli_meta", ".cli-line .t-meta", ".cli-window"),
-                read("footer_link", ".site-footer a:not(.footer-lockup)", ".site-footer")
-              ].filter(Boolean);
-            });
-            for (const s of spots) {
-              telemetry.contrastSpots.push({
-                combo: `${variant}_${theme}`,
-                ...s,
-                ratio: contrastRatio(s.fg, s.bg)
-              });
-            }
-          }
+        const url = `${baseUrl}/?theme=${theme}&motion=live&clean=1`;
+        await page.goto(url, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(320);
 
-          const initDbg = await page.evaluate(() => window.__prefooter161Debug());
-          const buffers = [];
-          const spineProgressSamples = [];
-
-          for (const pct of KEYFRAMES) {
-            const targetY = Math.round((initDbg.maxScroll * pct) / 100);
-            await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), targetY);
-            // Allow 0.10 damped lerp + 400ms header polarity transition to progress faithfully
-            await page.waitForTimeout(pct === 0 ? 350 : 780);
-            await waitRafTicks(page, 12);
-            const dbg = await page.evaluate(() => window.__prefooter161Debug());
-            spineProgressSamples.push({
-              pct,
-              progress: dbg.spineProgress,
-              target: dbg.spineTarget,
-              headerMode: dbg.headerMode,
-              scrollY: dbg.scrollY
-            });
-            const fname = `${variant}_${theme}_${vp.key}_${String(pct).padStart(2, "0")}.png`;
-            const buf = await page.screenshot({ path: path.join(OUT_DIR, fname), fullPage: false });
-            buffers.push(buf);
-          }
-
-          const finalDbg = await page.evaluate(() => window.__prefooter161Debug());
-          if (vp.key === "d1440" && theme === "dark") {
-            const hits = [...(finalDbg.innerText || "").matchAll(FORBIDDEN_RE)].map((m) => m[0]);
-            if (hits.length) {
-              telemetry.forbiddenHits.push({ variant, hits: [...new Set(hits)] });
-            }
-          }
-
-          // Stitch horizontal 5-up contact sheet
-          const stripName = `${variant}_${theme}_${vp.key}_strip.png`;
-          await stitchStrip(
-            stitchPage,
-            buffers,
-            path.join(OUT_DIR, stripName),
-            `${variant.toUpperCase()} · ${theme.toUpperCase()} · ${vp.width}×${vp.height}`
+        if (telemetry.loadedFonts.length === 0) {
+          telemetry.loadedFonts = await page.evaluate(() =>
+            [...document.fonts]
+              .filter((f) => f.status === "loaded")
+              .map((f) => `${f.family} ${f.weight}`)
+              .filter((v, i, a) => a.indexOf(v) === i)
           );
+        }
 
-          telemetry.combos.push({
-            id: `${variant}_${theme}_${vp.key}`,
-            overflow: initDbg.scrollWidth > initDbg.innerWidth,
-            scrollWidth: initDbg.scrollWidth,
-            innerWidth: initDbg.innerWidth,
-            maxScroll: initDbg.maxScroll,
-            cliDeadVoidPct: finalDbg.cliDeadVoidPct,
-            cvCobaltDeadVoidPct: finalDbg.cvCobaltDeadVoidPct,
-            spineRect: initDbg.spineRect,
-            spineProgressSamples
+        if (vp.key === "d1440") {
+          const spots = await page.evaluate(() => {
+            const read = (label, sel, bgSel) => {
+              const el = document.querySelector(sel);
+              if (!el) return null;
+              let bgEl = bgSel ? document.querySelector(bgSel) : el;
+              let bg = bgEl ? getComputedStyle(bgEl).backgroundColor : "";
+              while (bgEl && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) {
+                bgEl = bgEl.parentElement;
+                bg = bgEl ? getComputedStyle(bgEl).backgroundColor : "";
+              }
+              return { label, fg: getComputedStyle(el).color, bg };
+            };
+            return [
+              read("cta_headline", "#ctaHeading", ".cobalt-surface"),
+              read("cta_desc", ".pb-cta-desc", ".cobalt-surface"),
+              read("faq_q", ".faq-q", ".faq-band"),
+              read("faq_ans", ".faq-answer", ".faq-band"),
+              read("cli_cmd", ".cli-line .t-cmd", ".cli-window"),
+              read("cli_str", ".cli-line .t-str", ".cli-window"),
+              read("cli_flag", ".cli-line .t-flag", ".cli-window"),
+              read("cli_num", ".cli-line .t-num", ".cli-window"),
+              read("cli_key", ".cli-line .t-key", ".cli-window"),
+              read("cli_meta", ".cli-line .t-meta", ".cli-window"),
+              read("footer_link", ".site-footer a:not(.footer-lockup)", ".site-footer")
+            ].filter(Boolean);
+          });
+          for (const s of spots) {
+            telemetry.contrastSpots.push({
+              combo: theme,
+              ...s,
+              ratio: contrastRatio(s.fg, s.bg)
+            });
+          }
+        }
+
+        const initDbg = await page.evaluate(() => window.__prefooter161Debug());
+        const buffers = [];
+        const spineProgressSamples = [];
+
+        for (const pct of KEYFRAMES) {
+          const targetY = Math.round((initDbg.maxScroll * pct) / 100);
+          await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), targetY);
+          await page.waitForTimeout(pct === 0 ? 350 : 780);
+          await waitRafTicks(page, 12);
+          const dbg = await page.evaluate(() => window.__prefooter161Debug());
+          spineProgressSamples.push({
+            pct,
+            progress: dbg.spineProgress,
+            target: dbg.spineTarget,
+            headerMode: dbg.headerMode,
+            scrollY: dbg.scrollY
+          });
+          const fname = `patchbay_${theme}_${vp.key}_${String(pct).padStart(2, "0")}.png`;
+          const buf = await page.screenshot({ path: path.join(OUT_DIR, fname), fullPage: false });
+          buffers.push(buf);
+        }
+
+        const finalDbg = await page.evaluate(() => window.__prefooter161Debug());
+        if (vp.key === "d1440" && theme === "dark") {
+          const hits = [...(finalDbg.innerText || "").matchAll(FORBIDDEN_RE)].map((m) => m[0]);
+          if (hits.length) {
+            telemetry.forbiddenHits.push([...new Set(hits)]);
+          }
+        }
+
+        const stripName = `patchbay_${theme}_${vp.key}_strip.png`;
+        await stitchStrip(
+          stitchPage,
+          buffers,
+          path.join(OUT_DIR, stripName),
+          `PATCHBAY v3 · ${theme.toUpperCase()} · ${vp.width}×${vp.height}`
+        );
+
+        telemetry.combos.push({
+          id: `${theme}_${vp.key}`,
+          overflow: initDbg.scrollWidth > initDbg.innerWidth,
+          scrollWidth: initDbg.scrollWidth,
+          innerWidth: initDbg.innerWidth,
+          maxScroll: initDbg.maxScroll,
+          cliScrollOverflowPx: finalDbg.cliScrollOverflowPx,
+          cliDeadVoidPct: finalDbg.cliDeadVoidPct,
+          spineWidthPx: Math.round(initDbg.spineRect?.width || 0),
+          spineHeightPx: Math.round(initDbg.spineRect?.height || 0),
+          spineCycles: initDbg.spineCycles,
+          spineTextLength: initDbg.spineTextLength,
+          spineBorderRightWidth: initDbg.spineBorderRightWidth,
+          datumConnectors: finalDbg.datumConnectors,
+          spineProgressSamples
+        });
+
+        // 04C clearance shots on d1440 and m390 at 100% (plus 50% on dark d1440)
+        if (vp.key === "d1440" || vp.key === "m390") {
+          const cUrl = `${baseUrl}/?theme=${theme}&motion=live&clean=1&prompt=1`;
+          await page.goto(cUrl, { waitUntil: "networkidle" });
+          await page.evaluate(() => document.fonts.ready);
+          await page.waitForTimeout(480);
+          const cMax = await page.evaluate(() => window.__prefooter161Debug().maxScroll);
+          await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), cMax);
+          await page.waitForTimeout(750);
+          await waitRafTicks(page, 8);
+          const cDbg = await page.evaluate(() => window.__prefooter161Debug());
+          const cName = `patchbay_${theme}_${vp.key}_clearance.png`;
+          await page.screenshot({ path: path.join(OUT_DIR, cName), fullPage: false });
+          telemetry.clearance.push({
+            id: `${theme}_${vp.key}`,
+            promptRect: cDbg.promptRect,
+            spineRect: cDbg.spineRect,
+            ctrl03aRect: cDbg.ctrl03aRect,
+            lockupRect: cDbg.lockupRect,
+            overlapSpine: rectsOverlap(cDbg.promptRect, cDbg.spineRect),
+            overlap03A: rectsOverlap(cDbg.promptRect, cDbg.ctrl03aRect),
+            overlapLockup: rectsOverlap(cDbg.promptRect, cDbg.lockupRect)
           });
 
-          // 04C clearance shots on d1440 and m390 at 100% (plus 50% on d1440)
-          if (vp.key === "d1440" || vp.key === "m390") {
-            const cUrl = `${baseUrl}/?v=${variant}&theme=${theme}&motion=live&clean=1&prompt=1`;
-            await page.goto(cUrl, { waitUntil: "networkidle" });
-            await page.evaluate(() => document.fonts.ready);
-            await page.waitForTimeout(480); // let 04C unfold finish (380ms)
-            const cMax = await page.evaluate(() => window.__prefooter161Debug().maxScroll);
-            await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), cMax);
-            await page.waitForTimeout(750);
-            await waitRafTicks(page, 8);
-            const cDbg = await page.evaluate(() => window.__prefooter161Debug());
-            const cName = `${variant}_${theme}_${vp.key}_clearance.png`;
-            await page.screenshot({ path: path.join(OUT_DIR, cName), fullPage: false });
-            telemetry.clearance.push({
-              id: `${variant}_${theme}_${vp.key}`,
-              promptRect: cDbg.promptRect,
-              spineRect: cDbg.spineRect,
-              ctrl03aRect: cDbg.ctrl03aRect,
-              lockupRect: cDbg.lockupRect,
-              overlapSpine: rectsOverlap(cDbg.promptRect, cDbg.spineRect),
-              overlap03A: rectsOverlap(cDbg.promptRect, cDbg.ctrl03aRect),
-              overlapLockup: rectsOverlap(cDbg.promptRect, cDbg.lockupRect)
+          if (vp.key === "d1440" && theme === "dark") {
+            await page.evaluate((y) => window.scrollTo({ top: Math.round(y * 0.5), behavior: "instant" }), cMax);
+            await page.waitForTimeout(600);
+            await page.screenshot({
+              path: path.join(OUT_DIR, `patchbay_${theme}_${vp.key}_clearance_50.png`),
+              fullPage: false
             });
-
-            if (vp.key === "d1440" && theme === "dark") {
-              await page.evaluate((y) => window.scrollTo({ top: Math.round(y * 0.5), behavior: "instant" }), cMax);
-              await page.waitForTimeout(600);
-              await page.screenshot({
-                path: path.join(OUT_DIR, `${variant}_${theme}_${vp.key}_clearance_50.png`),
-                fullPage: false
-              });
-            }
           }
-
-          await ctx.close();
         }
+
+        await ctx.close();
       }
     }
 
@@ -344,18 +343,6 @@ async function main() {
     const overlapSpineCount = telemetry.clearance.filter((c) => c.overlapSpine.overlaps).length;
     const overlapLockupCount = telemetry.clearance.filter((c) => c.overlapLockup.overlaps).length;
     const lowContrast = telemetry.contrastSpots.filter((s) => s.ratio !== null && s.ratio < 4.5);
-    const desktopDark = telemetry.combos.filter((c) => c.id.endsWith("_dark_d1440"));
-    const spineProgressD1440 = Object.fromEntries(
-      desktopDark.map((c) => [c.id, c.spineProgressSamples])
-    );
-    const cliVoidD1440 = Object.fromEntries(
-      desktopDark.map((c) => [c.id, { cliDeadVoidPct: c.cliDeadVoidPct, cvCobaltDeadVoidPct: c.cvCobaltDeadVoidPct }])
-    );
-    const t768HeaderModes = Object.fromEntries(
-      telemetry.combos
-        .filter((c) => c.id === "cantilever_dark_t768")
-        .map((c) => [c.id, c.spineProgressSamples.map((s) => ({ pct: s.pct, headerMode: s.headerMode }))])
-    );
 
     telemetry.summary = {
       combosTotal: telemetry.combos.length,
@@ -368,9 +355,22 @@ async function main() {
       clearanceOverlapLockup: overlapLockupCount,
       forbiddenHitCount: telemetry.forbiddenHits.length,
       lowContrastSpots: lowContrast,
-      cliVoidD1440,
-      t768HeaderModes,
-      spineProgressD1440
+      spineStats: telemetry.combos
+        .filter((c) => c.id.startsWith("dark_"))
+        .map((c) => ({
+          id: c.id,
+          widthPx: c.spineWidthPx,
+          heightPx: c.spineHeightPx,
+          cycles: c.spineCycles,
+          textLength: c.spineTextLength,
+          borderRightWidth: c.spineBorderRightWidth,
+          cliScrollOverflowPx: c.cliScrollOverflowPx,
+          cliDeadVoidPct: c.cliDeadVoidPct,
+          datumConnectors: c.datumConnectors
+        })),
+      headerModesD1440: telemetry.combos
+        .find((c) => c.id === "dark_d1440")
+        ?.spineProgressSamples.map((s) => ({ pct: s.pct, headerMode: s.headerMode, progress: s.progress }))
     };
 
     fs.writeFileSync(path.join(OUT_DIR, "telemetry.json"), JSON.stringify(telemetry, null, 2));

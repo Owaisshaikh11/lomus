@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-surface="dark" data-motion="full" data-variant="patchbay" data-clean="0" data-prompt="0">
+<html lang="en" data-surface="dark" data-motion="full" data-clean="0" data-prompt="0">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -9,8 +9,6 @@
     /* Zero-FOUC URL param + reduced-motion bootstrap (default dark per #159 lock) */
     (function () {
       var p = new URLSearchParams(window.location.search);
-      var v = (p.get("v") || "patchbay").toLowerCase();
-      if (v !== "patchbay" && v !== "cantilever" && v !== "specimen") v = "patchbay";
       var t = (p.get("theme") || "dark").toLowerCase();
       if (t !== "dark" && t !== "light") t = "dark";
       var mp = (p.get("motion") || "").toLowerCase();
@@ -21,7 +19,6 @@
       var clean = p.get("clean") === "1" ? "1" : "0";
       var prompt = p.get("prompt") === "1" ? "1" : "0";
       var h = document.documentElement;
-      h.setAttribute("data-variant", v);
       h.setAttribute("data-surface", t);
       h.setAttribute("data-theme", t);
       h.setAttribute("data-motion", m);
@@ -80,33 +77,24 @@
   </header>
 
   <main id="top">
-    <!-- Dynamic variant mount: #faq + Pre-Footer Split CTA + 03C-1 + Footer -->
+    <!-- Patchbay mount: #faq + Cobalt Split CTA + Conduit Spine + Cobalt Footer -->
     <div id="appMount"></div>
   </main>
 
-  <!-- 04C Pinch-Corner Specimen Card mount (shown when ?prompt=1) -->
+  <!-- 04C Pinch-Corner Specimen Card mount (shown when ?prompt=1 or toggled) -->
   <div id="livePromptRoot" aria-live="polite"></div>
 
   <!-- Transient 02E pinch-seam view transition layer -->
   <div id="vtOverlayLayer" aria-hidden="true"></div>
 
-  <!-- Throwaway prototype switcher pill (hidden via ?clean=1 during clean critique shots) -->
-  <div class="proto-bar-wrap" id="protoBarWrap" role="region" aria-label="Prototype variant controls">
-    <div class="proto-bar" id="protoBar">
-      <button type="button" class="proto-arrow" id="protoPrev" aria-label="Previous variant">←</button>
-      <span class="proto-tag proto-detail">161</span>
-      <span class="proto-sep"></span>
-      <button type="button" class="proto-btn" data-var-btn="patchbay" aria-pressed="false">A · Patchbay</button>
-      <button type="button" class="proto-btn" data-var-btn="cantilever" aria-pressed="false">B · Cantilever</button>
-      <button type="button" class="proto-btn" data-var-btn="specimen" aria-pressed="false">C · Specimen</button>
-      <span class="proto-sep proto-hide-mobile"></span>
-      <button type="button" class="proto-btn proto-hide-mobile" id="protoThemeBtn" aria-pressed="false">DK</button>
-      <button type="button" class="proto-btn proto-hide-mobile" id="protoMotionBtn" aria-pressed="false">LIVE</button>
-      <button type="button" class="proto-btn proto-hide-mobile" id="protoPromptBtn" aria-pressed="false">04C</button>
-      <span class="proto-sep"></span>
-      <button type="button" class="proto-arrow" id="protoNext" aria-label="Next variant">→</button>
-    </div>
-  </div>
+  <!-- Whisper-quiet throwaway preview trigger (hidden via ?clean=1) -->
+  <button
+    type="button"
+    class="preview-04c-btn"
+    id="previewPromptBtn"
+    aria-pressed="false"
+    aria-label="Preview 04C motion clearance card"
+  >Preview 04C</button>
 
   <script type="module" src="./app.js"></script>
 </body>
