@@ -1311,7 +1311,7 @@ impl TuiApp {
                 self.open_help_overlay();
                 return None;
             }
-            KeyCode::Char(d @ ('1' | '2' | '3' | '4')) if !is_repeat => {
+            KeyCode::Char(d @ ('1'..='4')) if !is_repeat => {
                 if let Some(view) = ActiveView::from_digit(d) {
                     let entering_fleet_view =
                         matches!(view, ActiveView::SyncAndServe | ActiveView::DevicesAndTrash)
