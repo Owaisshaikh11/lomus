@@ -714,7 +714,7 @@ fn compute_rate_and_eta(
     let clamped_done = done.min(total);
     let frac = (clamped_done as f64 / total as f64).clamp(0.0, 1.0);
     let warmed_up = phase_elapsed >= ETA_WARMUP_SECS && clamped_done >= min_work;
-    let overall_rate = warmed_up.then(|| clamped_done as f64 / phase_elapsed);
+    let overall_rate = warmed_up.then_some(clamped_done as f64 / phase_elapsed);
     let rate = ema_rate
         .or(overall_rate)
         .filter(|r| *r > min_rate && phase_elapsed >= ETA_WARMUP_SECS);
