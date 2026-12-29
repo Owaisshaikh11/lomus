@@ -1,0 +1,27 @@
+@layer base, starlight, theme, components, utilities;
+
+@import 'tailwindcss';
+@import './tokens.css';
+
+@layer base {
+  html {
+    background-color: var(--lomus-bg);
+    color: var(--lomus-ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    background-color: var(--lomus-bg);
+    color: var(--lomus-ink);
+    font-size: var(--text-body);
+    line-height: 1.62;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--lomus-focus);
+    outline-offset: 2px;
+  }
+}

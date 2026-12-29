@@ -1,0 +1,161 @@
+/*
+ * Lomus Website — Canonical Design Tokens (`--lomus-*`)
+ * Independent of root `DESIGN.md` (Braun Nocturne Desktop TUI).
+ * Sources: #151 (BRAND_SHEET.md @ db9ba39), #152 (LOCKED_MOTION_SPEC.md @ a8f6fdb),
+ * and #162 (border-strong 0.46, cobalt-muted #6c98cc, z-index stack).
+ */
+
+:root {
+  /* Option A — Cohesive Funnel (SIL OFL-1.1; self-hosted via Astro 6 Fonts API) */
+  --font-display: 'Funnel Display', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Funnel Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-pixel: 'Geist Pixel', 'Geist Mono', ui-monospace, monospace;
+
+  /* Fluid modular scale */
+  --type-ratio: 1.33;
+  --text-body: 0.9375rem; /* 15px desktop; 14px <=799px h; 16px <=639px */
+  --text-subhead: 1rem;
+  --text-control: 0.8125rem;
+
+  /* Spacing rhythm */
+  --space-section: 6rem;
+  --space-group: 3rem;
+  --space-columns: 2rem;
+  --space-cell: 1rem;
+
+  /* Radii (0px structural cards/buttons, 16px window frames only, 9999px pills) */
+  --radius-none: 0px;
+  --radius-frame: 16px;
+  --radius-pill: 9999px;
+
+  /* Easing curves (zero bouncy springs) */
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-roll: cubic-bezier(0.32, 0, 0.16, 1);
+  --ease-trace: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Z-index stack (#160 / #162) */
+  --z-content: 1;
+  --z-pinned: 20;
+  --z-prompt: 88; /* 04C / ACK-1 */
+  --z-header: 90;
+  --z-transition: 100; /* 02E overlay */
+
+  /* Shared cobalt brand anchor */
+  --lomus-cobalt-band: #0755b5;
+  --lomus-cobalt-ink: #f4f2e8;
+}
+
+/* Mono Light (paper cream) */
+:root,
+[data-theme='light'],
+[data-surface='light'] {
+  color-scheme: light;
+  --lomus-bg: #f4f2e8;
+  --lomus-surface: #faf8f1;
+  --lomus-surface-alt: #ece9dc;
+  --lomus-ink: #11151b;
+  --lomus-muted: #505863;
+  --lomus-border: rgba(17, 21, 27, 0.16);
+  --lomus-border-strong: rgba(17, 21, 27, 0.44);
+  --lomus-cobalt: #0755b5;
+  --lomus-cobalt-muted: #326daa;
+  --lomus-btn-bg: #11151b;
+  --lomus-btn-fg: #f4f2e8;
+  --lomus-accent-bg: #0755b5;
+  --lomus-accent-fg: #f4f2e8;
+  --lomus-guide: rgba(17, 21, 27, 0.2);
+  --lomus-soft-fill: rgba(17, 21, 27, 0.05);
+  --lomus-cobalt-soft: rgba(7, 85, 181, 0.1);
+  --lomus-hatch: rgba(17, 21, 27, 0.26);
+  --lomus-focus: #0755b5;
+
+  /* AA-verified syntax tokens on #ece9dc */
+  --lomus-syntax-cmd: #0755b5;
+  --lomus-syntax-flag: #5a32a3;
+  --lomus-syntax-string: #0a5c36;
+  --lomus-syntax-number: #9a3412;
+  --lomus-syntax-key: #9e1c23;
+  --lomus-syntax-comment: #505863;
+}
+
+/* Mono Dark (obsidian-blue, co-equal) */
+[data-theme='dark'],
+[data-surface='dark'] {
+  color-scheme: dark;
+  --lomus-bg: #0b0e14;
+  --lomus-surface: #121722;
+  --lomus-surface-alt: #181f2d;
+  --lomus-ink: #f4f2e8;
+  --lomus-muted: #98a3b3;
+  --lomus-border: rgba(244, 242, 232, 0.16);
+  --lomus-border-strong: rgba(244, 242, 232, 0.46); /* #162 lock */
+  --lomus-cobalt: #559bff;
+  --lomus-cobalt-muted: #6c98cc; /* #162 lock: 6.44:1 on bg, 5.50:1 on alt */
+  --lomus-btn-bg: #f4f2e8;
+  --lomus-btn-fg: #0b0e14;
+  --lomus-accent-bg: #559bff;
+  --lomus-accent-fg: #0b0e14;
+  --lomus-guide: rgba(244, 242, 232, 0.22);
+  --lomus-soft-fill: rgba(244, 242, 232, 0.055);
+  --lomus-cobalt-soft: rgba(85, 155, 255, 0.14);
+  --lomus-hatch: rgba(244, 242, 232, 0.26);
+  --lomus-focus: #559bff;
+
+  /* AA-verified syntax tokens on #181f2d */
+  --lomus-syntax-cmd: #559bff;
+  --lomus-syntax-flag: #c4b5fd;
+  --lomus-syntax-string: #6ee7b7;
+  --lomus-syntax-number: #fdba74;
+  --lomus-syntax-key: #fca5a5;
+  --lomus-syntax-comment: #98a3b3;
+}
+
+/* Cobalt Band (solid #f4f2e8 ink — never dimmed to 75%) */
+[data-surface='cobalt'] {
+  --lomus-bg: #0755b5;
+  --lomus-surface: #0755b5;
+  --lomus-surface-alt: #06499e;
+  --lomus-ink: #f4f2e8;
+  --lomus-muted: #f4f2e8;
+  --lomus-border: rgba(244, 242, 232, 0.3);
+  --lomus-border-strong: rgba(244, 242, 232, 0.72);
+  --lomus-cobalt: #f4f2e8;
+  --lomus-cobalt-muted: #f4f2e8;
+  --lomus-btn-bg: #f4f2e8;
+  --lomus-btn-fg: #0755b5;
+  --lomus-accent-bg: #f4f2e8;
+  --lomus-accent-fg: #0755b5;
+  --lomus-guide: rgba(244, 242, 232, 0.34);
+  --lomus-soft-fill: rgba(244, 242, 232, 0.12);
+  --lomus-cobalt-soft: rgba(244, 242, 232, 0.18);
+  --lomus-hatch: rgba(244, 242, 232, 0.44);
+  --lomus-focus: #f4f2e8;
+}
+
+@media (max-width: 639px) {
+  :root {
+    --type-ratio: 1.25;
+    --text-body: 1rem;
+    --text-control: 1rem;
+  }
+}
+
+/* 02E Cross-document MPA View Transitions (zero JS overhead on /docs) */
+@view-transition {
+  navigation: auto;
+}
+
+:root[data-motion='reduced']::view-transition-group(*),
+:root[data-motion='reduced']::view-transition-old(*),
+:root[data-motion='reduced']::view-transition-new(*) {
+  animation-duration: 0ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full'])::view-transition-group(*),
+  :root:not([data-motion='full'])::view-transition-old(*),
+  :root:not([data-motion='full'])::view-transition-new(*) {
+    animation-duration: 0ms !important;
+  }
+}

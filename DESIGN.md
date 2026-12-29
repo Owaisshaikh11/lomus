@@ -23,6 +23,8 @@ spacing:
 
 # Design System: Lomus Desktop TUI
 
+> **Scope:** Desktop TUI ONLY — see [`web/DESIGN.md`](web/DESIGN.md) for the website.
+
 <!-- Pre-implementation TUI seed locking visual tokens, NO_COLOR rules, grapheme truncation, breakpoints, and modal input isolation; re-run $impeccable document after ratatui widgets ship. -->
 
 ## Overview

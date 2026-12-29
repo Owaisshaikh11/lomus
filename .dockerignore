@@ -1,4 +1,5 @@
 /target/
+web/
 .git/
 .github/
 .githooks/

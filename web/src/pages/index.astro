@@ -1,0 +1,81 @@
+---
+import '../styles/site.css';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lomus — Your music, bit-exact across every device.</title>
+    <meta name="description" content="Your music, bit-exact across every device." />
+    <link rel="icon" type="image/svg+xml" href="/brand/1a-pinch-l.svg" />
+    <script is:inline>
+      (() => {
+        const root = document.documentElement;
+        try {
+          const savedTheme = localStorage.getItem('lomus-theme');
+          const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;
+          root.dataset.theme =
+            savedTheme === 'light' || savedTheme === 'dark'
+              ? savedTheme
+              : prefersDark
+                ? 'dark'
+                : 'light';
+
+          const sessionOverride = sessionStorage.getItem('lomus-motion-override');
+          const savedMotion = localStorage.getItem('lomus-motion');
+          const prefersReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+          root.dataset.motion =
+            sessionOverride === 'full'
+              ? 'full'
+              : savedMotion === 'full' || savedMotion === 'reduced'
+                ? savedMotion
+                : prefersReduced
+                  ? 'reduced'
+                  : 'full';
+        } catch {
+          root.dataset.theme = 'light';
+          root.dataset.motion = 'full';
+        }
+      })();
+    </script>
+  </head>
+  <body class="flex min-h-svh flex-col justify-between p-6 md:p-12">
+    <main class="max-w-2xl">
+      <div class="mb-6 flex items-center gap-3.5">
+        <svg
+          width="40"
+          height="40"
+          viewBox="0 0 100 100"
+          fill="currentColor"
+          aria-hidden="true"
+          style="color: var(--lomus-cobalt);"
+        >
+          <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"></path>
+          <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"></path>
+        </svg>
+        <h1 class="text-4xl font-bold tracking-tight" style="opacity: 1;">
+          Lomus
+        </h1>
+      </div>
+      <p class="mb-6 text-lg" style="color: var(--lomus-muted);">
+        Your music, bit-exact across every device.
+      </p>
+      <p class="mb-8 max-w-[65ch] text-sm" style="color: var(--lomus-muted);">
+        Workspace scaffold only (#156). Flagship showcase sections, motion spike (#155), and copy
+        deck (#158) land in follow-up tickets.
+      </p>
+      <a
+        href="/docs/"
+        class="inline-flex h-10 items-center border px-4 text-sm font-medium"
+        style="border-color: var(--lomus-border-strong); color: var(--lomus-ink);"
+      >
+        Open Documentation →
+      </a>
+    </main>
+    <footer class="pt-12 text-xs" style="color: var(--lomus-muted);">
+      © 2026 Owais Shaikh · MIT
+    </footer>
+  </body>
+</html>
