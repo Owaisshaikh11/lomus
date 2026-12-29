@@ -212,3 +212,27 @@ doctor:
     check_port "RustFS S3" 9000
 
     exit "$failed"
+
+# ---------------------------------------------------------------------------
+# Website (isolated web/ workspace — Node >= 22 + pnpm)
+# ---------------------------------------------------------------------------
+
+# Start the Astro dev server for web/
+[group('web')]
+web-dev:
+    cd "{{ justfile_directory() }}/web" && pnpm dev
+
+# Build the static website into web/dist/
+[group('web')]
+web-build:
+    cd "{{ justfile_directory() }}/web" && pnpm build
+
+# Run format check, astro check, and static build in web/
+[group('web')]
+web-check:
+    cd "{{ justfile_directory() }}/web" && pnpm check
+
+# Check for upstream updates to curated skills in web/ (read-only)
+[group('web')]
+web-skills-check:
+    cd "{{ justfile_directory() }}/web" && npx --yes skills check --json

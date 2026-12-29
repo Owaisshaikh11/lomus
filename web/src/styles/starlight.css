@@ -1,0 +1,33 @@
+@layer base, starlight, theme, components, utilities;
+
+@import '@astrojs/starlight-tailwind';
+@import './tokens.css';
+
+:root {
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+}
+
+:root[data-theme='light'] {
+  --sl-color-bg: var(--lomus-bg);
+  --sl-color-bg-nav: var(--lomus-surface);
+  --sl-color-bg-sidebar: var(--lomus-surface);
+  --sl-color-bg-inline-code: var(--lomus-surface-alt);
+  --sl-color-text: var(--lomus-ink);
+  --sl-color-text-accent: var(--lomus-cobalt);
+  --sl-color-accent: var(--lomus-cobalt);
+  --sl-color-hairline: var(--lomus-border);
+  --sl-color-hairline-light: var(--lomus-border);
+}
+
+:root[data-theme='dark'] {
+  --sl-color-bg: var(--lomus-bg);
+  --sl-color-bg-nav: var(--lomus-surface);
+  --sl-color-bg-sidebar: var(--lomus-surface);
+  --sl-color-bg-inline-code: var(--lomus-surface-alt);
+  --sl-color-text: var(--lomus-ink);
+  --sl-color-text-accent: var(--lomus-cobalt);
+  --sl-color-accent: var(--lomus-cobalt);
+  --sl-color-hairline: var(--lomus-border);
+  --sl-color-hairline-light: var(--lomus-border);
+}

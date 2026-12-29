@@ -1,3 +1,5 @@
+> **Website (`web/`):** For `web/`, launch sessions from `cwd=web/`, read `web/AGENTS.md`, and ignore root `DESIGN.md`.
+
 ## Agent skills
 
 ### Issue tracker

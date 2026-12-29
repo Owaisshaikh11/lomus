@@ -4,7 +4,11 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'web/**'
   pull_request:
+    paths-ignore:
+      - 'web/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

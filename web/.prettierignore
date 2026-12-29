@@ -1,0 +1,7 @@
+dist/
+.astro/
+.wrangler/
+node_modules/
+.agents/
+pnpm-lock.yaml
+skills-lock.json
