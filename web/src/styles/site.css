@@ -2,6 +2,7 @@
 
 @import 'tailwindcss';
 @import './tokens.css';
+@import './chrome.css';
 
 @layer base {
   html {
@@ -9,6 +10,7 @@
     color: var(--lomus-ink);
     font-family: var(--font-sans);
     font-size: 16px;
+    scroll-behavior: smooth;
   }
 
   body {
@@ -20,8 +22,712 @@
     line-height: 1.62;
   }
 
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    margin: 0;
+  }
+
   :focus-visible {
     outline: 2px solid var(--lomus-focus);
     outline-offset: 2px;
   }
+}
+
+/* ── Shared Architectural Primitives ───────────────────────────────────── */
+.band {
+  position: relative;
+  width: 100%;
+  background: var(--lomus-bg);
+  color: var(--lomus-ink);
+  border-bottom: 1px solid var(--lomus-border);
+}
+
+.band--alt {
+  background: var(--lomus-surface-alt);
+}
+
+.band--cobalt {
+  background: #0755b5;
+  color: #f4f2e8;
+  border-bottom-color: rgba(244, 242, 232, 0.34);
+}
+
+.band-inner {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 5.5rem var(--page-gutter);
+}
+
+@media (max-width: 767px) {
+  .band-inner {
+    padding: 3.5rem var(--page-gutter);
+  }
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--lomus-cobalt);
+  margin: 0 0 1rem;
+}
+
+.band--cobalt .eyebrow {
+  color: #f4f2e8;
+}
+
+.h1-display {
+  font-size: clamp(2.4rem, 5.4vw, 4.75rem);
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+  max-width: 14ch;
+  opacity: 1;
+}
+
+.h2-display {
+  font-size: clamp(1.9rem, 3.6vw, 3.1rem);
+  line-height: 1.06;
+  letter-spacing: -0.028em;
+}
+
+.lead {
+  font-size: clamp(0.95rem, 1.3vw, 1.08rem);
+  line-height: 1.58;
+  color: var(--lomus-muted);
+  max-width: 58ch;
+  margin: 1rem 0 0;
+}
+
+.band--cobalt .lead {
+  color: #f4f2e8;
+}
+
+/* Buttons (0px radius, 05D-0 crisp perimeter aesthetic) */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 2rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 0;
+  border: 1px solid var(--lomus-border-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease-settle),
+    color 180ms var(--ease-settle),
+    border-color 180ms var(--ease-settle);
+}
+
+@media (max-width: 767px) {
+  .btn {
+    min-height: 48px;
+  }
+}
+
+.btn--primary {
+  background: var(--lomus-btn-bg);
+  color: var(--lomus-btn-fg);
+  border-color: var(--lomus-btn-bg);
+}
+
+.btn--primary:hover {
+  background: var(--lomus-cobalt);
+  border-color: var(--lomus-cobalt);
+  color: var(--lomus-accent-fg);
+}
+
+.band--cobalt .btn--primary:hover {
+  background: transparent;
+  border-color: #f4f2e8;
+  color: #f4f2e8;
+}
+
+.btn--secondary {
+  background: transparent;
+  color: var(--lomus-ink);
+}
+
+.btn--secondary:hover {
+  border-color: var(--lomus-cobalt);
+  color: var(--lomus-cobalt);
+}
+
+.band--cobalt .btn--secondary:hover {
+  background: rgba(244, 242, 232, 0.14);
+  border-color: #f4f2e8;
+  color: #f4f2e8;
+}
+
+/* ── Band 1: Hero Scaffold ─────────────────────────────────────────────── */
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: 3rem;
+  align-items: end;
+}
+
+@media (max-width: 959px) {
+  .hero-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.hero-note {
+  margin-top: 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--lomus-muted);
+}
+
+.hero-fig {
+  border: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-surface);
+}
+
+.hero-fig-head,
+.hero-fig-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+}
+
+.hero-fig-head {
+  border-bottom: 1px solid var(--lomus-border);
+  color: var(--lomus-muted);
+}
+
+.hero-fig-matrix {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  padding: 20px 14px;
+  border-bottom: 1px solid var(--lomus-border);
+}
+
+.hero-cell {
+  aspect-ratio: 1;
+  border: 1px solid var(--lomus-border);
+  background: var(--lomus-soft-fill);
+}
+
+.hero-cell--accent {
+  background: var(--lomus-cobalt);
+  border-color: var(--lomus-cobalt);
+}
+
+.hero-cell--ink {
+  background: var(--lomus-ink);
+  border-color: var(--lomus-ink);
+}
+
+.hero-fig-row + .hero-fig-row {
+  border-top: 1px solid var(--lomus-border);
+}
+
+.hero-datum {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--lomus-border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--lomus-muted);
+}
+
+/* ── Band 2: How It Works Cards ────────────────────────────────────────── */
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 2.5rem;
+  border-top: 1px solid var(--lomus-border-strong);
+  border-left: 1px solid var(--lomus-border-strong);
+}
+
+@media (max-width: 767px) {
+  .cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mech-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2rem;
+  border-right: 1px solid var(--lomus-border-strong);
+  border-bottom: 1px solid var(--lomus-border-strong);
+  min-height: 220px;
+}
+
+.mech-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  opacity: 0.92;
+}
+
+.mech-card h3 {
+  font-size: 1.55rem;
+  letter-spacing: -0.02em;
+  margin-top: 0.65rem;
+}
+
+.mech-card p {
+  margin: 0.75rem 0 0;
+  max-width: 48ch;
+  line-height: 1.55;
+}
+
+.mech-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--lomus-border);
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Band 3: Sync Mode Tabs ────────────────────────────────────────────── */
+.tab-strip {
+  display: inline-flex;
+  border: 1px solid var(--lomus-border-strong);
+  margin-top: 2rem;
+}
+
+.tab-btn {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-right: 1px solid var(--lomus-border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--lomus-ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab-btn:last-child {
+  border-right: 0;
+}
+
+.tab-btn[aria-selected='true'] {
+  background: var(--lomus-ink);
+  color: var(--lomus-bg);
+}
+
+.sync-note-panel {
+  margin-top: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--lomus-border);
+  background: var(--lomus-surface);
+  max-width: 68ch;
+}
+
+.sync-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 2rem;
+  border: 1px solid var(--lomus-border);
+}
+
+@media (max-width: 767px) {
+  .sync-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sync-step {
+  padding: 1rem 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  border-right: 1px solid var(--lomus-border);
+  border-bottom: 1px solid var(--lomus-border);
+}
+
+/* ── Band 4: 16px-Radius Window Frame + Real 4+4 TUI Plates ────────────── */
+.tui-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.36fr) minmax(0, 0.64fr);
+  gap: 2.5rem;
+  align-items: start;
+  margin-top: 2.5rem;
+}
+
+@media (max-width: 1023px) {
+  .tui-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tui-tabs {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--lomus-border);
+}
+
+.tui-tab {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 1.15rem 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--lomus-border);
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    border-color 180ms var(--ease-settle),
+    background-color 180ms var(--ease-settle);
+}
+
+.tui-tab:hover {
+  background: var(--lomus-soft-fill);
+}
+
+.tui-tab[aria-selected='true'] {
+  border-left-color: var(--lomus-cobalt);
+  background: var(--lomus-surface);
+}
+
+.tui-tab-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 500;
+}
+
+.tui-tab-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--lomus-cobalt);
+}
+
+.tui-tab-cap {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.88rem;
+  color: var(--lomus-muted);
+  line-height: 1.5;
+}
+
+/* Signature 16px Archival Window Frame (135deg hatched offset backing, zero shadows) */
+.win-frame-wrap {
+  position: relative;
+  padding-right: 12px;
+  padding-bottom: 12px;
+}
+
+.win-frame-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 12px 0 0 12px;
+  border-radius: var(--radius-frame);
+  border: 1px solid var(--lomus-border-strong);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--lomus-hatch) 0,
+    var(--lomus-hatch) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+  pointer-events: none;
+}
+
+.win-frame {
+  position: relative;
+  border-radius: var(--radius-frame);
+  border: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-bg);
+  overflow: hidden;
+}
+
+.win-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--lomus-border);
+  background: var(--lomus-surface-alt);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--lomus-muted);
+}
+
+.win-dots {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.win-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-soft-fill);
+}
+
+.tui-plate-stage {
+  position: relative;
+  background: var(--lomus-bg);
+}
+
+.tui-plate-panel[hidden] {
+  display: none;
+}
+
+.tui-plate-panel img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+[data-theme='light'] .tui-img-dark {
+  display: none !important;
+}
+
+[data-theme='dark'] .tui-img-light {
+  display: none !important;
+}
+
+/* ── Band 5: Install ───────────────────────────────────────────────────── */
+.cmd-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 1.25rem;
+  padding: 14px 16px;
+  border: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-surface-alt);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-x: auto;
+}
+
+.cmd-box code {
+  white-space: nowrap;
+}
+
+.copy-btn {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--lomus-border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--lomus-ink);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  background: var(--lomus-ink);
+  color: var(--lomus-bg);
+}
+
+/* ── Band 6: Zero-JS FAQ ───────────────────────────────────────────────── */
+.faq-group {
+  margin-top: 2.5rem;
+}
+
+.faq-group-lbl {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lomus-cobalt);
+  margin-bottom: 0.75rem;
+}
+
+.faq-item {
+  border-top: 1px solid var(--lomus-border);
+}
+
+.faq-item:last-of-type {
+  border-bottom: 1px solid var(--lomus-border);
+}
+
+.faq-item summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 1.15rem 0;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item summary::after {
+  content: '+';
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--lomus-cobalt);
+}
+
+.faq-item[open] summary::after {
+  content: '−';
+}
+
+.faq-item p {
+  margin: 0 0 1.25rem;
+  max-width: 65ch;
+  color: var(--lomus-muted);
+}
+
+/* ── Band 7: Split CTA Cobalt 2/2 ──────────────────────────────────────── */
+.cta-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 3rem;
+  align-items: start;
+}
+
+@media (max-width: 959px) {
+  .cta-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bay-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 2rem;
+  border-top: 1px solid rgba(244, 242, 232, 0.34);
+  border-left: 1px solid rgba(244, 242, 232, 0.34);
+}
+
+@media (max-width: 639px) {
+  .bay-links {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bay-link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-right: 1px solid rgba(244, 242, 232, 0.34);
+  border-bottom: 1px solid rgba(244, 242, 232, 0.34);
+  color: #f4f2e8;
+  text-decoration: none;
+}
+
+.bay-link:hover {
+  background: #f4f2e8;
+  color: #0755b5;
+}
+
+.bay-link strong {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.bay-link span {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.cli-plate {
+  border-radius: var(--radius-frame);
+  border: 1px solid rgba(244, 242, 232, 0.72);
+  background: #0b0e14;
+  color: #f4f2e8;
+  overflow: hidden;
+}
+
+.cli-plate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(244, 242, 232, 0.16);
+  background: #121722;
+}
+
+.cli-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.cli-tab {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(244, 242, 232, 0.24);
+  background: transparent;
+  color: #f4f2e8;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.cli-tab[aria-selected='true'] {
+  background: #f4f2e8;
+  color: #0b0e14;
+  border-color: #f4f2e8;
+}
+
+.cli-pre {
+  margin: 0;
+  padding: 18px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  overflow-x: auto;
+}
+
+.cli-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-top: 1px solid rgba(244, 242, 232, 0.16);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #98a3b3;
 }

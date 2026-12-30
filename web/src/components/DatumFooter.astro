@@ -1,0 +1,57 @@
+---
+import { RELEASE } from '../data/release';
+
+interface Props {
+  variant?: 'cobalt' | 'mono';
+  topHref?: string;
+}
+
+const { variant = 'cobalt', topHref = '#top' } = Astro.props;
+---
+
+<div
+  class:list={['lm-datum-shell', variant === 'mono' && 'lm-datum-shell--mono']}
+  id="footerDatumShell"
+>
+  <div class="lm-datum-bar">
+    <span class="lm-legal">
+      © {RELEASE.year} {RELEASE.author} ·{' '}
+      <a href={RELEASE.licenseUrl} target="_blank" rel="noreferrer">
+        {RELEASE.license}
+      </a>
+    </span>
+
+    <div class="lm-ctrl-group">
+      <a class="lm-top-link" href={topHref}>
+        ↑ Top
+      </a>
+      <span class="lm-sync-note" id="footerSyncNote" role="status" aria-live="polite">
+        <span class="lm-sync-dot" aria-hidden="true"></span>
+        <span id="footerSyncText"></span>
+      </span>
+      <button
+        type="button"
+        class="lm-ctrl-03a"
+        id="footerMotionBtn"
+        data-motion-toggle
+        aria-pressed="false"
+        aria-label="Toggle motion mode"
+      >
+        <svg class="lm-wave-svg" viewBox="0 0 58 18" aria-hidden="true">
+          <path
+            data-wave-path="footer"
+            d="M 1 9 H 57"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="square"
+            vector-effect="non-scaling-stroke"
+          ></path>
+        </svg>
+        <span class="lm-wave-cue" data-wave-cue>
+          MOTION · LIVE
+        </span>
+      </button>
+    </div>
+  </div>
+</div>

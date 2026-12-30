@@ -1,0 +1,703 @@
+/*
+ * Lomus Website — Shared Chrome Styles (`Option A` Header, `01F-T`, Drawer, `03A` Datum, `02E` Seam)
+ * Canonical lock: `lock/162-chrome-runout-m1 @ 83665d4` + `#157` `/docs` parity.
+ * Imported by both `site.css` (/) and `starlight.css` (/docs) — zero GSAP/Lenis dependency.
+ */
+
+@media (max-width: 1023px) {
+  :root {
+    --header-h: 81px;
+    --page-gutter: 28px;
+    --spine-w: 132px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --header-h: 65px;
+    --page-gutter: 16px;
+    --spine-w: 132px;
+  }
+}
+
+@media (max-width: 639px) {
+  :root {
+    --spine-w: 52px;
+  }
+}
+
+/* ── Sticky Option A Header ─────────────────────────────────────────────── */
+.lm-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-header);
+  height: var(--header-h);
+  width: 100%;
+  background: var(--lomus-bg);
+  color: var(--lomus-ink);
+  border-bottom: 1px solid var(--lomus-border);
+  transition:
+    background-color 400ms var(--ease-settle),
+    color 400ms var(--ease-settle),
+    border-color 400ms var(--ease-settle);
+}
+
+.lm-header[data-hdr-mode='alt'] {
+  background: var(--lomus-surface-alt);
+}
+
+.lm-header[data-hdr-mode='faq'] {
+  background: var(--lomus-surface-alt);
+}
+
+[data-theme='dark'] .lm-header[data-hdr-mode='faq'] {
+  background: var(--lomus-surface);
+}
+
+.lm-header[data-hdr-mode='cobalt'] {
+  --lomus-bg: #0755b5;
+  --lomus-surface: #0755b5;
+  --lomus-surface-alt: #06499e;
+  --lomus-ink: #f4f2e8;
+  --lomus-muted: #f4f2e8;
+  --lomus-cobalt: #f4f2e8;
+  --lomus-border: rgba(244, 242, 232, 0.34);
+  --lomus-border-strong: rgba(244, 242, 232, 0.72);
+  --lomus-guide: rgba(244, 242, 232, 0.38);
+  --lomus-focus: #f4f2e8;
+  background: #0755b5;
+  color: #f4f2e8;
+  border-bottom-color: rgba(244, 242, 232, 0.34);
+}
+
+.lm-nav {
+  display: grid;
+  grid-template-columns: 164px 116px minmax(0, 1fr) auto auto auto auto;
+  align-items: stretch;
+  height: 100%;
+  width: 100%;
+}
+
+.lm-nav--docs {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+}
+
+@media (max-width: 1023px) {
+  .lm-nav {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto auto auto;
+  }
+  .lm-nav--docs {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .lm-nav,
+  .lm-nav--docs {
+    display: flex;
+    align-items: stretch;
+  }
+  .lm-brand {
+    margin-right: auto;
+  }
+}
+
+/* Brand lockup */
+.lm-brand {
+  display: flex;
+  align-items: stretch;
+  border-right: 1px solid var(--lomus-border);
+}
+
+.lm-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8.5px;
+  width: 100%;
+  padding: 0 16px 0 20px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.lm-brand-mark {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  color: currentColor;
+}
+
+.lm-header:not([data-hdr-mode='cobalt']) .lm-brand-mark {
+  color: var(--lomus-cobalt);
+}
+
+.lm-brand-wordmark {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.036em;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .lm-brand-link {
+    padding: 0 14px 0 16px;
+  }
+  .lm-brand-mark {
+    width: 24px;
+    height: 24px;
+  }
+  .lm-brand-wordmark {
+    font-size: 21px;
+  }
+}
+
+/* `/` Band index cell (`280px` seam = 164 + 116) */
+.lm-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 96px;
+  padding: 0 12px;
+  border-right: 1px solid var(--lomus-border);
+  font-family: var(--font-pixel);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lm-index-code {
+  color: var(--lomus-cobalt);
+}
+
+/* `/` Vernier tick rail */
+.lm-rail {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0 18px;
+  overflow: hidden;
+}
+
+.lm-tick {
+  position: relative;
+  width: 1px;
+  height: 6px;
+  background: var(--lomus-border-strong);
+  transition: background-color 240ms var(--ease-settle);
+}
+
+.lm-tick--major {
+  height: 10px;
+}
+
+.lm-tick.is-current {
+  width: 2px;
+  background: var(--lomus-cobalt);
+}
+
+.lm-tick-lbl {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1;
+  color: var(--lomus-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lm-vernier {
+  position: absolute;
+  left: 18px;
+  bottom: 0;
+  width: 2px;
+  height: 11px;
+  background: var(--lomus-cobalt);
+  transform: translateX(0);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.lm-mobile-progress {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--lomus-cobalt);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  .lm-index,
+  .lm-rail {
+    display: none;
+  }
+  .lm-mobile-progress {
+    display: block;
+  }
+}
+
+/* `/docs` centered search slot */
+.lm-docs-search-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .lm-docs-search-slot {
+    justify-content: flex-end;
+    padding: 0 8px;
+  }
+}
+
+/* Right nav links */
+.lm-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 20px;
+  border-left: 1px solid var(--lomus-border);
+  color: inherit;
+  text-decoration: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 180ms var(--ease-settle),
+    color 180ms var(--ease-settle);
+}
+
+.lm-link:hover,
+.lm-link:focus-visible {
+  background: var(--lomus-ink);
+  color: var(--lomus-bg);
+}
+
+.lm-header[data-hdr-mode='cobalt'] .lm-link:hover,
+.lm-header[data-hdr-mode='cobalt'] .lm-link:focus-visible {
+  background: #f4f2e8;
+  color: #0755b5;
+}
+
+.lm-link.is-active {
+  box-shadow: inset 0 -2px 0 var(--lomus-cobalt);
+}
+
+@media (max-width: 1023px) {
+  .lm-link {
+    padding: 0 14px;
+  }
+}
+
+@media (max-width: 767px) {
+  .lm-desktop-only {
+    display: none !important;
+  }
+}
+
+/* 01F-T Braided Bus Rocker */
+.lm-toggle-cell {
+  display: flex;
+  align-items: center;
+  padding: 0 20px 0 12px;
+  border-left: 1px solid var(--lomus-border);
+}
+
+.lm-tg-01f {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 36px;
+  min-width: 98px;
+  padding: 0 7px;
+  border: 1px solid var(--lomus-border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    transform 90ms var(--ease-settle),
+    border-color 180ms var(--ease-settle);
+}
+
+.lm-tg-01f:active {
+  transform: scale(0.975);
+}
+
+.lm-tg-chip {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  padding: 3px 5px;
+  color: var(--lomus-muted);
+  transition:
+    background-color 240ms var(--ease-settle),
+    color 240ms var(--ease-settle);
+}
+
+[data-theme='light'] .lm-tg-chip[data-chip='light'],
+[data-theme='dark'] .lm-tg-chip[data-chip='dark'] {
+  background: var(--lomus-ink);
+  color: var(--lomus-bg);
+}
+
+.lm-header[data-hdr-mode='cobalt'] [data-theme='light'] .lm-tg-chip[data-chip='light'],
+.lm-header[data-hdr-mode='cobalt'] [data-theme='dark'] .lm-tg-chip[data-chip='dark'],
+.lm-drawer[data-hdr-mode='cobalt'] [data-theme='light'] .lm-tg-chip[data-chip='light'],
+.lm-drawer[data-hdr-mode='cobalt'] [data-theme='dark'] .lm-tg-chip[data-chip='dark'] {
+  background: #f4f2e8;
+  color: #0755b5;
+}
+
+.lm-tg-svg {
+  width: 30px;
+  height: 22px;
+  flex: none;
+  overflow: visible;
+}
+
+.lm-tg-preview {
+  opacity: 0;
+  transition: opacity 180ms var(--ease-settle);
+}
+
+.lm-tg-01f:hover .lm-tg-preview,
+.lm-tg-01f:focus-visible .lm-tg-preview {
+  opacity: 0.55;
+}
+
+.lm-tg-node {
+  cx: 6px;
+  cy: 6px;
+  transition:
+    cx 300ms var(--ease-settle),
+    cy 300ms var(--ease-settle);
+}
+
+[data-theme='dark'] .lm-tg-node {
+  cx: 24px;
+  cy: 16px;
+}
+
+/* Mobile MENU / CLOSE button */
+.lm-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 88px;
+  height: 100%;
+  padding: 0 14px;
+  border: 0;
+  border-left: 1px solid var(--lomus-border);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.lm-menu-btn[aria-expanded='true'] {
+  background: var(--lomus-ink);
+  color: var(--lomus-bg);
+}
+
+.lm-header[data-hdr-mode='cobalt'] .lm-menu-btn[aria-expanded='true'] {
+  background: #f4f2e8;
+  color: #0755b5;
+}
+
+.lm-menu-glyph {
+  font-size: 13px;
+  line-height: 1;
+}
+
+@media (max-width: 767px) {
+  .lm-menu-btn {
+    display: inline-flex;
+  }
+}
+
+/* Mobile Drawer (zero blur/glass — solid surface) */
+.lm-drawer-backdrop {
+  position: fixed;
+  inset: var(--header-h) 0 0 0;
+  z-index: 87;
+  background: rgba(11, 14, 20, 0.52);
+}
+
+.lm-drawer {
+  position: fixed;
+  top: var(--header-h);
+  left: 0;
+  right: 0;
+  z-index: 89;
+  background: var(--lomus-bg);
+  color: var(--lomus-ink);
+  border-bottom: 1px solid var(--lomus-border-strong);
+}
+
+.lm-drawer[data-hdr-mode='cobalt'] {
+  --lomus-ink: #f4f2e8;
+  --lomus-muted: #f4f2e8;
+  --lomus-cobalt: #f4f2e8;
+  --lomus-border: rgba(244, 242, 232, 0.34);
+  --lomus-border-strong: rgba(244, 242, 232, 0.72);
+  background: #0755b5;
+  color: #f4f2e8;
+}
+
+.lm-drawer-links {
+  display: flex;
+  flex-direction: column;
+}
+
+.lm-drawer-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--lomus-border);
+  color: inherit;
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  min-height: 48px;
+}
+
+.lm-drawer-links a.is-active {
+  border-left: 3px solid var(--lomus-cobalt);
+}
+
+.lm-drawer-code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--lomus-muted);
+}
+
+.lm-drawer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--lomus-border);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lm-drawer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--lomus-muted);
+}
+
+/* ── 03A Slim Footer Datum Bar ──────────────────────────────────────────── */
+.lm-datum-shell {
+  width: 100%;
+  background: #0755b5;
+  color: #f4f2e8;
+  border-top: 1px solid rgba(244, 242, 232, 0.34);
+}
+
+.lm-datum-shell--mono {
+  background: var(--lomus-bg);
+  color: var(--lomus-ink);
+  border-top: 1px solid var(--lomus-border);
+}
+
+.lm-datum-shell.is-synced {
+  border-top-color: #f4f2e8;
+}
+
+.lm-datum-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px var(--page-gutter) 20px;
+}
+
+@media (max-width: 767px) {
+  .lm-datum-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px var(--page-gutter) 14px;
+  }
+}
+
+.lm-legal {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: inherit;
+}
+
+.lm-legal a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lm-ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+@media (max-width: 767px) {
+  .lm-ctrl-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+.lm-top-link {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: inherit;
+  text-decoration: none;
+  padding: 4px 6px;
+}
+
+.lm-top-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lm-sync-note {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+}
+
+.lm-datum-shell.is-synced .lm-sync-note {
+  display: inline-flex;
+}
+
+.lm-sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+.lm-ctrl-03a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    border-color 180ms var(--ease-settle),
+    background-color 180ms var(--ease-settle);
+}
+
+.lm-ctrl-03a:hover,
+.lm-ctrl-03a:focus-visible {
+  border-color: rgba(244, 242, 232, 0.72);
+  background: rgba(244, 242, 232, 0.12);
+}
+
+.lm-datum-shell--mono .lm-ctrl-03a:hover,
+.lm-datum-shell--mono .lm-ctrl-03a:focus-visible {
+  border-color: var(--lomus-border-strong);
+  background: var(--lomus-soft-fill);
+}
+
+.lm-wave-svg {
+  width: 52px;
+  height: 18px;
+  flex: none;
+}
+
+.lm-wave-cue {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ── 02E Pinch-Seam Split View Transition Overlay ───────────────────────── */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  display: block;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+#vtOverlayLayer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-transition);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.vt-seam-edge {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--lomus-cobalt);
+  will-change: transform, opacity;
+}
+
+/* Reduced motion clamp */
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}

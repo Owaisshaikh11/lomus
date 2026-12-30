@@ -1,0 +1,43 @@
+---
+import { Font } from 'astro:assets';
+---
+
+<Font cssVariable="--font-display-src" preload={[{ weight: 500 }, { weight: 700 }]} />
+<Font cssVariable="--font-sans-src" preload />
+<Font cssVariable="--font-mono-src" />
+<Font cssVariable="--font-pixel-src" />
+
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    try {
+      const savedTheme = localStorage.getItem('lomus-theme');
+      const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;
+      const theme =
+        savedTheme === 'light' || savedTheme === 'dark'
+          ? savedTheme
+          : prefersDark
+            ? 'dark'
+            : 'light';
+      root.dataset.theme = theme;
+      root.dataset.surface = theme;
+      localStorage.setItem('starlight-theme', theme);
+
+      const sessionOverride = sessionStorage.getItem('lomus-motion-override');
+      const savedMotion = localStorage.getItem('lomus-motion');
+      const prefersReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      root.dataset.motion =
+        sessionOverride === 'full'
+          ? 'full'
+          : savedMotion === 'full' || savedMotion === 'reduced'
+            ? savedMotion
+            : prefersReduced
+              ? 'reduced'
+              : 'full';
+    } catch {
+      root.dataset.theme = 'light';
+      root.dataset.surface = 'light';
+      root.dataset.motion = 'full';
+    }
+  })();
+</script>

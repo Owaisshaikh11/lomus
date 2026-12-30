@@ -2,32 +2,104 @@
 
 @import '@astrojs/starlight-tailwind';
 @import './tokens.css';
+@import './chrome.css';
 
 :root {
   --sl-font: var(--font-sans);
   --sl-font-mono: var(--font-mono);
+  --sl-nav-height: var(--header-h);
 }
 
 :root[data-theme='light'] {
   --sl-color-bg: var(--lomus-bg);
-  --sl-color-bg-nav: var(--lomus-surface);
+  --sl-color-bg-nav: var(--lomus-bg);
   --sl-color-bg-sidebar: var(--lomus-surface);
   --sl-color-bg-inline-code: var(--lomus-surface-alt);
   --sl-color-text: var(--lomus-ink);
   --sl-color-text-accent: var(--lomus-cobalt);
   --sl-color-accent: var(--lomus-cobalt);
+  --sl-color-accent-high: var(--lomus-cobalt);
+  --sl-color-accent-low: var(--lomus-cobalt-soft);
   --sl-color-hairline: var(--lomus-border);
   --sl-color-hairline-light: var(--lomus-border);
 }
 
 :root[data-theme='dark'] {
   --sl-color-bg: var(--lomus-bg);
-  --sl-color-bg-nav: var(--lomus-surface);
+  --sl-color-bg-nav: var(--lomus-bg);
   --sl-color-bg-sidebar: var(--lomus-surface);
   --sl-color-bg-inline-code: var(--lomus-surface-alt);
   --sl-color-text: var(--lomus-ink);
   --sl-color-text-accent: var(--lomus-cobalt);
   --sl-color-accent: var(--lomus-cobalt);
+  --sl-color-accent-high: var(--lomus-cobalt);
+  --sl-color-accent-low: var(--lomus-cobalt-soft);
   --sl-color-hairline: var(--lomus-border);
   --sl-color-hairline-light: var(--lomus-border);
+}
+
+/* Sharp Archival Hi-Fi sidebar active link (0px radius, cobalt left rule) */
+.sidebar-content a[aria-current='page'] {
+  border-radius: 0;
+  background: var(--lomus-cobalt-soft);
+  color: var(--lomus-cobalt);
+  border-left: 2px solid var(--lomus-cobalt);
+  font-weight: 500;
+}
+
+/* Ensure Starlight's flex spacer fills cleanly on mobile */
+@media (max-width: 767px) {
+  .lm-nav--docs .lm-docs-search-slot {
+    flex: 1 1 auto;
+  }
+}
+
+/* Override Starlight's padded .header wrapper so Option A chrome sits flush full-bleed */
+header.header {
+  padding: 0 !important;
+  height: var(--header-h) !important;
+  border-bottom: 0 !important;
+  background: transparent !important;
+}
+
+header.header .lm-header {
+  position: relative;
+  width: 100%;
+  height: var(--header-h);
+}
+
+/* Compact centered search trigger inside Option A rail */
+.lm-docs-search-slot site-search {
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  max-width: 280px;
+}
+
+.lm-docs-search-slot button[data-open-modal] {
+  width: 100%;
+  height: 32px;
+  border-radius: 0;
+  border: 1px solid var(--lomus-border-strong);
+  background: transparent;
+  color: var(--lomus-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+@media (max-width: 767px) {
+  .lm-docs-search-slot site-search {
+    width: auto;
+  }
+  .lm-docs-search-slot button[data-open-modal] {
+    border-color: var(--lomus-border);
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* Keep focus rings locked to cobalt */
+:focus-visible {
+  outline: 2px solid var(--lomus-focus);
+  outline-offset: 2px;
 }

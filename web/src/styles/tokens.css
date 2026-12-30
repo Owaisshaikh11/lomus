@@ -7,10 +7,15 @@
 
 :root {
   /* Option A — Cohesive Funnel (SIL OFL-1.1; self-hosted via Astro 6 Fonts API) */
-  --font-display: 'Funnel Display', system-ui, -apple-system, sans-serif;
-  --font-sans: 'Funnel Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
-  --font-pixel: 'Geist Pixel', 'Geist Mono', ui-monospace, monospace;
+  --font-display: var(--font-display-src, 'Funnel Display', system-ui, -apple-system, sans-serif);
+  --font-sans: var(--font-sans-src, 'Funnel Sans', system-ui, -apple-system, sans-serif);
+  --font-mono: var(--font-mono-src, 'Geist Mono', ui-monospace, SFMono-Regular, monospace);
+  --font-pixel: var(--font-pixel-src, 'Geist Pixel', 'Geist Mono', ui-monospace, monospace);
+
+  /* Chrome dimensions (#162) */
+  --header-h: 49px;
+  --page-gutter: 44px;
+  --spine-w: 280px;
 
   /* Fluid modular scale */
   --type-ratio: 1.33;

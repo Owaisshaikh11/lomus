@@ -1,0 +1,93 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import { RELEASE } from '../../data/release';
+import PinchLMark from '../PinchLMark.astro';
+import ThemeToggle from '../ThemeToggle.astro';
+---
+
+<header class="lm-header" data-hdr-mode="mono">
+  <nav class="lm-nav lm-nav--docs" aria-label="Documentation navigation">
+    <div class="lm-brand">
+      <a href="/#top" class="lm-brand-link" aria-label="Lomus home">
+        <PinchLMark />
+        <span class="lm-brand-wordmark">Lomus</span>
+      </a>
+    </div>
+
+    <div class="lm-docs-search-slot">
+      <Search />
+    </div>
+
+    <a href="/docs/" class="lm-link lm-desktop-only is-active" aria-current="page">
+      Docs
+    </a>
+    <a href={RELEASE.releaseUrl} target="_blank" rel="noreferrer" class="lm-link lm-desktop-only">
+      Releases
+    </a>
+    <a href={RELEASE.repoUrl} target="_blank" rel="noreferrer" class="lm-link lm-desktop-only">
+      GitHub
+    </a>
+
+    <div class="lm-toggle-cell lm-desktop-only">
+      <ThemeToggle id="docsHeaderThemeBtn" />
+    </div>
+
+    <button
+      type="button"
+      class="lm-menu-btn"
+      data-menu-toggle
+      aria-expanded="false"
+      aria-controls="mobileDrawer"
+    >
+      <span class="lm-menu-glyph" data-menu-glyph aria-hidden="true">
+        =
+      </span>
+      <span data-menu-label>MENU</span>
+    </button>
+  </nav>
+</header>
+
+<div class="lm-drawer-backdrop" data-drawer-backdrop hidden></div>
+<nav id="mobileDrawer" class="lm-drawer" data-mobile-drawer aria-label="Mobile menu" hidden>
+  <div class="lm-drawer-links">
+    <a href="/#top">
+      <span>Overview</span>
+      <span class="lm-drawer-code">01</span>
+    </a>
+    <a href="/#how-it-works">
+      <span>How it works</span>
+      <span class="lm-drawer-code">02</span>
+    </a>
+    <a href="/docs/" class="is-active" aria-current="page">
+      <span>Docs</span>
+      <span class="lm-drawer-code">GUIDE</span>
+    </a>
+    <a href={RELEASE.releaseUrl} target="_blank" rel="noreferrer">
+      <span>Releases · {RELEASE.version}</span>
+      <span class="lm-drawer-code">↗</span>
+    </a>
+    <a href={RELEASE.repoUrl} target="_blank" rel="noreferrer">
+      <span>GitHub</span>
+      <span class="lm-drawer-code">↗</span>
+    </a>
+    <a href="/#get-lomus">
+      <span>Get Lomus</span>
+      <span class="lm-drawer-code">07</span>
+    </a>
+  </div>
+  <div class="lm-drawer-controls">
+    <span>THEME</span>
+    <ThemeToggle id="docsDrawerThemeBtn" />
+  </div>
+  <div class="lm-drawer-meta">
+    <span>
+      {RELEASE.license} · {RELEASE.version}
+    </span>
+    <span>Android · Planned</span>
+  </div>
+</nav>
+
+<script>
+  import { initChrome } from '../../lib/chrome';
+  initChrome();
+</script>

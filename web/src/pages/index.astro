@@ -1,5 +1,51 @@
 ---
+import { Picture } from 'astro:assets';
 import '../styles/site.css';
+import HeadInit from '../components/HeadInit.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import DatumFooter from '../components/DatumFooter.astro';
+import {
+  FAQ_GROUPS,
+  GET_LOMUS_COPY,
+  HERO_COPY,
+  HOW_IT_WORKS_COPY,
+  INSTALL_COPY,
+  SYNC_COPY,
+  TUI_COPY,
+} from '../data/copy';
+import { RELEASE } from '../data/release';
+
+import libraryDark from '../assets/tui/library-dark.png';
+import libraryLight from '../assets/tui/library-light.png';
+import syncDark from '../assets/tui/sync-dark.png';
+import syncLight from '../assets/tui/sync-light.png';
+import hygieneDark from '../assets/tui/hygiene-dark.png';
+import hygieneLight from '../assets/tui/hygiene-light.png';
+import devicesDark from '../assets/tui/devices-dark.png';
+import devicesLight from '../assets/tui/devices-light.png';
+
+const tuiPlates = {
+  library: {
+    dark: libraryDark,
+    light: libraryLight,
+    alt: 'Lomus TUI Library tab showing playlists, tracks, and track inspector',
+  },
+  sync: {
+    dark: syncDark,
+    light: syncLight,
+    alt: 'Lomus TUI Sync tab showing workstation and laptop sync status and auto mode controls',
+  },
+  hygiene: {
+    dark: hygieneDark,
+    light: hygieneLight,
+    alt: 'Lomus TUI Hygiene tab showing a side-by-side genre conflict diff',
+  },
+  devices: {
+    dark: devicesDark,
+    light: devicesLight,
+    alt: 'Lomus TUI Devices tab with an example pairing QR modal for music.example.com',
+  },
+} as const;
 ---
 
 <!doctype html>
@@ -7,75 +53,465 @@ import '../styles/site.css';
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lomus — Your music, bit-exact across every device.</title>
-    <meta name="description" content="Your music, bit-exact across every device." />
+    <title>Lomus — {HERO_COPY.h1}</title>
+    <meta name="description" content={HERO_COPY.subhead} />
     <link rel="icon" type="image/svg+xml" href="/brand/1a-pinch-l.svg" />
-    <script is:inline>
-      (() => {
-        const root = document.documentElement;
-        try {
-          const savedTheme = localStorage.getItem('lomus-theme');
-          const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;
-          root.dataset.theme =
-            savedTheme === 'light' || savedTheme === 'dark'
-              ? savedTheme
-              : prefersDark
-                ? 'dark'
-                : 'light';
-
-          const sessionOverride = sessionStorage.getItem('lomus-motion-override');
-          const savedMotion = localStorage.getItem('lomus-motion');
-          const prefersReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-          root.dataset.motion =
-            sessionOverride === 'full'
-              ? 'full'
-              : savedMotion === 'full' || savedMotion === 'reduced'
-                ? savedMotion
-                : prefersReduced
-                  ? 'reduced'
-                  : 'full';
-        } catch {
-          root.dataset.theme = 'light';
-          root.dataset.motion = 'full';
-        }
-      })();
-    </script>
+    <HeadInit />
   </head>
-  <body class="flex min-h-svh flex-col justify-between p-6 md:p-12">
-    <main class="max-w-2xl">
-      <div class="mb-6 flex items-center gap-3.5">
-        <svg
-          width="40"
-          height="40"
-          viewBox="0 0 100 100"
-          fill="currentColor"
-          aria-hidden="true"
-          style="color: var(--lomus-cobalt);"
-        >
-          <path d="M 19 13 L 27 13 A 8 8 0 0 1 35 21 L 35 46 C 35 55 40 57 44.5 52 C 48 48.2 51.2 46.5 55 46.5 A 5 5 0 0 1 60 51.5 L 60 62 A 26 26 0 0 1 34 88 L 24 88 A 13 13 0 0 1 11 75 L 11 21 A 8 8 0 0 1 19 13 Z"></path>
-          <path d="M 60 62 L 82 62 A 7 7 0 0 1 89 69 L 89 81 A 7 7 0 0 1 82 88 L 67 88 A 7 7 0 0 1 60 81 L 60 62 Z"></path>
-        </svg>
-        <h1 class="text-4xl font-bold tracking-tight" style="opacity: 1;">
-          Lomus
-        </h1>
-      </div>
-      <p class="mb-6 text-lg" style="color: var(--lomus-muted);">
-        Your music, bit-exact across every device.
-      </p>
-      <p class="mb-8 max-w-[65ch] text-sm" style="color: var(--lomus-muted);">
-        Workspace scaffold only (#156). Flagship showcase sections, motion spike (#155), and copy
-        deck (#158) land in follow-up tickets.
-      </p>
-      <a
-        href="/docs/"
-        class="inline-flex h-10 items-center border px-4 text-sm font-medium"
-        style="border-color: var(--lomus-border-strong); color: var(--lomus-ink);"
+  <body>
+    <SiteHeader />
+
+    <main>
+      <!-- Band 1: Hero (#top) -->
+      <section
+        id="top"
+        class="band"
+        data-section-polarity="mono"
+        data-band-code="01"
+        data-band-label="TOP"
       >
-        Open Documentation →
-      </a>
+        <div class="band-inner">
+          <div class="hero-grid">
+            <div>
+              <p class="eyebrow">{HERO_COPY.eyebrow}</p>
+              <h1 class="h1-display">{HERO_COPY.h1}</h1>
+              <p class="lead">{HERO_COPY.subhead}</p>
+              <div class="btn-row">
+                <a class="btn btn--primary" href={HERO_COPY.primaryCta.href}>
+                  {HERO_COPY.primaryCta.label}
+                </a>
+                <a class="btn btn--secondary" href={HERO_COPY.secondaryCta.href}>
+                  {HERO_COPY.secondaryCta.label}
+                </a>
+              </div>
+              <p class="hero-note">{HERO_COPY.platformNote}</p>
+            </div>
+
+            <div class="hero-fig" aria-label={HERO_COPY.figHead}>
+              <div class="hero-fig-head">
+                <span>{HERO_COPY.figHead}</span>
+                <span>{HERO_COPY.figSize}</span>
+              </div>
+              <div class="hero-fig-matrix" aria-hidden="true">
+                {Array.from({ length: 18 }).map((_, i) => (
+                  <span
+                    class:list={[
+                      'hero-cell',
+                      (i === 2 || i === 9) && 'hero-cell--accent',
+                      (i === 7 || i === 15) && 'hero-cell--ink',
+                    ]}
+                  />
+                ))}
+              </div>
+              {HERO_COPY.figMeta.map((row) => (
+                <div class="hero-fig-row">
+                  <span>{row.key}</span>
+                  <span>{row.value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div class="hero-datum">
+            <span>{HERO_COPY.datumLeft}</span>
+            <span id="heroScrollPct">00%</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 2: How It Works (Cobalt 1/2) -->
+      <section
+        id="how-it-works"
+        class="band band--cobalt"
+        data-surface="cobalt"
+        data-section-polarity="cobalt"
+        data-band-code="02"
+        data-band-label="HIW"
+      >
+        <div class="band-inner">
+          <p class="eyebrow">{HOW_IT_WORKS_COPY.eyebrow}</p>
+          <h2 class="h2-display">{HOW_IT_WORKS_COPY.h2}</h2>
+          <p class="lead">{HOW_IT_WORKS_COPY.lead}</p>
+          <div class="cards-grid">
+            {HOW_IT_WORKS_COPY.cards.map((card) => (
+              <article class="mech-card">
+                <div>
+                  <div class="mech-kicker">{card.kicker}</div>
+                  <h3>{card.title}</h3>
+                  <p>{card.body}</p>
+                </div>
+                <div class="mech-foot">
+                  <span>{card.index}</span>
+                  <span>{card.tag}</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 3: Sync Relay (#sync) -->
+      <section
+        id="sync"
+        class="band"
+        data-section-polarity="mono"
+        data-band-code="03"
+        data-band-label="SYN"
+      >
+        <div class="band-inner">
+          <p class="eyebrow">{SYNC_COPY.eyebrow}</p>
+          <h2 class="h2-display">{SYNC_COPY.h2}</h2>
+          <p class="lead">{SYNC_COPY.lead}</p>
+
+          <div class="tab-strip" role="tablist" aria-label="Sync mode">
+            {SYNC_COPY.modes.map((m, idx) => (
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
+                data-sync-tab={m.id}
+                aria-selected={idx === 0 ? 'true' : 'false'}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {SYNC_COPY.modes.map((m, idx) => (
+            <p class="sync-note-panel" data-sync-panel={m.id} hidden={idx !== 0}>
+              {m.description}
+            </p>
+          ))}
+
+          <div class="sync-steps">
+            {SYNC_COPY.steps.map((s) => (
+              <div class="sync-step">{s}</div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 4: Desktop TUI — Real 4+4 Archival Hi-Fi Plates (#tui) -->
+      <section
+        id="tui"
+        class="band band--alt"
+        data-section-polarity="alt"
+        data-band-code="04"
+        data-band-label="TUI"
+      >
+        <div class="band-inner">
+          <p class="eyebrow">{TUI_COPY.eyebrow}</p>
+          <h2 class="h2-display">{TUI_COPY.h2}</h2>
+          <p class="lead">{TUI_COPY.note}</p>
+
+          <div class="tui-layout">
+            <div class="tui-tabs" role="tablist" aria-label="Desktop TUI views">
+              {TUI_COPY.steps.map((step, idx) => (
+                <button
+                  type="button"
+                  role="tab"
+                  class="tui-tab"
+                  data-tui-tab={step.id}
+                  aria-selected={idx === 0 ? 'true' : 'false'}
+                >
+                  <span class="tui-tab-title">
+                    <span class="tui-tab-key">{step.key}</span>
+                    <span>{step.label}</span>
+                  </span>
+                  <span class="tui-tab-cap">{step.caption}</span>
+                </button>
+              ))}
+            </div>
+
+            <div class="win-frame-wrap">
+              <div class="win-frame">
+                <div class="win-chrome">
+                  <span class="win-dots" aria-hidden="true">
+                    <span class="win-dot"></span>
+                    <span class="win-dot"></span>
+                    <span class="win-dot"></span>
+                  </span>
+                  <span id="tuiPlateLabel">lomus tui · 120×34 · [1] Library</span>
+                  <span>ARCHIVAL HI-FI</span>
+                </div>
+                <div class="tui-plate-stage">
+                  {TUI_COPY.steps.map((step, idx) => {
+                    const p = tuiPlates[step.id];
+                    return (
+                      <div class="tui-plate-panel" data-tui-panel={step.id} hidden={idx !== 0}>
+                        <Picture
+                          src={p.dark}
+                          formats={['avif', 'webp']}
+                          alt={p.alt}
+                          widths={[1028]}
+                          sizes="(max-width: 1023px) 100vw, 60vw"
+                          loading={idx === 0 ? 'eager' : 'lazy'}
+                          class="tui-img-dark"
+                        />
+                        <Picture
+                          src={p.light}
+                          formats={['avif', 'webp']}
+                          alt={p.alt}
+                          widths={[1028]}
+                          sizes="(max-width: 1023px) 100vw, 60vw"
+                          loading={idx === 0 ? 'eager' : 'lazy'}
+                          class="tui-img-light"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 5: Install (#install) -->
+      <section
+        id="install"
+        class="band"
+        data-section-polarity="mono"
+        data-band-code="05"
+        data-band-label="INS"
+      >
+        <div class="band-inner">
+          <p class="eyebrow">{INSTALL_COPY.eyebrow}</p>
+          <h2 class="h2-display">{INSTALL_COPY.h2}</h2>
+          <p class="lead">{INSTALL_COPY.lead}</p>
+
+          <div class="tab-strip" role="tablist" aria-label="Operating system">
+            <button
+              type="button"
+              role="tab"
+              class="tab-btn"
+              data-os-tab="linux"
+              aria-selected="true"
+            >
+              {RELEASE.install.linux.label}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="tab-btn"
+              data-os-tab="windows"
+              aria-selected="false"
+            >
+              {RELEASE.install.windows.label}
+            </button>
+          </div>
+
+          <div class="cmd-box" data-os-panel="linux">
+            <code>{RELEASE.install.linux.command}</code>
+            <button type="button" class="copy-btn" data-copy={RELEASE.install.linux.command}>
+              COPY
+            </button>
+          </div>
+          <div class="cmd-box" data-os-panel="windows" hidden>
+            <code>{RELEASE.install.windows.command}</code>
+            <button type="button" class="copy-btn" data-copy={RELEASE.install.windows.command}>
+              COPY
+            </button>
+          </div>
+
+          <p class="hero-note">
+            {INSTALL_COPY.meta} ·{' '}
+            <a href={RELEASE.releaseUrl} target="_blank" rel="noreferrer">
+              Releases
+            </a>{' '}
+            ·{' '}
+            <a href={RELEASE.repoUrl} target="_blank" rel="noreferrer">
+              Source · {RELEASE.license}
+            </a>
+          </p>
+        </div>
+      </section>
+
+      <!-- Band 6: FAQ (#faq — zero-JS <details>) -->
+      <section
+        id="faq"
+        class="band band--alt"
+        data-section-polarity="faq"
+        data-band-code="06"
+        data-band-label="FAQ"
+      >
+        <div class="band-inner">
+          <p class="eyebrow">06 · REFERENCE</p>
+          <h2 class="h2-display">Common questions</h2>
+          {FAQ_GROUPS.map((group) => (
+            <div class="faq-group">
+              <div class="faq-group-lbl">{group.label}</div>
+              {group.items.map((item) => (
+                <details class="faq-item" name="lomus-faq">
+                  <summary>{item.q}</summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <!-- Band 7: Split CTA Cobalt 2/2 (#get-lomus) -->
+      <section
+        id="get-lomus"
+        class="band band--cobalt"
+        data-surface="cobalt"
+        data-section-polarity="cobalt"
+        data-band-code="07"
+        data-band-label="GET"
+      >
+        <div class="band-inner">
+          <div class="cta-grid">
+            <div>
+              <p class="eyebrow">{GET_LOMUS_COPY.eyebrow}</p>
+              <h2 class="h2-display">{GET_LOMUS_COPY.h2}</h2>
+              <p class="lead">{GET_LOMUS_COPY.body}</p>
+              <div class="btn-row">
+                <a class="btn btn--primary" href={GET_LOMUS_COPY.primaryCta.href}>
+                  {GET_LOMUS_COPY.primaryCta.label}
+                </a>
+                <a class="btn btn--secondary" href={GET_LOMUS_COPY.secondaryCta.href}>
+                  {GET_LOMUS_COPY.secondaryCta.label}
+                </a>
+              </div>
+              <p class="hero-note" style="color: #f4f2e8;">
+                PLATFORMS | {GET_LOMUS_COPY.platforms}
+              </p>
+              <div class="bay-links">
+                {GET_LOMUS_COPY.bays.map((b) => (
+                  <a
+                    class="bay-link"
+                    href={b.href}
+                    target={b.external ? '_blank' : undefined}
+                    rel={b.external ? 'noreferrer' : undefined}
+                  >
+                    <strong>{b.label}</strong>
+                    <span>{b.sub} ↗</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+
+            <div class="cli-plate">
+              <div class="cli-plate-head">
+                <div class="cli-tabs" role="tablist" aria-label="CLI examples">
+                  {GET_LOMUS_COPY.cliTabs.map((tab, idx) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      class="cli-tab"
+                      data-cli-tab={tab.id}
+                      aria-selected={idx === 0 ? 'true' : 'false'}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  class="copy-btn"
+                  style="color: #f4f2e8; border-color: rgba(244, 242, 232, 0.3);"
+                  id="cliCopyBtn"
+                  data-copy={GET_LOMUS_COPY.cliTabs[0].copyText}
+                >
+                  COPY
+                </button>
+              </div>
+              {GET_LOMUS_COPY.cliTabs.map((tab, idx) => (
+                <div data-cli-panel={tab.id} hidden={idx !== 0}>
+                  <pre class="cli-pre"><code>{tab.lines}</code></pre>
+                  <div class="cli-foot">
+                    <span>{tab.foot}</span>
+                    <span>
+                      {RELEASE.license} · {RELEASE.version}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
-    <footer class="pt-12 text-xs" style="color: var(--lomus-muted);">
-      © 2026 Owais Shaikh · MIT
+
+    <!-- Footer Datum (M1 Pressing-Plate poster lands in Slice 3 / #167) -->
+    <footer id="colophon" data-section-polarity="cobalt" data-band-code="08" data-band-label="COL">
+      <DatumFooter variant="cobalt" topHref="#top" />
     </footer>
+
+    <script>
+      import { initChrome } from '../lib/chrome';
+      initChrome();
+
+      function wireTabs(tabAttr: string, panelAttr: string, onSelect?: (id: string) => void) {
+        const tabs = document.querySelectorAll<HTMLButtonElement>(`[${tabAttr}]`);
+        const panels = document.querySelectorAll<HTMLElement>(`[${panelAttr}]`);
+        tabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            const id = tab.getAttribute(tabAttr) || '';
+            tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+            panels.forEach((p) => {
+              p.hidden = p.getAttribute(panelAttr) !== id;
+            });
+            onSelect?.(id);
+          });
+        });
+      }
+
+      wireTabs('data-sync-tab', 'data-sync-panel');
+      wireTabs('data-os-tab', 'data-os-panel');
+      wireTabs('data-cli-tab', 'data-cli-panel', (id) => {
+        const copyBtn = document.getElementById('cliCopyBtn');
+        const map: Record<string, string> = {
+          linux:
+            "curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.sh | sh",
+          windows:
+            'irm https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.ps1 | iex',
+          sync: 'lomus sync --yes && lomus devices list',
+        };
+        if (copyBtn && map[id]) copyBtn.setAttribute('data-copy', map[id]);
+      });
+
+      const tuiLabels: Record<string, string> = {
+        library: 'lomus tui · 120×34 · [1] Library',
+        sync: 'lomus tui · 120×34 · [2] Sync',
+        hygiene: 'lomus tui · 120×34 · [3] Hygiene(3)',
+        devices: 'lomus tui · 120×34 · [4] Devices',
+      };
+      wireTabs('data-tui-tab', 'data-tui-panel', (id) => {
+        const lbl = document.getElementById('tuiPlateLabel');
+        if (lbl && tuiLabels[id]) lbl.textContent = tuiLabels[id];
+      });
+
+      document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const text = btn.getAttribute('data-copy') || '';
+          try {
+            await navigator.clipboard.writeText(text);
+            const orig = btn.textContent;
+            btn.textContent = 'COPIED';
+            setTimeout(() => {
+              btn.textContent = orig;
+            }, 1600);
+          } catch {
+            btn.textContent = 'COPY';
+          }
+        });
+      });
+
+      const pct = document.getElementById('heroScrollPct');
+      if (pct) {
+        window.addEventListener(
+          'scroll',
+          () => {
+            const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+            const p = Math.round(Math.max(0, Math.min(1, window.scrollY / max)) * 100);
+            pct.textContent = `${String(p).padStart(2, '0')}%`;
+          },
+          { passive: true },
+        );
+      }
+    </script>
   </body>
 </html>
