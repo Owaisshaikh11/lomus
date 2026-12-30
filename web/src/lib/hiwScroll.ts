@@ -23,8 +23,8 @@ const HIW_SWITCH_POINTS: readonly number[] = [1 / 6, 3 / 6, 5 / 6];
 const HIW_RANGES: readonly (readonly [number, number])[] = [
   [0, 1 / 3],
   [1 / 3, 2 / 3],
-  [2 / 3, 0.99],
-  [0.84, 0.99],
+  [2 / 3, 5 / 6],
+  [5 / 6, 1],
 ];
 
 interface HiwSlideCache {

@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-30T03:18:48.093Z",
+  "timestamp": "2026-12-30T03:25:23.462Z",
   "desktop": {
     "light": {
       "consoleErrors": [],
@@ -116,7 +116,7 @@
         "tile2Rotated": false,
         "pinch9Rotated": false,
         "maxGap": 0,
-        "maxTrackDeviationPx": 0.0044,
+        "maxTrackDeviationPx": 0.006,
         "hiddenCellViolation": false,
         "rotatedTiles": [],
         "samplesCount": 6
@@ -250,7 +250,7 @@
           "jumpFills": [
             "100%",
             "100%",
-            "26%",
+            "50%",
             "0%"
           ],
           "headerMode": "cobalt",
@@ -399,7 +399,7 @@
         "tile2Rotated": false,
         "pinch9Rotated": false,
         "maxGap": 0,
-        "maxTrackDeviationPx": 0.0052,
+        "maxTrackDeviationPx": 0.0048,
         "hiddenCellViolation": false,
         "rotatedTiles": [],
         "samplesCount": 6
@@ -709,7 +709,7 @@
           "jumpFills": [
             "100%",
             "100%",
-            "26%",
+            "50%",
             "0%"
           ],
           "headerMode": "cobalt",
