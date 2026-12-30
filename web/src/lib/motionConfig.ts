@@ -69,6 +69,13 @@ export const MOTION_CONFIG = {
   band2: {
     cobaltFlipHeroProgress: 0.46,
     horizontalScrub: true,
+    slideScrollVw: 90,
+    dwellUnits: 0.35,
+    travelUnits: 0.65,
+    exitDwellUnits: 0.55,
+    snapIdleMs: 140,
+    snapDurationSec: 0.42,
+    snapForwardBias: 0.24,
   },
 
   // Slice 3: 03C-1 conduit, 04D+Wheel, 04C Balanced heuristic, ACK-1, M1 footer

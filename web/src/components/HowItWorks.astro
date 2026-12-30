@@ -35,8 +35,10 @@ const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
                     <HiwSchematic kind="audio" index={idx} />
                   </div>
                   <div class="hiw-ledger">
-                    <span class="hiw-slide-num">{num}</span>
-                    <div class="hiw-ledger-copy">
+                    <span class="hiw-slide-num" data-hiw-num>
+                      {num}
+                    </span>
+                    <div class="hiw-ledger-copy" data-hiw-copy>
                       <h3 class="hiw-slide-title">{card.title}</h3>
                       <p class="hiw-slide-desc">{card.body}</p>
                     </div>
@@ -46,9 +48,11 @@ const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
                 <>
                   <div class="hiw-slide-copy">
                     <div class="hiw-slide-num-wrap">
-                      <span class="hiw-slide-num">{num}</span>
+                      <span class="hiw-slide-num" data-hiw-num>
+                        {num}
+                      </span>
                     </div>
-                    <div class="hiw-slide-body">
+                    <div class="hiw-slide-body" data-hiw-copy>
                       <h3 class="hiw-slide-title">{card.title}</h3>
                       <p class="hiw-slide-desc">{card.body}</p>
                     </div>
@@ -66,10 +70,6 @@ const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
     </div>
 
     <div class="hiw-bar" id="hiwInstrumentBar" aria-label="Slide navigation">
-      <div class="hiw-progress-rail" aria-hidden="true">
-        <span class="hiw-progress-fill" id="hiwProgressFill"></span>
-      </div>
-
       <span class="hiw-counter" id="hiwCounter">
         01 / 04
       </span>
@@ -82,7 +82,10 @@ const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
             data-hiw-jump={idx}
             aria-current={idx === 0 ? 'true' : undefined}
           >
-            {lbl}
+            <span class="hiw-jump-base">{lbl}</span>
+            <span class="hiw-jump-fill" aria-hidden="true">
+              {lbl}
+            </span>
           </button>
         ))}
       </div>

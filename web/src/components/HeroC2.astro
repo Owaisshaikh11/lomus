@@ -1,13 +1,6 @@
 ---
 import { HERO_COPY, HOW_IT_WORKS_COPY } from '../data/copy';
-import { RELEASE } from '../data/release';
-import {
-  DESKTOP_EMPTY_SLOTS,
-  DIVIDER_02B1_SVG,
-  M4_LAYOUT,
-  NOTCH_SVG,
-  m4TileSVG,
-} from '../lib/heroGeometry';
+import { DESKTOP_EMPTY_SLOTS, M4_LAYOUT, NOTCH_SVG, m4TileSVG } from '../lib/heroGeometry';
 
 const slideShortLabels = ['SCAN', 'AUDIO', 'ATOMIC', 'HYGIENE'] as const;
 ---
@@ -23,7 +16,7 @@ const slideShortLabels = ['SCAN', 'AUDIO', 'ATOMIC', 'HYGIENE'] as const;
 >
   <div class="hero-sticky" id="heroSticky">
     <div class="varC-hero-layer">
-      <div class="varC-matrix-band">
+      <div class="varC-matrix-band" id="varCMatrixBand">
         <div class="varC-plate-zoom" id="varCPlateZoom">
           <div class="varC-grid" id="heroGrid">
             {M4_LAYOUT.map((item, idx) => {
@@ -126,46 +119,32 @@ const slideShortLabels = ['SCAN', 'AUDIO', 'ATOMIC', 'HYGIENE'] as const;
       ></rect>
     </svg>
 
-    <!-- Band 2 Solid Cobalt Arrival Opener (SOLE 02B-1 seam on `/`) -->
+    <!-- Band 2 Solid Cobalt Arrival Opener -->
     <div class="band-2-layer" id="band-2-layer" data-surface="cobalt">
       <div class="band-2" id="band-2">
         <div class="b2-open-content" id="band2Content">
-          <div class="b2-open-seam">
-            <span class="b2-seam-rail" aria-hidden="true"></span>
-            <div class="b2-seam-center">
-              <Fragment set:html={DIVIDER_02B1_SVG} />
-            </div>
-            <span class="b2-seam-rail" aria-hidden="true"></span>
-            <span class="b2-open-ver">
-              {RELEASE.version} · {RELEASE.license}
-            </span>
-          </div>
-
           <div class="b2-open-main">
-            <div class="b2-open-copy">
-              <h2 class="b2-open-h2">{HOW_IT_WORKS_COPY.h2}</h2>
-              <p class="b2-open-lead">{HOW_IT_WORKS_COPY.lead}</p>
-            </div>
+            <h2 class="b2-open-h2" id="b2H2">
+              {HOW_IT_WORKS_COPY.h2}
+            </h2>
+            <p class="b2-open-lead" id="b2Lead">
+              {HOW_IT_WORKS_COPY.lead}
+            </p>
           </div>
 
-          <nav class="b2-index-strip" aria-label="Jump to mechanic slide">
-            {HOW_IT_WORKS_COPY.cards.map((card, idx) => (
-              <a class="b2-index-item" href={`#hiw-slide-${idx}`} data-hiw-jump={idx}>
-                <span class="b2-index-num">{String(idx + 1).padStart(2, '0')}</span>
-                <span class="b2-index-meta">
-                  <span class="b2-index-tag">{slideShortLabels[idx]}</span>
-                  <span class="b2-index-title">{card.title}</span>
-                </span>
-              </a>
-            ))}
-          </nav>
-
-          <div class="b2-open-foot">
-            <span>30-day .lomus/trash/ safety net</span>
-            <span class="b2-open-cue b2-open-cue--reel">
-              Scroll horizontally through 4 mechanics →
-            </span>
-            <span class="b2-open-cue b2-open-cue--stack">4 mechanics below ↓</span>
+          <div class="b2-index-wrap">
+            <span class="b2-strip-rule" id="b2StripRule" aria-hidden="true"></span>
+            <nav class="b2-index-strip" aria-label="Jump to mechanic slide">
+              {HOW_IT_WORKS_COPY.cards.map((card, idx) => (
+                <a class="b2-index-item" href={`#hiw-slide-${idx}`} data-hiw-jump={idx}>
+                  <span class="b2-index-num">{String(idx + 1).padStart(2, '0')}</span>
+                  <span class="b2-index-meta">
+                    <span class="b2-index-tag">{slideShortLabels[idx]}</span>
+                    <span class="b2-index-title">{card.title}</span>
+                  </span>
+                </a>
+              ))}
+            </nav>
           </div>
         </div>
       </div>

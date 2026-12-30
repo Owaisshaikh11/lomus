@@ -18,6 +18,22 @@ import { MOTION_CONFIG } from './motionConfig';
 gsap.registerPlugin(ScrollTrigger);
 
 const SLIDE_COUNT = 4;
+const B2_DWELL = MOTION_CONFIG.band2.dwellUnits;
+const B2_TRAVEL = MOTION_CONFIG.band2.travelUnits;
+const B2_EXIT = MOTION_CONFIG.band2.exitDwellUnits;
+const B2_STEP = B2_DWELL + B2_TRAVEL;
+const B2_TOTAL = (SLIDE_COUNT - 1) * B2_STEP + B2_EXIT;
+const HIW_ANCHORS = [0, 1, 2, 3].map((i) => (i * B2_STEP) / B2_TOTAL);
+// Flip active counter/underline as the incoming slide lands and the preceding dither fill completes.
+const HIW_SWITCH_POINTS = [1, 2, 3].map((i) => Math.max(0, HIW_ANCHORS[i] - 0.015));
+const HIW_RANGES: readonly [number, number][] = [
+  [0, HIW_ANCHORS[1]],
+  [HIW_ANCHORS[1], HIW_ANCHORS[2]],
+  [HIW_ANCHORS[2], HIW_ANCHORS[3]],
+  [HIW_ANCHORS[3], 1],
+];
+
+const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'Spacebar']);
 
 interface CachedSection {
   top: number;
@@ -25,6 +41,13 @@ interface CachedSection {
   polarity: string;
   code: string;
   label: string;
+}
+
+interface HiwSlideCache {
+  num: HTMLElement | null;
+  copy: HTMLElement | null;
+  drawEls: SVGGeometryElement[];
+  parts: Record<string, Element>;
 }
 
 export interface MotionScrollState {
@@ -36,6 +59,7 @@ export interface MotionScrollState {
 }
 
 const clamp = (n: number, lo: number, hi: number) => (n < lo ? lo : n > hi ? hi : n);
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 const root = () => document.documentElement;
 const isReduced = () => root().dataset.motion === 'reduced';
 const getTheme = () => (root().dataset.theme === 'dark' ? 'dark' : 'light');
@@ -51,15 +75,16 @@ function shouldPin(): boolean {
 let lenis: Lenis | null = null;
 let conduitEngine: ConduitEngine | null = null;
 let heroScroll: HeroScrollController | null = null;
-let hiwTween: gsap.core.Tween | null = null;
+let hiwTimeline: gsap.core.Timeline | null = null;
 let hiwMainSt: ScrollTrigger | null = null;
-let hiwChildTriggers: ScrollTrigger[] = [];
+let hiwSlides: HiwSlideCache[] = [];
 let initialized = false;
 
 let cachedHeaderH = 49;
 let cachedMaxScroll = 1;
 let cachedRailTravel = 0;
 let cachedSections: CachedSection[] = [];
+let cachedJumpBtnWidths: number[] = [];
 
 let heroPinned = false;
 let band2Pinned = false;
@@ -74,7 +99,16 @@ let lastHeaderMode = '';
 let lastVernierPx = '';
 let lastMobileScale = '';
 let lastHiwSlide = -1;
-let lastHiwScale = '';
+let lastJumpDitherX: string[] = ['', '', '', ''];
+
+let lastScrollY = 0;
+let lastScrollDir = 1;
+let lastUserScrollAt = 0;
+let isPointerDown = false;
+let isSnapping = false;
+let manualJumpUntil = 0;
+let snapTimer = 0;
+let snapSafetyTimer = 0;
 
 const domRefs = () => ({
   heroWrap: document.getElementById('top'),
@@ -83,9 +117,11 @@ const domRefs = () => ({
   hiwViewport: document.querySelector<HTMLElement>('#hiwReelPin .hiw-viewport'),
   hiwTrack: document.getElementById('hiwTrack'),
   hiwCounter: document.getElementById('hiwCounter'),
-  hiwProgressFill: document.getElementById('hiwProgressFill'),
   hiwJumpBtns: Array.from(
     document.querySelectorAll<HTMLElement>('#hiwInstrumentBar [data-hiw-jump]'),
+  ),
+  hiwJumpFills: Array.from(
+    document.querySelectorAll<HTMLElement>('#hiwInstrumentBar .hiw-jump-fill'),
   ),
   header: document.querySelector<HTMLElement>('.lm-header'),
   navBandCode: document.getElementById('navBandCode'),
@@ -98,14 +134,114 @@ const domRefs = () => ({
 
 let dom = domRefs();
 
+function clearSnapTimers(): void {
+  window.clearTimeout(snapTimer);
+  snapTimer = 0;
+  window.clearTimeout(snapSafetyTimer);
+  snapSafetyTimer = 0;
+  isSnapping = false;
+}
+
+function setSvgRotate(el: Element | null | undefined, deg: number, cx: number, cy: number): void {
+  if (el instanceof SVGElement) {
+    el.setAttribute('transform', `rotate(${deg.toFixed(1)} ${cx} ${cy})`);
+  }
+}
+
+function setTransform(el: Element | null | undefined, value: string): void {
+  if (el instanceof HTMLElement || el instanceof SVGElement) {
+    el.style.transform = value;
+  }
+}
+
+function setDrawEls(drawEls: SVGGeometryElement[], dashOffset: number): void {
+  const val = dashOffset <= 0.05 ? '0' : dashOffset >= 99.95 ? '100' : dashOffset.toFixed(1);
+  for (let i = 0; i < drawEls.length; i++) {
+    drawEls[i].style.strokeDashoffset = val;
+  }
+}
+
+function updateSlideChoreography(p: number): void {
+  if (!band2Pinned || hiwSlides.length < SLIDE_COUNT) return;
+  const u = p * B2_TOTAL;
+
+  // Slide 01 · SCAN
+  {
+    const s = hiwSlides[0];
+    const exit = clamp((u - B2_DWELL) / B2_TRAVEL, 0, 1);
+    const vinylT = clamp(u / B2_DWELL, 0, 1);
+    setTransform(s.parts['folder-0'], `translate3d(0, ${Math.round(-12 * exit)}px, 0)`);
+    setTransform(s.parts['folder-1'], 'translate3d(0, 0, 0)');
+    setTransform(s.parts['folder-2'], `translate3d(0, ${Math.round(12 * exit)}px, 0)`);
+    setSvgRotate(s.parts['vinyl'], -18 + 18 * vinylT, 390, 310);
+    setDrawEls(s.drawEls, 0);
+  }
+
+  // Slide 02 · AUDIO
+  {
+    const s = hiwSlides[1];
+    const arrive = clamp((u - B2_DWELL) / B2_TRAVEL, 0, 1);
+    const dwell = clamp((u - B2_STEP) / B2_DWELL, 0, 1);
+    const travelOut = clamp((u - (B2_STEP + B2_DWELL)) / B2_TRAVEL, 0, 1);
+    const eArr = easeOutCubic(arrive);
+    setTransform(s.num, `translate3d(${Math.round(22 * (1 - eArr))}px, 0, 0)`);
+    setTransform(s.copy, `translate3d(0, ${Math.round(14 * (1 - eArr))}px, 0)`);
+    setDrawEls(s.drawEls, 100 * (1 - clamp((arrive - 0.15) / 0.75, 0, 1)));
+    const shift = Math.round(-20 + 40 * (0.5 * dwell + 0.5 * travelOut));
+    setTransform(s.parts['bracket-top'], `translate3d(${shift}px, 0, 0)`);
+    setTransform(s.parts['bracket-bot'], `translate3d(${-shift}px, 0, 0)`);
+  }
+
+  // Slide 03 · ATOMIC
+  {
+    const s = hiwSlides[2];
+    const arrive = clamp((u - (B2_STEP + B2_DWELL)) / B2_TRAVEL, 0, 1);
+    const dwell = clamp((u - 2 * B2_STEP) / B2_DWELL, 0, 1);
+    const eArr = easeOutCubic(arrive);
+    const eDw = easeOutCubic(dwell);
+    setTransform(s.num, `translate3d(${Math.round(22 * (1 - eArr))}px, 0, 0)`);
+    setTransform(s.copy, `translate3d(0, ${Math.round(14 * (1 - eArr))}px, 0)`);
+    setDrawEls(s.drawEls, 100 * (1 - clamp((arrive - 0.15) / 0.85, 0, 1)));
+    setTransform(s.parts['staged'], `translate3d(${Math.round(18 * eDw)}px, 0, 0)`);
+    setSvgRotate(s.parts['fulcrum'], -45 + 45 * eDw, 296, 126);
+    setTransform(s.parts['trash'], `translate3d(0, ${Math.round(10 * (1 - eDw))}px, 0)`);
+  }
+
+  // Slide 04 · HYGIENE
+  {
+    const s = hiwSlides[3];
+    const arrive = clamp((u - (2 * B2_STEP + B2_DWELL)) / B2_TRAVEL, 0, 1);
+    const dwell = clamp((u - 3 * B2_STEP) / B2_EXIT, 0, 1);
+    const eArr = easeOutCubic(arrive);
+    const eDw = easeOutCubic(dwell);
+    setTransform(s.num, `translate3d(${Math.round(22 * (1 - eArr))}px, 0, 0)`);
+    setTransform(s.copy, `translate3d(0, ${Math.round(14 * (1 - eArr))}px, 0)`);
+    setDrawEls(s.drawEls, 100 * (1 - clamp((arrive - 0.1) / 0.85, 0, 1)));
+    setTransform(s.parts['winner-label'], `translate3d(${Math.round(-10 * (1 - eDw))}px, 0, 0)`);
+    setTransform(s.parts['revert'], `translate3d(0, ${Math.round(14 * (1 - eDw))}px, 0)`);
+  }
+}
+
 function updateHiwUi(p: number): void {
   band2Progress = clamp(p, 0, 1);
-  const scaleStr = band2Progress.toFixed(4);
-  if (dom.hiwProgressFill && scaleStr !== lastHiwScale) {
-    lastHiwScale = scaleStr;
-    dom.hiwProgressFill.style.transform = `scaleX(${scaleStr})`;
+
+  for (let i = 0; i < dom.hiwJumpFills.length; i++) {
+    const [r0, r1] = HIW_RANGES[i];
+    const fill = clamp((band2Progress - r0) / Math.max(0.001, r1 - r0), 0, 1);
+    const btnW = cachedJumpBtnWidths[i] || 90;
+    const xPx = `${(-192 + fill * (btnW + 32)).toFixed(1)}px`;
+    if (xPx !== lastJumpDitherX[i]) {
+      lastJumpDitherX[i] = xPx;
+      dom.hiwJumpFills[i].style.setProperty('--dither-x', xPx);
+    }
+    const btn = dom.hiwJumpBtns[i];
+    if (btn) btn.classList.toggle('is-filled', fill >= 0.995);
   }
-  const idx = Math.min(SLIDE_COUNT - 1, Math.max(0, Math.floor(band2Progress * SLIDE_COUNT)));
+
+  let idx = 0;
+  for (let i = 0; i < HIW_SWITCH_POINTS.length; i++) {
+    if (band2Progress >= HIW_SWITCH_POINTS[i]) idx = i + 1;
+  }
   activeSlide = idx;
   if (idx !== lastHiwSlide) {
     lastHiwSlide = idx;
@@ -119,6 +255,77 @@ function updateHiwUi(p: number): void {
       else btn.removeAttribute('aria-current');
     });
   }
+
+  updateSlideChoreography(band2Progress);
+}
+
+function attemptHiwSnap(): void {
+  snapTimer = 0;
+  if (
+    !band2Pinned ||
+    !lenis ||
+    isReduced() ||
+    !hiwMainSt ||
+    isPointerDown ||
+    isSnapping ||
+    Date.now() < manualJumpUntil
+  ) {
+    return;
+  }
+  if (Math.abs(lenis.velocity) >= 1.2) {
+    snapTimer = window.setTimeout(attemptHiwSnap, 60);
+    return;
+  }
+  const span = Math.max(1, hiwMainSt.end - hiwMainSt.start);
+  const p = clamp((lenis.scroll - hiwMainSt.start) / span, 0, 1);
+
+  // Never yank back once the user has reached Slide 04 / is exiting toward Band 3.
+  if (p >= HIW_ANCHORS[SLIDE_COUNT - 1]) return;
+
+  let targetAnchor: number | null = null;
+  for (let i = 0; i < SLIDE_COUNT - 1; i++) {
+    const a = HIW_ANCHORS[i];
+    const b = HIW_ANCHORS[i + 1];
+    if (p >= a && p < b) {
+      if (Math.abs(p - a) <= 0.004 || Math.abs(p - b) <= 0.004) return;
+      const frac = (p - a) / (b - a);
+      const bias = MOTION_CONFIG.band2.snapForwardBias;
+      if (frac <= 0.12) targetAnchor = a;
+      else if (frac >= 0.88) targetAnchor = b;
+      else if (lastScrollDir >= 0) targetAnchor = frac >= bias ? b : a;
+      else targetAnchor = frac <= 1 - bias ? a : b;
+      break;
+    }
+  }
+  if (targetAnchor === null) return;
+
+  const targetY = Math.round(hiwMainSt.start + span * targetAnchor);
+  if (Math.abs(targetY - lenis.scroll) < 2) return;
+
+  isSnapping = true;
+  window.clearTimeout(snapSafetyTimer);
+  snapSafetyTimer = window.setTimeout(
+    () => {
+      isSnapping = false;
+    },
+    Math.round(MOTION_CONFIG.band2.snapDurationSec * 1000) + 250,
+  );
+
+  lenis.scrollTo(targetY, {
+    duration: MOTION_CONFIG.band2.snapDurationSec,
+    easing: (t) => 1 - Math.pow(1 - t, 3),
+    lock: false,
+    onComplete: () => {
+      window.clearTimeout(snapSafetyTimer);
+      snapSafetyTimer = 0;
+      isSnapping = false;
+    },
+  });
+}
+
+function scheduleHiwSnap(): void {
+  window.clearTimeout(snapTimer);
+  snapTimer = window.setTimeout(attemptHiwSnap, MOTION_CONFIG.band2.snapIdleMs);
 }
 
 function syncHeaderChrome(scrollY: number): void {
@@ -222,6 +429,7 @@ function measureAll(): void {
   cachedHeaderH = parseFloat(getComputedStyle(root()).getPropertyValue('--header-h')) || 49;
   cachedMaxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
   cachedRailTravel = dom.rail ? Math.max(0, dom.rail.clientWidth - 36 - 2) : 0;
+  cachedJumpBtnWidths = dom.hiwJumpBtns.map((btn) => btn.offsetWidth);
 
   heroPinned = shouldPin();
   root().dataset.heroPinned = String(heroPinned);
@@ -241,10 +449,39 @@ function measureAll(): void {
       label: el.dataset.bandLabel || 'TOP',
     };
   });
+
+  if (band2Pinned) {
+    lastJumpDitherX = ['', '', '', ''];
+    updateHiwUi(band2Progress);
+  }
 }
 
-function onLenisScroll(): void {
+function onLenisScroll(e: { scroll: number; velocity: number }): void {
+  const delta = e.scroll - lastScrollY;
+  if (Math.abs(delta) > 0.25) {
+    lastScrollDir = delta > 0 ? 1 : -1;
+  } else if (Math.abs(e.velocity) > 0.05) {
+    lastScrollDir = e.velocity > 0 ? 1 : -1;
+  }
+  lastScrollY = e.scroll;
+
   ScrollTrigger.update();
+
+  // Only magnetically settle user-initiated scrolling; reset debounce only while moving fast
+  // so Lenis's long < 1.2 px/frame coast tail doesn't stall the snap for > 1s.
+  if (
+    band2Pinned &&
+    hiwMainSt &&
+    !isSnapping &&
+    !isPointerDown &&
+    Date.now() >= manualJumpUntil &&
+    Date.now() - lastUserScrollAt < 1800 &&
+    e.scroll > hiwMainSt.start &&
+    e.scroll < hiwMainSt.end &&
+    (Math.abs(e.velocity) >= 1.2 || snapTimer === 0)
+  ) {
+    scheduleHiwSnap();
+  }
 }
 
 function createLenis(): void {
@@ -257,10 +494,12 @@ function createLenis(): void {
     syncTouch: MOTION_CONFIG.lenis.syncTouch,
     autoRaf: false,
   });
+  lastScrollY = lenis.scroll;
   lenis.on('scroll', onLenisScroll);
 }
 
 function destroyLenis(): void {
+  clearSnapTimers();
   if (!lenis) return;
   lenis.off('scroll', onLenisScroll);
   lenis.destroy();
@@ -268,27 +507,30 @@ function destroyLenis(): void {
 }
 
 function destroyHiwPin(): void {
-  hiwChildTriggers.forEach((st) => st.kill(true));
-  hiwChildTriggers = [];
+  clearSnapTimers();
   if (hiwMainSt) {
     hiwMainSt.kill(true);
     hiwMainSt = null;
   }
-  if (hiwTween) {
-    hiwTween.kill();
-    hiwTween = null;
+  if (hiwTimeline) {
+    hiwTimeline.kill();
+    hiwTimeline = null;
   }
   ScrollTrigger.getAll().forEach((st) => st.kill(true));
 
   if (dom.hiwTrack) gsap.set(dom.hiwTrack, { clearProps: 'transform' });
   if (dom.hiwPin) gsap.set(dom.hiwPin, { clearProps: 'all' });
-  document.querySelectorAll('[data-hiw-parallax], [data-hiw-draw]').forEach((el) => {
-    gsap.set(el, { clearProps: 'transform,strokeDashoffset' });
-  });
+  document
+    .querySelectorAll('[data-hiw-part], [data-hiw-num], [data-hiw-copy], [data-hiw-draw]')
+    .forEach((el) => {
+      if (el instanceof SVGElement) el.removeAttribute('transform');
+      gsap.set(el, { clearProps: 'transform,opacity,strokeDashoffset' });
+    });
+  hiwSlides = [];
   band2Pinned = false;
   band2Progress = 0;
   lastHiwSlide = -1;
-  lastHiwScale = '';
+  lastJumpDitherX = ['', '', '', ''];
   if (dom.hiwBand) dom.hiwBand.dataset.hiwPinned = 'false';
   updateHiwUi(0);
 }
@@ -308,15 +550,27 @@ function buildHiwPin(): void {
   const viewport = dom.hiwViewport;
   const pinEl = dom.hiwPin;
 
-  hiwTween = gsap.to(track, {
-    x: () => -Math.max(0, track.scrollWidth - viewport.clientWidth),
-    ease: 'none',
+  hiwSlides = Array.from(track.querySelectorAll<HTMLElement>('.hiw-slide')).map((slide) => {
+    const parts: Record<string, Element> = {};
+    slide.querySelectorAll('[data-hiw-part]').forEach((el) => {
+      const key = el.getAttribute('data-hiw-part');
+      if (key) parts[key] = el;
+    });
+    return {
+      num: slide.querySelector<HTMLElement>('[data-hiw-num]'),
+      copy: slide.querySelector<HTMLElement>('[data-hiw-copy]'),
+      drawEls: Array.from(slide.querySelectorAll<SVGGeometryElement>('[data-hiw-draw]')),
+      parts,
+    };
+  });
+
+  const tl = gsap.timeline({
     scrollTrigger: {
       id: 'hiw-horizontal-reel',
       trigger: pinEl,
       start: () => `top top+=${cachedHeaderH}`,
       end: () =>
-        `+=${Math.round(window.innerWidth * (MOTION_CONFIG.pins.band2SlideScrollVw / 100) * (SLIDE_COUNT - 1))}`,
+        `+=${Math.round(window.innerWidth * (MOTION_CONFIG.band2.slideScrollVw / 100) * B2_TOTAL)}`,
       pin: true,
       scrub: true,
       invalidateOnRefresh: true,
@@ -324,50 +578,24 @@ function buildHiwPin(): void {
       onUpdate: (self) => updateHiwUi(self.progress),
     },
   });
-  hiwMainSt = hiwTween.scrollTrigger || null;
 
-  Array.from(track.querySelectorAll<HTMLElement>('.hiw-slide')).forEach((slide, idx) => {
-    slide.querySelectorAll<SVGGElement>('[data-hiw-parallax]').forEach((grp) => {
-      const delta = Number(grp.dataset.hiwParallax || '18');
-      const tw = gsap.fromTo(
-        grp,
-        { x: -delta },
-        {
-          x: delta,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: slide,
-            containerAnimation: hiwTween!,
-            start: idx === 0 ? 'left left' : 'left right',
-            end: 'right left',
-            scrub: true,
-          },
-        },
-      );
-      if (tw.scrollTrigger) hiwChildTriggers.push(tw.scrollTrigger);
-    });
+  for (let i = 0; i < SLIDE_COUNT - 1; i++) {
+    tl.fromTo(
+      track,
+      { x: () => -i * viewport.clientWidth },
+      {
+        x: () => -(i + 1) * viewport.clientWidth,
+        duration: B2_TRAVEL,
+        ease: 'power2.inOut',
+        immediateRender: i === 0,
+      },
+      i * B2_STEP + B2_DWELL,
+    );
+  }
+  tl.to({}, { duration: B2_EXIT }, (SLIDE_COUNT - 1) * B2_STEP);
 
-    if (idx > 0) {
-      slide.querySelectorAll<SVGGeometryElement>('[data-hiw-draw]').forEach((el) => {
-        const tw = gsap.fromTo(
-          el,
-          { strokeDashoffset: 100 },
-          {
-            strokeDashoffset: 0,
-            ease: 'none',
-            scrollTrigger: {
-              trigger: slide,
-              containerAnimation: hiwTween!,
-              start: 'left 92%',
-              end: 'left 35%',
-              scrub: true,
-            },
-          },
-        );
-        if (tw.scrollTrigger) hiwChildTriggers.push(tw.scrollTrigger);
-      });
-    }
-  });
+  hiwTimeline = tl;
+  hiwMainSt = tl.scrollTrigger || null;
 }
 
 function syncVisuals(force = false): void {
@@ -399,7 +627,6 @@ function rebuildPipeline(): void {
     root().dataset.heroPinned = 'false';
     if (dom.heroWrap) dom.heroWrap.dataset.heroPinned = 'false';
     heroScroll?.clear();
-    heroScroll?.resetDivider(true);
     conduitEngine?.start();
     measureAll();
     syncVisuals(true);
@@ -412,9 +639,39 @@ function rebuildPipeline(): void {
   else destroyHiwPin();
   ScrollTrigger.refresh();
   measureAll();
-  heroScroll?.resetDivider(!heroPinned || heroProgress >= MOTION_CONFIG.hero.seamUnfoldAt);
   conduitEngine?.start();
   syncVisuals(true);
+}
+
+function wireUserGestureListeners(): void {
+  const markUserGesture = () => {
+    lastUserScrollAt = Date.now();
+    if (isSnapping) clearSnapTimers();
+  };
+  window.addEventListener('wheel', markUserGesture, { passive: true });
+  window.addEventListener('touchstart', markUserGesture, { passive: true });
+  window.addEventListener('touchmove', markUserGesture, { passive: true });
+  window.addEventListener('keydown', (e) => {
+    if (SCROLL_KEYS.has(e.key)) markUserGesture();
+  });
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      isPointerDown = true;
+      if (isSnapping) clearSnapTimers();
+    },
+    { passive: true },
+  );
+  window.addEventListener(
+    'pointerup',
+    () => {
+      isPointerDown = false;
+    },
+    { passive: true },
+  );
+  window.addEventListener('pointercancel', () => {
+    isPointerDown = false;
+  });
 }
 
 function wireAnchors(): void {
@@ -425,9 +682,11 @@ function wireAnchors(): void {
     const jumpBtn = targetEl.closest<HTMLElement>('[data-hiw-jump]');
     if (jumpBtn) {
       e.preventDefault();
+      clearSnapTimers();
+      manualJumpUntil = Date.now() + 900;
       const idx = clamp(Number(jumpBtn.dataset.hiwJump || '0'), 0, SLIDE_COUNT - 1);
       if (band2Pinned && hiwMainSt) {
-        const y = hiwMainSt.start + (hiwMainSt.end - hiwMainSt.start) * (idx / (SLIDE_COUNT - 1));
+        const y = hiwMainSt.start + (hiwMainSt.end - hiwMainSt.start) * HIW_ANCHORS[idx];
         if (lenis) lenis.scrollTo(y);
         else window.scrollTo({ top: y, behavior: 'auto' });
       } else {
@@ -447,6 +706,8 @@ function wireAnchors(): void {
     if (!href) return;
 
     e.preventDefault();
+    clearSnapTimers();
+    manualJumpUntil = Date.now() + 900;
     if (href === '#top') {
       if (lenis) lenis.scrollTo(0);
       else window.scrollTo({ top: 0, behavior: 'auto' });
@@ -495,10 +756,12 @@ function getTelemetrySnapshot() {
     band2Start: hiwMainSt ? Math.round(hiwMainSt.start) : 0,
     band2End: hiwMainSt ? Math.round(hiwMainSt.end) : 0,
     band2Progress: Number(band2Progress.toFixed(4)),
+    hiwAnchors: HIW_ANCHORS.map((n) => Number(n.toFixed(5))),
+    jumpFills: dom.hiwJumpFills.map((el) => el.style.getPropertyValue('--dither-x') || '-192px'),
+    hiwSnapActive: isSnapping,
     activeSlide,
     activeBand,
     headerMode: dom.header?.dataset.hdrMode || 'mono',
-    dividerUnfolded: hm?.dividerUnfolded ?? false,
     pinSpacerCount: document.querySelectorAll('.pin-spacer').length,
     motionState: getMotionScrollState(),
     conduit: conduitEngine ? conduitEngine.getDebug() : null,
@@ -529,9 +792,16 @@ export function initMotion(): void {
     {
       heroWrap: document.getElementById('top'),
       heroSticky: document.getElementById('heroSticky'),
+      matrixBand: document.getElementById('varCMatrixBand'),
       heroGrid: document.getElementById('heroGrid'),
       nonPinchCells: Array.from(
         document.querySelectorAll<HTMLElement>('#heroGrid .m4-cell:not([data-tile-idx="9"])'),
+      ),
+      pinchCell: document.querySelector<HTMLElement>('#heroGrid .m4-cell[data-tile-idx="9"]'),
+      pinchNonBlockEls: Array.from(
+        document.querySelectorAll(
+          '#heroGrid .m4-cell[data-tile-idx="9"] svg > :not([data-pinch-block])',
+        ),
       ),
       plateZoom: document.getElementById('varCPlateZoom'),
       varCH1: document.getElementById('varCH1'),
@@ -542,6 +812,12 @@ export function initMotion(): void {
       heroScrollPct: document.getElementById('heroScrollPct'),
       band2Layer: document.getElementById('band-2-layer'),
       band2Content: document.getElementById('band2Content'),
+      b2H2: document.getElementById('b2H2'),
+      b2Lead: document.getElementById('b2Lead'),
+      b2StripRule: document.getElementById('b2StripRule'),
+      b2IndexItems: Array.from(
+        document.querySelectorAll<HTMLElement>('#band2Content .b2-index-item'),
+      ),
     },
     getTheme,
     isReduced,
@@ -576,6 +852,7 @@ export function initMotion(): void {
     },
   });
 
+  wireUserGestureListeners();
   wireAnchors();
   gsap.ticker.lagSmoothing(0);
   gsap.ticker.add(onTick);

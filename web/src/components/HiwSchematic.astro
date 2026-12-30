@@ -41,57 +41,63 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
 
     <!-- 3 flat orthographic playlist folder planes -->
     <g>
-      <polygon
-        points="24,292 184,292 206,240 46,240"
-        fill="#06499e"
-        stroke="#f4f2e8"
-        stroke-width="1.4"
-      />
-      <polygon
-        points="24,220 184,220 206,168 46,168"
-        fill="#0755b5"
-        stroke="#f4f2e8"
-        stroke-width="1.6"
-      />
-      <polygon
-        points="24,148 184,148 206,96 46,96"
-        fill="#06499e"
-        stroke="#f4f2e8"
-        stroke-width="1.5"
-      />
-      <text
-        x="114"
-        y="126"
-        text-anchor="middle"
-        fill="#f4f2e8"
-        font-family="var(--font-mono)"
-        font-size="13"
-        font-weight="500"
-      >
-        Night Drive/
-      </text>
-      <text
-        x="114"
-        y="198"
-        text-anchor="middle"
-        fill="#f4f2e8"
-        font-family="var(--font-mono)"
-        font-size="13"
-        font-weight="500"
-      >
-        Jazz 1969/
-      </text>
-      <text
-        x="114"
-        y="270"
-        text-anchor="middle"
-        fill="#f4f2e8"
-        font-family="var(--font-mono)"
-        font-size="13"
-        font-weight="500"
-      >
-        Demos/
-      </text>
+      <g data-hiw-part="folder-2">
+        <polygon
+          points="24,292 184,292 206,240 46,240"
+          fill="#06499e"
+          stroke="#f4f2e8"
+          stroke-width="1.4"
+        />
+        <text
+          x="114"
+          y="270"
+          text-anchor="middle"
+          fill="#f4f2e8"
+          font-family="var(--font-mono)"
+          font-size="13"
+          font-weight="500"
+        >
+          Demos/
+        </text>
+      </g>
+      <g data-hiw-part="folder-1">
+        <polygon
+          points="24,220 184,220 206,168 46,168"
+          fill="#0755b5"
+          stroke="#f4f2e8"
+          stroke-width="1.6"
+        />
+        <text
+          x="114"
+          y="198"
+          text-anchor="middle"
+          fill="#f4f2e8"
+          font-family="var(--font-mono)"
+          font-size="13"
+          font-weight="500"
+        >
+          Jazz 1969/
+        </text>
+      </g>
+      <g data-hiw-part="folder-0">
+        <polygon
+          points="24,148 184,148 206,96 46,96"
+          fill="#06499e"
+          stroke="#f4f2e8"
+          stroke-width="1.5"
+        />
+        <text
+          x="114"
+          y="126"
+          text-anchor="middle"
+          fill="#f4f2e8"
+          font-family="var(--font-mono)"
+          font-size="13"
+          font-weight="500"
+        >
+          Night Drive/
+        </text>
+      </g>
     </g>
 
     <!-- Clean leader rails terminating on crisp square terminal nodes -->
@@ -174,10 +180,13 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
 
     <!-- Geometric concentric vinyl-sleeve cover mark (zero X placeholder) -->
     <rect x="336" y="256" width="108" height="108" stroke="#f4f2e8" stroke-width="1.5" />
-    <circle cx="390" cy="310" r="42" stroke="#f4f2e8" stroke-width="1.5" />
-    <circle cx="390" cy="310" r="30" stroke="rgba(244, 242, 232, 0.56)" stroke-width="1.2" />
-    <circle cx="390" cy="310" r="18" stroke="#f4f2e8" stroke-width="1.4" />
-    <circle cx="390" cy="310" r="4.5" fill="#f4f2e8" />
+    <g data-hiw-part="vinyl">
+      <circle cx="390" cy="310" r="42" stroke="#f4f2e8" stroke-width="1.5" />
+      <circle cx="390" cy="310" r="30" stroke="rgba(244, 242, 232, 0.56)" stroke-width="1.2" />
+      <circle cx="390" cy="310" r="18" stroke="#f4f2e8" stroke-width="1.4" />
+      <line x1="390" y1="292" x2="390" y2="274" stroke="#f4f2e8" stroke-width="1.4" />
+      <circle cx="390" cy="310" r="4.5" fill="#f4f2e8" />
+    </g>
     <text
       x="460"
       y="296"
@@ -221,14 +230,14 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
   <div class="hiw-audio-wrap">
     <svg
       class="hiw-schematic hiw-schematic--panoramic"
-      viewBox="0 0 920 260"
+      viewBox="0 0 920 278"
       fill="none"
       role="img"
       aria-label="Byte-map caliper showing mutable ID3, Vorbis, path, and mtime outside an immutable FLAC MD5 and SHA-256 audio stream"
       data-hiw-svg="audio"
     >
       <!-- Upper closed mutable container bracket -->
-      <g data-hiw-parallax="-16">
+      <g data-hiw-part="bracket-top">
         <rect
           x="64"
           y="22"
@@ -332,7 +341,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       </g>
 
       <!-- Lower closed mutable container bracket -->
-      <g data-hiw-parallax="16">
+      <g data-hiw-part="bracket-bot">
         <rect
           x="64"
           y="196"
@@ -355,6 +364,17 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
           PATH / FILENAME / MTIME (MUTABLE) · 0 audio bytes altered
         </text>
       </g>
+
+      <text
+        x="64"
+        y="266"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="12"
+        letter-spacing="0.06em"
+      >
+        FIG 02.2 · BYTE MAP
+      </text>
     </svg>
 
     <!-- Compact readable legend visible on small mobile screens -->
@@ -380,9 +400,6 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
     aria-label="Atomic rename swap gate moving .lomus/tmp staged file into Library/Playlist/Track.flac with 30-day .lomus/trash chute"
     data-hiw-svg="atomic"
   >
-    <!-- Guide rail anchored flush at x=0 (mechanical edge tension on vertical divider) -->
-    <line x1="0" y1="126" x2="558" y2="126" stroke="rgba(244, 242, 232, 0.42)" stroke-width="1.5" />
-
     <!-- Left Bay: .lomus/tmp/ staged write -->
     <text
       x="34"
@@ -404,7 +421,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       stroke-width="1.5"
       stroke-dasharray="6 5"
     />
-    <g data-hiw-parallax="16">
+    <g data-hiw-part="staged">
       <line x1="56" y1="126" x2="218" y2="126" stroke="#f4f2e8" stroke-width="11" />
       <text
         x="56"
@@ -458,8 +475,11 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
     >
       rename(2)
     </text>
-    <circle cx="296" cy="126" r="14" fill="#0755b5" stroke="#f4f2e8" stroke-width="2.2" />
-    <circle cx="296" cy="126" r="4.5" fill="#f4f2e8" />
+    <g data-hiw-part="fulcrum">
+      <circle cx="296" cy="126" r="14" fill="#0755b5" stroke="#f4f2e8" stroke-width="2.2" />
+      <line x1="296" y1="112" x2="296" y2="119" stroke="#f4f2e8" stroke-width="1.6" />
+      <circle cx="296" cy="126" r="4.5" fill="#f4f2e8" />
+    </g>
 
     <!-- Right Bay: Live Library slot (exact solid #f4f2e8 bar, zero dimming) -->
     <text
@@ -499,27 +519,29 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       stroke-width="1.8"
     />
     <polygon points="378,261 366,268 378,275" fill="#f4f2e8" />
-    <rect
-      x="148"
-      y="240"
-      width="218"
-      height="56"
-      fill="#06499e"
-      stroke="#f4f2e8"
-      stroke-width="1.6"
-    />
-    <text
-      x="257"
-      y="273"
-      text-anchor="middle"
-      fill="#f4f2e8"
-      font-family="var(--font-mono)"
-      font-size="13"
-      font-weight="500"
-      letter-spacing="0.04em"
-    >
-      .lomus/trash/ (30d)
-    </text>
+    <g data-hiw-part="trash">
+      <rect
+        x="148"
+        y="240"
+        width="218"
+        height="56"
+        fill="#06499e"
+        stroke="#f4f2e8"
+        stroke-width="1.6"
+      />
+      <text
+        x="257"
+        y="273"
+        text-anchor="middle"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="13"
+        font-weight="500"
+        letter-spacing="0.04em"
+      >
+        .lomus/trash/ (30d)
+      </text>
+    </g>
 
     <text
       x="34"
@@ -613,6 +635,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       stroke-linecap="square"
     />
     <text
+      data-hiw-part="winner-label"
       x="302"
       y="118"
       fill="#f4f2e8"
@@ -633,7 +656,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
     />
     <polygon points="308,265 320,272 308,279" fill="#f4f2e8" />
 
-    <g data-hiw-parallax="-14">
+    <g data-hiw-part="revert">
       <rect
         x="322"
         y="238"

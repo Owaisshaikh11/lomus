@@ -1,8 +1,9 @@
 /**
- * Hero C2 scroll math, rounded portal aperture, 02B-1 Dual-Ear Pinch Unfold,
- * and cached rest-pinch measurement. Zero layout reads inside apply().
+ * Hero C2 scroll math, rounded portal aperture, Band 2 Cobalt opener choreography,
+ * and unrotated-cell pinch measurement. Zero layout reads inside apply().
  */
 
+import { PINCH_BLOCK_SPEC } from './heroGeometry';
 import { MOTION_CONFIG } from './motionConfig';
 
 export interface HeroPinchMetrics {
@@ -16,8 +17,11 @@ export interface HeroPinchMetrics {
 export interface HeroScrollDom {
   heroWrap: HTMLElement | null;
   heroSticky: HTMLElement | null;
+  matrixBand: HTMLElement | null;
   heroGrid: HTMLElement | null;
   nonPinchCells: HTMLElement[];
+  pinchCell: HTMLElement | null;
+  pinchNonBlockEls: Element[];
   plateZoom: HTMLElement | null;
   varCH1: HTMLElement | null;
   varCDatumRail: HTMLElement | null;
@@ -27,161 +31,47 @@ export interface HeroScrollDom {
   heroScrollPct: HTMLElement | null;
   band2Layer: HTMLElement | null;
   band2Content: HTMLElement | null;
+  b2H2: HTMLElement | null;
+  b2Lead: HTMLElement | null;
+  b2StripRule: HTMLElement | null;
+  b2IndexItems: HTMLElement[];
 }
 
 export interface HeroScrollController {
   measure: (scrollY: number, headerH: number, pinned: boolean) => void;
   apply: (p: number, pinned: boolean) => void;
   clear: () => void;
-  resetDivider: (unfolded: boolean) => void;
   getMetrics: () => {
     heroTop: number;
     heroTravel: number;
     stageW: number;
     stageH: number;
     pinch: HeroPinchMetrics;
-    dividerUnfolded: boolean;
   };
 }
+
+const B2_ITEM_STARTS = [0.72, 0.75, 0.775, 0.795] as const;
+const B2_ITEM_DURATION = 0.13;
 
 const clamp = (n: number, lo: number, hi: number) => (n < lo ? lo : n > hi ? hi : n);
 const easeOutQuad = (t: number) => 1 - (1 - t) * (1 - t);
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
+const formatOpacity = (v: number) => (v >= 0.999 ? '1' : v <= 0.001 ? '0' : v.toFixed(3));
+const formatRise = (px: number) =>
+  Math.abs(px) <= 0.05 ? 'translate3d(0, 0, 0)' : `translate3d(0, ${px.toFixed(1)}px, 0)`;
+
 export function createHeroScrollController(
   dom: HeroScrollDom,
   getTheme: () => 'light' | 'dark',
-  isReduced: () => boolean,
+  _isReduced: () => boolean,
 ): HeroScrollController {
   let heroTop = 0;
   let heroTravel = 0;
   let stageW = 1440;
   let stageH = 851;
   let pinch: HeroPinchMetrics = { cx: 878, cy: 309, w: 62, h: 52, rx: 14 };
-  let dividerUnfolded = false;
-  let dividerRunId = 0;
-  let dividerTimers: number[] = [];
-
-  function clearDividerTimers(): void {
-    dividerTimers.forEach((id) => window.clearTimeout(id));
-    dividerTimers = [];
-  }
-
-  function scheduleDivider(fn: () => void, ms: number, myRun: number): void {
-    const id = window.setTimeout(() => {
-      if (myRun === dividerRunId) fn();
-    }, ms);
-    dividerTimers.push(id);
-  }
-
-  function resetDivider(unfolded: boolean): void {
-    dividerRunId += 1;
-    clearDividerTimers();
-    dividerUnfolded = unfolded;
-    const svg = document.getElementById('div-02B-1');
-    if (!svg) return;
-    const lines = svg.querySelectorAll<SVGLineElement>('[data-l]');
-    const earL = svg.querySelector<SVGGElement>('[data-ear="left"]');
-    const earR = svg.querySelector<SVGGElement>('[data-ear="right"]');
-    const hL = svg.querySelector<SVGPathElement>('[data-half="l"]');
-    const hR = svg.querySelector<SVGPathElement>('[data-half="r"]');
-    const core = svg.querySelector<SVGCircleElement>('[data-core]');
-
-    lines.forEach((l) => {
-      l.style.transition = 'none';
-      l.style.strokeDashoffset = unfolded ? '0' : '100';
-    });
-    if (earL) {
-      earL.style.transition = 'none';
-      earL.style.transform = unfolded ? 'rotate(0deg)' : 'rotate(-90deg)';
-      earL.style.opacity = unfolded ? '1' : '0';
-    }
-    if (earR) {
-      earR.style.transition = 'none';
-      earR.style.transform = unfolded ? 'rotate(0deg)' : 'rotate(90deg)';
-      earR.style.opacity = unfolded ? '1' : '0';
-    }
-    if (hL) {
-      hL.style.transition = 'none';
-      hL.style.transform = 'translateX(0)';
-    }
-    if (hR) {
-      hR.style.transition = 'none';
-      hR.style.transform = 'translateX(0)';
-    }
-    if (core) {
-      core.style.transition = 'none';
-      core.style.transform = unfolded ? 'scale(1)' : 'scale(0.3)';
-      core.style.opacity = unfolded ? '1' : '0';
-    }
-  }
-
-  function playDivider(): void {
-    if (dividerUnfolded) return;
-    dividerUnfolded = true;
-    if (isReduced()) {
-      resetDivider(true);
-      return;
-    }
-    const svg = document.getElementById('div-02B-1');
-    if (!svg) return;
-    const myRun = dividerRunId;
-    const lines = svg.querySelectorAll<SVGLineElement>('[data-l]');
-    const earL = svg.querySelector<SVGGElement>('[data-ear="left"]');
-    const earR = svg.querySelector<SVGGElement>('[data-ear="right"]');
-    const hL = svg.querySelector<SVGPathElement>('[data-half="l"]');
-    const hR = svg.querySelector<SVGPathElement>('[data-half="r"]');
-    const core = svg.querySelector<SVGCircleElement>('[data-core]');
-
-    scheduleDivider(
-      () => {
-        if (hL) {
-          hL.style.transition = '';
-          hL.style.transform = 'translateX(-1.5px)';
-        }
-        if (hR) {
-          hR.style.transition = '';
-          hR.style.transform = 'translateX(1.5px)';
-        }
-        if (core) {
-          core.style.transition = '';
-          core.style.transform = 'scale(1)';
-          core.style.opacity = '1';
-        }
-      },
-      40,
-      myRun,
-    );
-
-    scheduleDivider(
-      () => {
-        lines.forEach((l) => {
-          l.style.transition = '';
-          l.style.strokeDashoffset = '0';
-        });
-      },
-      120,
-      myRun,
-    );
-
-    scheduleDivider(
-      () => {
-        if (earL) {
-          earL.style.transition = '';
-          earL.style.transform = 'rotate(0deg)';
-          earL.style.opacity = '1';
-        }
-        if (earR) {
-          earR.style.transition = '';
-          earR.style.transform = 'rotate(0deg)';
-          earR.style.opacity = '1';
-        }
-      },
-      480,
-      myRun,
-    );
-  }
 
   function getPortalFill(p: number): string {
     const cfg = MOTION_CONFIG.hero;
@@ -205,6 +95,11 @@ export function createHeroScrollController(
       dom.band2Content.style.transform = '';
       dom.band2Content.style.pointerEvents = '';
     }
+    [dom.b2H2, dom.b2Lead, dom.b2StripRule, ...dom.b2IndexItems].forEach((el) => {
+      if (!el) return;
+      el.style.opacity = '';
+      el.style.transform = '';
+    });
     [dom.varCH1, dom.varCDatumRail].forEach((el) => {
       if (!el) return;
       el.style.opacity = '';
@@ -215,8 +110,12 @@ export function createHeroScrollController(
     if (dom.portalSvg) dom.portalSvg.style.opacity = '0';
     if (dom.pinchBlock instanceof SVGElement) dom.pinchBlock.style.opacity = '';
     if (dom.heroGrid) dom.heroGrid.style.setProperty('--varc-grid-alpha', '1');
+    if (dom.matrixBand) dom.matrixBand.style.setProperty('--varc-grid-alpha', '1');
     dom.nonPinchCells.forEach((c) => {
       c.style.opacity = '';
+    });
+    dom.pinchNonBlockEls.forEach((el) => {
+      if (el instanceof SVGElement) el.style.opacity = '';
     });
   }
 
@@ -243,17 +142,26 @@ export function createHeroScrollController(
     if (dom.portalSvg) {
       dom.portalSvg.setAttribute('viewBox', `0 0 ${stageW.toFixed(2)} ${stageH.toFixed(2)}`);
     }
-    if (dom.plateZoom && dom.pinchBlock) {
+    if (dom.plateZoom && dom.pinchCell) {
+      // Compute pinch from the unrotated .m4-cell box + PINCH_BLOCK_SPEC so live conduit
+      // rotations on inner <svg> can never corrupt cached portal coordinates or aspect ratio.
       const plateRect = dom.plateZoom.getBoundingClientRect();
-      const bRect = dom.pinchBlock.getBoundingClientRect();
-      const restW = bRect.width;
-      const restH = bRect.height;
-      const cx = bRect.left - stickyRect.left + restW / 2;
-      const cy = bRect.top - stickyRect.top + restH / 2;
+      const cellRect = dom.pinchCell.getBoundingClientRect();
+      const scaleX = cellRect.width / 100;
+      const scaleY = cellRect.height / 100;
+      const restW = PINCH_BLOCK_SPEC.width * scaleX;
+      const restH = PINCH_BLOCK_SPEC.height * scaleY;
+      const cx =
+        cellRect.left -
+        stickyRect.left +
+        (PINCH_BLOCK_SPEC.x + PINCH_BLOCK_SPEC.width / 2) * scaleX;
+      const cy =
+        cellRect.top - stickyRect.top + (PINCH_BLOCK_SPEC.y + PINCH_BLOCK_SPEC.height / 2) * scaleY;
+      const rx = PINCH_BLOCK_SPEC.rx * Math.min(scaleX, scaleY);
       const originRelX = cx - (plateRect.left - stickyRect.left);
       const originRelY = cy - (plateRect.top - stickyRect.top);
       dom.plateZoom.style.transformOrigin = `${originRelX.toFixed(2)}px ${originRelY.toFixed(2)}px`;
-      pinch = { cx, cy, w: restW, h: restH, rx: (6 / 26) * restW };
+      pinch = { cx, cy, w: restW, h: restH, rx };
     }
     if (dom.plateZoom) dom.plateZoom.style.transform = prevTransform;
   }
@@ -271,26 +179,30 @@ export function createHeroScrollController(
     }
 
     const exitP = clamp(p / cfg.exitEnd, 0, 1);
-    const exitOp = (1 - easeOutQuad(exitP)).toFixed(3);
-    const exitY = (-14 * exitP).toFixed(1);
+    const exitOp = formatOpacity(1 - easeOutQuad(exitP));
+    const exitY = -14 * exitP;
     [dom.varCH1, dom.varCDatumRail].forEach((el) => {
       if (!el) return;
       el.style.opacity = exitOp;
-      el.style.transform = `translate3d(0, ${exitY}px, 0)`;
+      el.style.transform = formatRise(exitY);
       el.style.pointerEvents = exitP > 0.2 ? 'none' : '';
     });
 
-    if (dom.heroGrid) {
-      const gridAlpha =
-        1 -
-        easeOutQuad(clamp((p - cfg.gridFadeStart) / (cfg.gridFadeEnd - cfg.gridFadeStart), 0, 1));
-      dom.heroGrid.style.setProperty('--varc-grid-alpha', gridAlpha.toFixed(3));
-    }
+    const gridAlphaStr = (
+      1 - easeOutQuad(clamp((p - cfg.gridFadeStart) / (cfg.gridFadeEnd - cfg.gridFadeStart), 0, 1))
+    ).toFixed(3);
+    if (dom.heroGrid) dom.heroGrid.style.setProperty('--varc-grid-alpha', gridAlphaStr);
+    if (dom.matrixBand) dom.matrixBand.style.setProperty('--varc-grid-alpha', gridAlphaStr);
+
     const tileAlpha =
       1 - easeOutQuad(clamp((p - cfg.tileFadeStart) / (cfg.tileFadeEnd - cfg.tileFadeStart), 0, 1));
     const tileVal = tileAlpha >= 0.999 ? '' : tileAlpha.toFixed(3);
     dom.nonPinchCells.forEach((c) => {
       c.style.opacity = tileVal;
+    });
+    // Fade tile 9's L-stroke & dot along with the grid so no severed stubs protrude beside the portal.
+    dom.pinchNonBlockEls.forEach((el) => {
+      if (el instanceof SVGElement) el.style.opacity = tileVal;
     });
 
     const zoomP = clamp((p - cfg.zoomStart) / (cfg.zoomEnd - cfg.zoomStart), 0, 1);
@@ -333,29 +245,39 @@ export function createHeroScrollController(
       }
     }
 
-    const contentOp = easeOutCubic(
-      clamp((p - cfg.band2RevealStart) / (cfg.band2OpacityEnd - cfg.band2RevealStart), 0, 1),
-    );
-    const contentY =
-      14 *
-      (1 -
-        easeOutCubic(
-          clamp((p - cfg.band2RevealStart) / (cfg.band2SlideEnd - cfg.band2RevealStart), 0, 1),
-        ));
-
+    // Keep Band 2 parent stationary & opaque once portal finishes; choreograph children inside.
+    const interactive = p >= 0.7;
     if (dom.band2Layer) {
       dom.band2Layer.style.opacity = band2Ready ? '1' : '0';
       dom.band2Layer.style.transform = 'translate3d(0, 0, 0)';
-      dom.band2Layer.style.pointerEvents = contentOp > 0.4 ? 'auto' : 'none';
+      dom.band2Layer.style.pointerEvents = interactive ? 'auto' : 'none';
     }
     if (dom.band2Content) {
-      dom.band2Content.style.opacity = contentOp.toFixed(3);
-      dom.band2Content.style.transform = `translate3d(0, ${contentY.toFixed(1)}px, 0)`;
-      dom.band2Content.style.pointerEvents = contentOp > 0.4 ? 'auto' : 'none';
+      dom.band2Content.style.opacity = '1';
+      dom.band2Content.style.transform = 'none';
+      dom.band2Content.style.pointerEvents = interactive ? 'auto' : 'none';
     }
 
-    if (p >= cfg.seamUnfoldAt && !dividerUnfolded) {
-      playDivider();
+    if (dom.b2H2) {
+      const t = easeOutCubic(clamp((p - 0.64) / 0.16, 0, 1));
+      dom.b2H2.style.opacity = formatOpacity(t);
+      dom.b2H2.style.transform = formatRise(22 * (1 - t));
+    }
+    if (dom.b2StripRule) {
+      const t = easeOutCubic(clamp((p - 0.66) / 0.18, 0, 1));
+      dom.b2StripRule.style.transform = t >= 0.999 ? 'scaleX(1)' : `scaleX(${t.toFixed(4)})`;
+    }
+    if (dom.b2Lead) {
+      const t = easeOutCubic(clamp((p - 0.68) / 0.14, 0, 1));
+      dom.b2Lead.style.opacity = formatOpacity(t);
+      dom.b2Lead.style.transform = formatRise(14 * (1 - t));
+    }
+    for (let i = 0; i < dom.b2IndexItems.length; i++) {
+      const start = B2_ITEM_STARTS[i] ?? 0.795;
+      const t = easeOutCubic(clamp((p - start) / B2_ITEM_DURATION, 0, 1));
+      const item = dom.b2IndexItems[i];
+      item.style.opacity = formatOpacity(t);
+      item.style.transform = formatRise(16 * (1 - t));
     }
   }
 
@@ -363,7 +285,6 @@ export function createHeroScrollController(
     measure,
     apply,
     clear,
-    resetDivider,
-    getMetrics: () => ({ heroTop, heroTravel, stageW, stageH, pinch, dividerUnfolded }),
+    getMetrics: () => ({ heroTop, heroTravel, stageW, stageH, pinch }),
   };
 }

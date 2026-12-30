@@ -77,6 +77,11 @@ async function checkOverflow(page) {
   }));
 }
 
+function parsePx(str) {
+  const m = String(str || '').match(/(-?[\d.]+)px/);
+  return m ? Number(m[1]) : 0;
+}
+
 async function preparePage(browser, { width, height, theme, motion = 'full' }) {
   const ctx = await browser.newContext({
     viewport: { width, height },
@@ -122,22 +127,33 @@ async function captureDesktopSuite(browser, theme, metrics) {
     motion: 'full',
   });
 
-  // Hero 0ms check & H1 count
+  // Hero 0ms check, H1 count, removed markup audit & unrotated pinch aspect assertion
   const initialChecks = await page.evaluate(() => {
     const h1s = document.querySelectorAll('h1');
     const wrap = document.getElementById('top');
     const dbg = window.__motionDebug;
+    const removedSelectors = [
+      '#div-02B-1',
+      '.b2-open-seam',
+      '.b2-open-foot',
+      '.hiw-progress-rail',
+      '#hiwProgressFill',
+    ];
+    const removedMarkup = Object.fromEntries(
+      removedSelectors.map((sel) => [sel, document.querySelectorAll(sel).length]),
+    );
     return {
       h1Count: h1s.length,
       h1OpacityAt0ms: window.__firstPaintH1,
       heroWrapHeightPx: wrap ? Math.round(wrap.offsetHeight) : 0,
       heroWrapHeightVh: wrap ? Number(((wrap.offsetHeight / window.innerHeight) * 100).toFixed(1)) : 0,
-      divider02B1Count: document.querySelectorAll('#div-02B-1').length,
+      removedMarkup,
+      pinchAspectValid: Boolean(dbg?.pinch && dbg.pinch.w > dbg.pinch.h),
       dbg,
     };
   });
 
-  // Capture hero-000 after 01A entrance settles into active travel (for idle conduit check)
+  // Capture idle conduit samples after 01A entrance settles into active travel
   await page.waitForTimeout(1200);
   await waitFrames(page, 5);
   const idleConduitSamples = [];
@@ -192,11 +208,113 @@ async function captureDesktopSuite(browser, theme, metrics) {
       heroTravel: d.heroTravel,
       band2Start: d.band2Start,
       band2End: d.band2End,
+      hiwAnchors: d.hiwAnchors,
     };
   });
 
-  // Hero keyframes 000, 025, 050, 075, 100
-  const heroStops = [0, 0.25, 0.5, 0.75, 1.0];
+  // Hero portal zero-jump audit across portal handoff & expansion (dark only)
+  let portalAudit = null;
+  if (theme === 'dark') {
+    const auditStops = [0.0, 0.16, 0.2, 0.24, 0.3, 0.35, 0.45, 0.55, 0.64];
+    const samples = [];
+    for (const p of auditStops) {
+      const y = Math.round(heroInfo.heroTop + heroInfo.heroTravel * p);
+      await scrollAndSettle(page, y);
+      const row = await page.evaluate((targetP) => {
+        const sticky = document.getElementById('heroSticky');
+        const stickyRect = sticky ? sticky.getBoundingClientRect() : { left: 0, top: 0 };
+        const block = document.querySelector('#heroGrid [data-pinch-block]');
+        const pr = document.getElementById('varCPortalRect');
+        const dbg = window.__motionDebug;
+        let liveBlockCenter = null;
+        if (block) {
+          const br = block.getBoundingClientRect();
+          liveBlockCenter = {
+            x: Number((br.left - stickyRect.left + br.width / 2).toFixed(2)),
+            y: Number((br.top - stickyRect.top + br.height / 2).toFixed(2)),
+            w: Number(br.width.toFixed(2)),
+            h: Number(br.height.toFixed(2)),
+          };
+        }
+        let portalRectCenter = null;
+        let portalW = 0;
+        let portalH = 0;
+        if (pr && dbg.portalOpacity === '1') {
+          const px = Number(pr.getAttribute('x') || 0);
+          const py = Number(pr.getAttribute('y') || 0);
+          portalW = Number(Number(pr.getAttribute('width') || 0).toFixed(2));
+          portalH = Number(Number(pr.getAttribute('height') || 0).toFixed(2));
+          portalRectCenter = {
+            x: Number((px + portalW / 2).toFixed(2)),
+            y: Number((py + portalH / 2).toFixed(2)),
+          };
+        }
+        const deltaX =
+          liveBlockCenter && portalRectCenter
+            ? Number((portalRectCenter.x - liveBlockCenter.x).toFixed(2))
+            : null;
+        const deltaY =
+          liveBlockCenter && portalRectCenter
+            ? Number((portalRectCenter.y - liveBlockCenter.y).toFixed(2))
+            : null;
+        return {
+          p: targetP,
+          liveBlockCenter,
+          portalRectCenter,
+          deltaX,
+          deltaY,
+          portalW,
+          portalH,
+        };
+      }, p);
+      samples.push(row);
+
+      // Save tight portal handoff crop at p = 0.24
+      if (p === 0.24) {
+        const clipBox = await page.evaluate(() => {
+          const sticky = document.getElementById('heroSticky');
+          const pr = document.getElementById('varCPortalRect');
+          if (!sticky || !pr) return null;
+          const sr = sticky.getBoundingClientRect();
+          const px = sr.left + Number(pr.getAttribute('x') || 0);
+          const py = sr.top + Number(pr.getAttribute('y') || 0);
+          const pw = Number(pr.getAttribute('width') || 0);
+          const ph = Number(pr.getAttribute('height') || 0);
+          const pad = 120;
+          const x = Math.max(0, px - pad);
+          const y = Math.max(0, py - pad);
+          return {
+            x,
+            y,
+            width: Math.min(window.innerWidth - x, pw + pad * 2),
+            height: Math.min(window.innerHeight - y, ph + pad * 2),
+          };
+        });
+        if (clipBox) {
+          await page.screenshot({
+            path: path.join(OUT_DIR, 'portal-handoff-crop-dark.png'),
+            clip: clipBox,
+          });
+        }
+      }
+    }
+    const handoff20 = samples.find((s) => s.p === 0.2);
+    const handoff24 = samples.find((s) => s.p === 0.24);
+    const handoffOk = Boolean(
+      handoff20 &&
+        handoff24 &&
+        handoff20.deltaX !== null &&
+        Math.abs(handoff20.deltaX) <= 1.5 &&
+        Math.abs(handoff20.deltaY) <= 1.5 &&
+        Math.abs(handoff24.deltaX) <= 1.5 &&
+        Math.abs(handoff24.deltaY) <= 1.5,
+    );
+    portalAudit = { handoffOk, samples };
+  }
+
+  // Hero keyframes
+  const heroStops =
+    theme === 'dark' ? [0, 0.2, 0.25, 0.35, 0.45, 0.5, 0.75, 1.0] : [0, 0.25, 0.35, 0.5, 0.75, 1.0];
   const headerModes = {};
   const vernierPositions = {};
 
@@ -262,6 +380,7 @@ async function captureDesktopSuite(browser, theme, metrics) {
         band2Progress: window.__motionDebug.band2Progress,
         activeSlide: window.__motionDebug.activeSlide,
         counterText: document.getElementById('hiwCounter')?.textContent?.trim() || '',
+        jumpFills: window.__motionDebug.jumpFills,
         headerMode: window.__motionDebug.headerMode,
         activeBand: window.__motionDebug.activeBand,
         vernier: v?.style.transform || '',
@@ -270,17 +389,91 @@ async function captureDesktopSuite(browser, theme, metrics) {
     });
   }
 
-  // Extra centered captures for Slide 1 (02 AUDIO) and Slide 2 (03 ATOMIC) in dark
+  // Dark-only: exact anchored slides s0..s3, Bayer 4x4 dither crops, reverse drain, magnetic snap
+  let ditherDrainAudit = null;
+  let magneticSnapAudit = null;
   if (theme === 'dark') {
-    for (const [slug, p] of [
-      ['slide1', 1 / 3],
-      ['slide2', 2 / 3],
-    ]) {
+    const anchors = heroInfo.hiwAnchors || [0, 1 / 3, 2 / 3, 1];
+    for (let i = 0; i < anchors.length; i++) {
+      const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * anchors[i]);
+      await scrollAndSettle(page, y);
+      await page.screenshot({ path: path.join(OUT_DIR, `dark-b2-s${i}.png`) });
+    }
+
+    const ditherStops = [0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.84, 0.94, 1.0];
+    for (const p of ditherStops) {
       const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * p);
       await scrollAndSettle(page, y);
-      await page.screenshot({ path: path.join(OUT_DIR, `dark-b2-${slug}.png`) });
+      const barBox = await page.locator('#hiwInstrumentBar').boundingBox();
+      if (barBox) {
+        const label = String(Math.round(p * 100)).padStart(2, '0');
+        await page.screenshot({
+          path: path.join(OUT_DIR, `dither-crop-${label}.png`),
+          clip: {
+            x: Math.max(0, barBox.x),
+            y: Math.max(0, barBox.y),
+            width: Math.min(1440 - Math.max(0, barBox.x), barBox.width),
+            height: Math.min(900 - Math.max(0, barBox.y), barBox.height),
+          },
+        });
+      }
     }
+
+    // Reverse scroll drain check: forward 0 -> 0.56, then reverse 0.56 -> 0.14
+    const drainStops = [0, 0.14, 0.28, 0.42, 0.56];
+    const forwardFills = {};
+    for (const p of drainStops) {
+      const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * p);
+      await scrollAndSettle(page, y);
+      forwardFills[p] = await page.evaluate(() => window.__motionDebug.jumpFills);
+    }
+    const reverseStops = [0.56, 0.42, 0.28, 0.14];
+    const reverseFills = {};
+    let drainMatches = true;
+    const drainDiffs = {};
+    for (const p of reverseStops) {
+      const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * p);
+      await scrollAndSettle(page, y);
+      const cur = await page.evaluate(() => window.__motionDebug.jumpFills);
+      reverseFills[p] = cur;
+      const diffs = cur.map((val, idx) =>
+        Number(Math.abs(parsePx(val) - parsePx(forwardFills[p][idx])).toFixed(2)),
+      );
+      drainDiffs[p] = diffs;
+      if (diffs.some((d) => d > 2)) drainMatches = false;
+    }
+    ditherDrainAudit = { drainMatches, forwardFills, reverseFills, drainDiffs };
+
+    // Magnetic snap test: start at band2Start, wheel into mid-transition between Slide 0 & 1
+    await scrollAndSettle(page, heroInfo.band2Start);
+    await page.mouse.move(720, 450);
+    let midP = 0;
+    for (let step = 0; step < 12; step++) {
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(90);
+      await waitFrames(page, 2);
+      midP = await page.evaluate(() => window.__motionDebug.band2Progress);
+      if (midP >= 0.11) break;
+    }
+    await page.waitForTimeout(1300);
+    await waitFrames(page, 6);
+    const snapResult = await page.evaluate(() => ({
+      settledProgress: window.__motionDebug.band2Progress,
+      anchors: window.__motionDebug.hiwAnchors,
+      activeSlide: window.__motionDebug.activeSlide,
+      hiwSnapActive: window.__motionDebug.hiwSnapActive,
+    }));
+    const distTo0 = Math.abs(snapResult.settledProgress - 0);
+    const distTo1 = Math.abs(snapResult.settledProgress - (snapResult.anchors[1] || 0));
+    magneticSnapAudit = {
+      wheelStoppedAt: midP,
+      ...snapResult,
+      settledToAnchor: distTo0 <= 0.015 || distTo1 <= 0.015,
+    };
   }
+
+  // Ink audit while anchored at end of Band 2 so all arriving copy is at opacity: 1
+  await scrollAndSettle(page, heroInfo.band2End);
   const inkAudit = await page.evaluate(() => {
     const els = document.querySelectorAll(
       '.hiw-slide-num, .hiw-slide-title, .hiw-slide-desc, .b2-open-h2, .b2-open-lead, .b2-index-num, .b2-index-tag, .b2-index-title, .hiw-counter',
@@ -387,9 +580,12 @@ async function captureDesktopSuite(browser, theme, metrics) {
       rotatedTiles: [...rotatedTiles],
       samplesCount: idleConduitSamples.length,
     },
+    ...(portalAudit ? { portalAudit } : {}),
     headerModes,
     vernierPositions,
     b2Snapshots,
+    ...(ditherDrainAudit ? { ditherDrainAudit } : {}),
+    ...(magneticSnapAudit ? { magneticSnapAudit } : {}),
     band3Header,
     inkAudit,
     ...(toggleLifecycle ? { toggleLifecycle } : {}),
@@ -410,6 +606,7 @@ async function captureResponsive(browser, name, { width, height, theme, filePref
     const brand = document.querySelector('.lm-brand');
     const datum = document.getElementById('varCDatumRail');
     const datumRect = datum ? datum.getBoundingClientRect() : null;
+    const audioText = document.querySelector('.hiw-schematic--panoramic text');
     return {
       h1Count: document.querySelectorAll('h1').length,
       h1OpacityAt0ms: window.__firstPaintH1,
@@ -419,6 +616,7 @@ async function captureResponsive(browser, name, { width, height, theme, filePref
       brandBorderRightWidth: brand ? getComputedStyle(brand).borderRightWidth : '',
       datumBottomPx: datumRect ? Math.round(datumRect.bottom) : null,
       viewportHeight: window.innerHeight,
+      audioSvgTextHidden: audioText ? getComputedStyle(audioText).display === 'none' : null,
     };
   });
 
@@ -493,7 +691,6 @@ try {
     }),
   );
 
-  // Clean up: also note zero console errors & list PNGs
   const files = fs
     .readdirSync(OUT_DIR)
     .filter((f) => f.endsWith('.png'))

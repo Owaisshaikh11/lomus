@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-30T02:08:04.394Z",
+  "timestamp": "2026-12-30T02:48:52.848Z",
   "desktop": {
     "light": {
       "consoleErrors": [],
@@ -14,7 +14,14 @@
         "h1OpacityAt0ms": "1",
         "heroWrapHeightPx": 1931,
         "heroWrapHeightVh": 214.6,
-        "divider02B1Count": 1,
+        "removedMarkup": {
+          "#div-02B-1": 0,
+          ".b2-open-seam": 0,
+          ".b2-open-foot": 0,
+          ".hiw-progress-rail": 0,
+          "#hiwProgressFill": 0
+        },
+        "pinchAspectValid": true,
         "dbg": {
           "lenisActive": true,
           "htmlHasLenis": true,
@@ -24,18 +31,30 @@
           "heroTravel": 1080,
           "band2Pinned": true,
           "band2Start": 1932,
-          "band2End": 5604,
+          "band2End": 6533,
           "band2Progress": 0,
+          "hiwAnchors": [
+            0,
+            0.28169,
+            0.56338,
+            0.84507
+          ],
+          "jumpFills": [
+            "-192.0px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "hiwSnapActive": false,
           "activeSlide": 0,
           "activeBand": "01 TOP",
           "headerMode": "mono",
-          "dividerUnfolded": false,
           "pinSpacerCount": 1,
           "motionState": {
             "scroll": 0,
             "velocity": 0,
             "progress": 0,
-            "maxScroll": 9345,
+            "maxScroll": 10274,
             "isLenisActive": true
           },
           "conduit": {
@@ -68,11 +87,11 @@
             "maxTrackDeviationPx": 0
           },
           "pinch": {
-            "cx": 890.7734375,
-            "cy": 398.140625,
-            "w": 52.765625,
-            "h": 62.359375,
-            "rx": 12.176682692307693
+            "cx": 878.78125,
+            "cy": 309.3984375,
+            "w": 62.359375,
+            "h": 52.765625,
+            "rx": 14.390625
           },
           "portalOpacity": "0",
           "portalRect": {
@@ -89,7 +108,7 @@
         "tile2Rotated": false,
         "pinch9Rotated": false,
         "maxGap": 0,
-        "maxTrackDeviationPx": 0.0059,
+        "maxTrackDeviationPx": 0.0047,
         "hiddenCellViolation": false,
         "rotatedTiles": [],
         "samplesCount": 6
@@ -111,6 +130,17 @@
           "band": "01 TOP",
           "heroP": 0.25,
           "vernier": "translateX(57.8px)",
+          "railTravel": 744,
+          "headerBg": "rgb(244, 242, 232)",
+          "headerColor": "rgb(17, 21, 27)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(17, 21, 27)"
+        },
+        "hero-035": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0.35,
+          "vernier": "translateX(80.9px)",
           "railTravel": 744,
           "headerBg": "rgb(244, 242, 232)",
           "headerColor": "rgb(17, 21, 27)",
@@ -154,6 +184,7 @@
       "vernierPositions": {
         "hero-000": "translateX(0px)",
         "hero-025": "translateX(57.8px)",
+        "hero-035": "translateX(80.9px)",
         "hero-050": "translateX(107.9px)",
         "hero-075": "translateX(117.7px)",
         "hero-100": "translateX(127.5px)"
@@ -163,33 +194,57 @@
           "band2Progress": 0,
           "activeSlide": 0,
           "counterText": "01 / 04",
+          "jumpFills": [
+            "-192.0px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(127.5px)",
           "vernierFrac": 0.1714
         },
         "b2-025": {
-          "band2Progress": 0.25,
-          "activeSlide": 1,
-          "counterText": "02 / 04",
+          "band2Progress": 0.2499,
+          "activeSlide": 0,
+          "counterText": "01 / 04",
+          "jumpFills": [
+            "-94.4px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(148.8px)",
           "vernierFrac": 0.2
         },
         "b2-050": {
-          "band2Progress": 0.5,
-          "activeSlide": 2,
-          "counterText": "03 / 04",
+          "band2Progress": 0.5001,
+          "activeSlide": 1,
+          "counterText": "02 / 04",
+          "jumpFills": [
+            "-82.0px",
+            "-101.3px",
+            "-192.0px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(170.1px)",
           "vernierFrac": 0.2286
         },
         "b2-075": {
-          "band2Progress": 0.75,
-          "activeSlide": 3,
-          "counterText": "04 / 04",
+          "band2Progress": 0.7501,
+          "activeSlide": 2,
+          "counterText": "03 / 04",
+          "jumpFills": [
+            "-82.0px",
+            "-75.0px",
+            "-109.8px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(191.3px)",
@@ -199,6 +254,12 @@
           "band2Progress": 1,
           "activeSlide": 3,
           "counterText": "04 / 04",
+          "jumpFills": [
+            "-82.0px",
+            "-75.0px",
+            "-68.0px",
+            "-60.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(212.6px)",
@@ -228,7 +289,14 @@
         "h1OpacityAt0ms": "1",
         "heroWrapHeightPx": 1931,
         "heroWrapHeightVh": 214.6,
-        "divider02B1Count": 1,
+        "removedMarkup": {
+          "#div-02B-1": 0,
+          ".b2-open-seam": 0,
+          ".b2-open-foot": 0,
+          ".hiw-progress-rail": 0,
+          "#hiwProgressFill": 0
+        },
+        "pinchAspectValid": true,
         "dbg": {
           "lenisActive": true,
           "htmlHasLenis": true,
@@ -238,18 +306,30 @@
           "heroTravel": 1080,
           "band2Pinned": true,
           "band2Start": 1932,
-          "band2End": 5604,
+          "band2End": 6533,
           "band2Progress": 0,
+          "hiwAnchors": [
+            0,
+            0.28169,
+            0.56338,
+            0.84507
+          ],
+          "jumpFills": [
+            "-192.0px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "hiwSnapActive": false,
           "activeSlide": 0,
           "activeBand": "01 TOP",
           "headerMode": "mono",
-          "dividerUnfolded": false,
           "pinSpacerCount": 1,
           "motionState": {
             "scroll": 0,
             "velocity": 0,
             "progress": 0,
-            "maxScroll": 9345,
+            "maxScroll": 10274,
             "isLenisActive": true
           },
           "conduit": {
@@ -282,11 +362,11 @@
             "maxTrackDeviationPx": 0
           },
           "pinch": {
-            "cx": 890.7734375,
-            "cy": 398.140625,
-            "w": 52.765625,
-            "h": 62.359375,
-            "rx": 12.176682692307693
+            "cx": 878.78125,
+            "cy": 309.3984375,
+            "w": 62.359375,
+            "h": 52.765625,
+            "rx": 14.390625
           },
           "portalOpacity": "0",
           "portalRect": {
@@ -303,10 +383,162 @@
         "tile2Rotated": false,
         "pinch9Rotated": false,
         "maxGap": 0,
-        "maxTrackDeviationPx": 0.0039,
+        "maxTrackDeviationPx": 0.0055,
         "hiddenCellViolation": false,
         "rotatedTiles": [],
         "samplesCount": 6
+      },
+      "portalAudit": {
+        "handoffOk": true,
+        "samples": [
+          {
+            "p": 0,
+            "liveBlockCenter": {
+              "x": 878.78,
+              "y": 309.4,
+              "w": 62.36,
+              "h": 52.77
+            },
+            "portalRectCenter": null,
+            "deltaX": null,
+            "deltaY": null,
+            "portalW": 0,
+            "portalH": 0
+          },
+          {
+            "p": 0.16,
+            "liveBlockCenter": {
+              "x": 878.78,
+              "y": 309.4,
+              "w": 62.36,
+              "h": 52.77
+            },
+            "portalRectCenter": null,
+            "deltaX": null,
+            "deltaY": null,
+            "portalW": 0,
+            "portalH": 0
+          },
+          {
+            "p": 0.2,
+            "liveBlockCenter": {
+              "x": 878.78,
+              "y": 309.4,
+              "w": 62.91,
+              "h": 53.23
+            },
+            "portalRectCenter": {
+              "x": 878.79,
+              "y": 309.39
+            },
+            "deltaX": 0.01,
+            "deltaY": -0.01,
+            "portalW": 62.91,
+            "portalH": 53.23
+          },
+          {
+            "p": 0.24,
+            "liveBlockCenter": {
+              "x": 878.78,
+              "y": 309.4,
+              "w": 66.72,
+              "h": 56.45
+            },
+            "portalRectCenter": {
+              "x": 878.78,
+              "y": 309.39
+            },
+            "deltaX": 0,
+            "deltaY": -0.01,
+            "portalW": 72.74,
+            "portalH": 60.43
+          },
+          {
+            "p": 0.3,
+            "liveBlockCenter": {
+              "x": 878.78,
+              "y": 309.4,
+              "w": 85.88,
+              "h": 72.66
+            },
+            "portalRectCenter": {
+              "x": 878.78,
+              "y": 309.4
+            },
+            "deltaX": 0,
+            "deltaY": 0,
+            "portalW": 180.46,
+            "portalH": 134.94
+          },
+          {
+            "p": 0.35,
+            "liveBlockCenter": {
+              "x": 878.78,
+              "y": 309.4,
+              "w": 121.15,
+              "h": 102.51
+            },
+            "portalRectCenter": {
+              "x": 878.78,
+              "y": 309.39
+            },
+            "deltaX": 0,
+            "deltaY": -0.01,
+            "portalW": 434.79,
+            "portalH": 307.95
+          },
+          {
+            "p": 0.45,
+            "liveBlockCenter": {
+              "x": 878.78,
+              "y": 309.39,
+              "w": 240.54,
+              "h": 203.53
+            },
+            "portalRectCenter": {
+              "x": 878.78,
+              "y": 309.4
+            },
+            "deltaX": 0,
+            "deltaY": 0.01,
+            "portalW": 1501.23,
+            "portalH": 1013.86
+          },
+          {
+            "p": 0.55,
+            "liveBlockCenter": {
+              "x": 878.79,
+              "y": 309.39,
+              "w": 293.08,
+              "h": 247.99
+            },
+            "portalRectCenter": {
+              "x": 878.78,
+              "y": 309.4
+            },
+            "deltaX": -0.01,
+            "deltaY": 0.01,
+            "portalW": 2038.32,
+            "portalH": 1359.46
+          },
+          {
+            "p": 0.64,
+            "liveBlockCenter": {
+              "x": 878.79,
+              "y": 309.39,
+              "w": 299.32,
+              "h": 253.28
+            },
+            "portalRectCenter": {
+              "x": 878.78,
+              "y": 309.39
+            },
+            "deltaX": -0.01,
+            "deltaY": 0,
+            "portalW": 2100.18,
+            "portalH": 1398.85
+          }
+        ]
       },
       "headerModes": {
         "hero-000": {
@@ -320,11 +552,44 @@
           "headerTransition": "0s",
           "indexColor": "rgb(244, 242, 232)"
         },
+        "hero-020": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0.2,
+          "vernier": "translateX(46.2px)",
+          "railTravel": 744,
+          "headerBg": "rgb(11, 14, 20)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
         "hero-025": {
           "mode": "mono",
           "band": "01 TOP",
           "heroP": 0.25,
           "vernier": "translateX(57.8px)",
+          "railTravel": 744,
+          "headerBg": "rgb(11, 14, 20)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-035": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0.35,
+          "vernier": "translateX(80.9px)",
+          "railTravel": 744,
+          "headerBg": "rgb(11, 14, 20)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-045": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0.45,
+          "vernier": "translateX(104px)",
           "railTravel": 744,
           "headerBg": "rgb(11, 14, 20)",
           "headerColor": "rgb(244, 242, 232)",
@@ -367,7 +632,10 @@
       },
       "vernierPositions": {
         "hero-000": "translateX(0px)",
+        "hero-020": "translateX(46.2px)",
         "hero-025": "translateX(57.8px)",
+        "hero-035": "translateX(80.9px)",
+        "hero-045": "translateX(104px)",
         "hero-050": "translateX(107.9px)",
         "hero-075": "translateX(117.7px)",
         "hero-100": "translateX(127.5px)"
@@ -377,33 +645,57 @@
           "band2Progress": 0,
           "activeSlide": 0,
           "counterText": "01 / 04",
+          "jumpFills": [
+            "-192.0px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(127.5px)",
           "vernierFrac": 0.1714
         },
         "b2-025": {
-          "band2Progress": 0.25,
-          "activeSlide": 1,
-          "counterText": "02 / 04",
+          "band2Progress": 0.2499,
+          "activeSlide": 0,
+          "counterText": "01 / 04",
+          "jumpFills": [
+            "-94.4px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(148.8px)",
           "vernierFrac": 0.2
         },
         "b2-050": {
-          "band2Progress": 0.5,
-          "activeSlide": 2,
-          "counterText": "03 / 04",
+          "band2Progress": 0.5001,
+          "activeSlide": 1,
+          "counterText": "02 / 04",
+          "jumpFills": [
+            "-82.0px",
+            "-101.3px",
+            "-192.0px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(170.1px)",
           "vernierFrac": 0.2286
         },
         "b2-075": {
-          "band2Progress": 0.75,
-          "activeSlide": 3,
-          "counterText": "04 / 04",
+          "band2Progress": 0.7501,
+          "activeSlide": 2,
+          "counterText": "03 / 04",
+          "jumpFills": [
+            "-82.0px",
+            "-75.0px",
+            "-109.8px",
+            "-192.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(191.3px)",
@@ -413,11 +705,117 @@
           "band2Progress": 1,
           "activeSlide": 3,
           "counterText": "04 / 04",
+          "jumpFills": [
+            "-82.0px",
+            "-75.0px",
+            "-68.0px",
+            "-60.0px"
+          ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
           "vernier": "translateX(212.6px)",
           "vernierFrac": 0.2858
         }
+      },
+      "ditherDrainAudit": {
+        "drainMatches": true,
+        "forwardFills": {
+          "0": [
+            "-192.0px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "0.14": [
+            "-137.3px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "0.28": [
+            "-82.7px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "0.42": [
+            "-82.0px",
+            "-134.6px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "0.56": [
+            "-82.0px",
+            "-76.4px",
+            "-192.0px",
+            "-192.0px"
+          ]
+        },
+        "reverseFills": {
+          "0.56": [
+            "-82.0px",
+            "-76.4px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "0.42": [
+            "-82.0px",
+            "-134.6px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "0.28": [
+            "-82.7px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ],
+          "0.14": [
+            "-137.3px",
+            "-192.0px",
+            "-192.0px",
+            "-192.0px"
+          ]
+        },
+        "drainDiffs": {
+          "0.56": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "0.42": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "0.28": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "0.14": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "magneticSnapAudit": {
+        "wheelStoppedAt": 0.1354,
+        "settledProgress": 0.2817,
+        "anchors": [
+          0,
+          0.28169,
+          0.56338,
+          0.84507
+        ],
+        "activeSlide": 1,
+        "hiwSnapActive": false,
+        "settledToAnchor": true
       },
       "band3Header": {
         "headerMode": "mono",
@@ -469,7 +867,8 @@
       "pinSpacerCount": 0,
       "brandBorderRightWidth": "1px",
       "datumBottomPx": 887,
-      "viewportHeight": 1024
+      "viewportHeight": 1024,
+      "audioSvgTextHidden": false
     },
     {
       "name": "tablet-dark",
@@ -487,7 +886,8 @@
       "pinSpacerCount": 0,
       "brandBorderRightWidth": "1px",
       "datumBottomPx": 887,
-      "viewportHeight": 1024
+      "viewportHeight": 1024,
+      "audioSvgTextHidden": false
     },
     {
       "name": "mobile-light",
@@ -505,7 +905,8 @@
       "pinSpacerCount": 0,
       "brandBorderRightWidth": "0px",
       "datumBottomPx": 633,
-      "viewportHeight": 844
+      "viewportHeight": 844,
+      "audioSvgTextHidden": true
     },
     {
       "name": "mobile-dark",
@@ -523,7 +924,8 @@
       "pinSpacerCount": 0,
       "brandBorderRightWidth": "0px",
       "datumBottomPx": 633,
-      "viewportHeight": 844
+      "viewportHeight": 844,
+      "audioSvgTextHidden": true
     },
     {
       "name": "short-dark",
@@ -540,8 +942,9 @@
       "band2Pinned": false,
       "pinSpacerCount": 0,
       "brandBorderRightWidth": "1px",
-      "datumBottomPx": 535,
-      "viewportHeight": 560
+      "datumBottomPx": 560,
+      "viewportHeight": 560,
+      "audioSvgTextHidden": false
     }
   ],
   "captureFiles": [
@@ -550,13 +953,27 @@
     "dark-b2-050.png",
     "dark-b2-075.png",
     "dark-b2-100.png",
-    "dark-b2-slide1.png",
-    "dark-b2-slide2.png",
+    "dark-b2-s0.png",
+    "dark-b2-s1.png",
+    "dark-b2-s2.png",
+    "dark-b2-s3.png",
     "dark-hero-000.png",
+    "dark-hero-020.png",
     "dark-hero-025.png",
+    "dark-hero-035.png",
+    "dark-hero-045.png",
     "dark-hero-050.png",
     "dark-hero-075.png",
     "dark-hero-100.png",
+    "dither-crop-00.png",
+    "dither-crop-100.png",
+    "dither-crop-14.png",
+    "dither-crop-28.png",
+    "dither-crop-42.png",
+    "dither-crop-56.png",
+    "dither-crop-70.png",
+    "dither-crop-84.png",
+    "dither-crop-94.png",
     "hero-h1-crop-dark.png",
     "hero-h1-crop-light.png",
     "hero-zoom-035-dark.png",
@@ -568,6 +985,7 @@
     "light-b2-100.png",
     "light-hero-000.png",
     "light-hero-025.png",
+    "light-hero-035.png",
     "light-hero-050.png",
     "light-hero-075.png",
     "light-hero-100.png",
@@ -575,6 +993,7 @@
     "mobile-dark-hero.png",
     "mobile-light-b2.png",
     "mobile-light-hero.png",
+    "portal-handoff-crop-dark.png",
     "short-dark-b2.png",
     "short-dark-hero.png",
     "still-dark-b2.png",

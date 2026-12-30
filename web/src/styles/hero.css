@@ -40,11 +40,21 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-bottom: 1px solid var(--lomus-border);
+  --varc-grid-alpha: 1;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--lomus-border) calc(var(--varc-grid-alpha) * 100%), transparent);
   background-color: var(--lomus-bg);
   background-image:
-    linear-gradient(to bottom, var(--lomus-border) 0%, var(--lomus-border) 100%),
-    linear-gradient(to bottom, var(--lomus-border) 0%, var(--lomus-border) 100%);
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--lomus-border) calc(var(--varc-grid-alpha) * 100%), transparent) 0%,
+      color-mix(in srgb, var(--lomus-border) calc(var(--varc-grid-alpha) * 100%), transparent) 100%
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--lomus-border) calc(var(--varc-grid-alpha) * 100%), transparent) 0%,
+      color-mix(in srgb, var(--lomus-border) calc(var(--varc-grid-alpha) * 100%), transparent) 100%
+    );
   background-size:
     100% 1px,
     100% 1px;
@@ -312,8 +322,8 @@
 
 .lm-btn .corner-notch {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 5px;
+  right: 5px;
   width: 8px;
   height: 8px;
   pointer-events: none;
@@ -409,6 +419,10 @@
 }
 
 @media (min-width: 1024px) and (max-height: 599px) {
+  .hero-sticky,
+  .varC-hero-layer {
+    min-height: var(--stage-h);
+  }
   .varC-plate-zoom {
     --tile: min(calc(100vw / 6), calc((var(--stage-h) - 104px) / 3));
     max-width: calc(var(--tile) * 6);
