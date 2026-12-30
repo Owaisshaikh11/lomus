@@ -22,11 +22,6 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
     aria-label="Library Root flat playlist folders mapped to embedded tags, audio stream, and cover artwork"
     data-hiw-svg="scan"
   >
-    <!-- Minimal vertical construction rail aligned flush to the leader-bend axis x=274 -->
-    <g stroke="rgba(244, 242, 232, 0.28)" stroke-width="1">
-      <line x1="274" y1="84" x2="274" y2="312" stroke-dasharray="3 5" />
-    </g>
-
     <text
       x="24"
       y="64"
@@ -41,7 +36,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
 
     <!-- 3 flat orthographic playlist folder planes -->
     <g>
-      <g data-hiw-part="folder-2">
+      <g>
         <polygon
           points="24,292 184,292 206,240 46,240"
           fill="#06499e"
@@ -60,7 +55,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
           Demos/
         </text>
       </g>
-      <g data-hiw-part="folder-1">
+      <g>
         <polygon
           points="24,220 184,220 206,168 46,168"
           fill="#0755b5"
@@ -79,7 +74,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
           Jazz 1969/
         </text>
       </g>
-      <g data-hiw-part="folder-0">
+      <g>
         <polygon
           points="24,148 184,148 206,96 46,96"
           fill="#06499e"
@@ -100,6 +95,13 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       </g>
     </g>
 
+    <!-- Orthographic scanhead caliper (sweeps behind audio ribbon, flush to folder stack) -->
+    <g data-hiw-part="scanhead" opacity="0">
+      <line x1="0" y1="92" x2="0" y2="296" stroke="#f4f2e8" stroke-width="1.5" />
+      <line x1="-5" y1="92" x2="5" y2="92" stroke="#f4f2e8" stroke-width="1.5" />
+      <line x1="-5" y1="296" x2="5" y2="296" stroke="#f4f2e8" stroke-width="1.5" />
+    </g>
+
     <!-- Clean leader rails terminating on crisp square terminal nodes -->
     <g stroke="#f4f2e8" stroke-linecap="square">
       <path
@@ -117,7 +119,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
         stroke-dashoffset={strokeDashInit}
         x1="195.5"
         y1="194"
-        x2="528"
+        x2="560"
         y2="194"
         stroke-width="11"
         stroke-linecap="butt"
@@ -134,7 +136,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
 
     <!-- Square terminal nodes -->
     <rect x="333" y="87" width="6" height="6" fill="#f4f2e8" />
-    <rect x="528" y="188" width="12" height="12" fill="#f4f2e8" />
+    <rect x="560" y="188" width="12" height="12" fill="#f4f2e8" />
     <rect x="333" y="307" width="6" height="6" fill="#f4f2e8" />
 
     <!-- Real metadata table (zero skeleton placeholder bars) -->
@@ -180,7 +182,7 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
 
     <!-- Geometric concentric vinyl-sleeve cover mark (zero X placeholder) -->
     <rect x="336" y="256" width="108" height="108" stroke="#f4f2e8" stroke-width="1.5" />
-    <g data-hiw-part="vinyl">
+    <g>
       <circle cx="390" cy="310" r="42" stroke="#f4f2e8" stroke-width="1.5" />
       <circle cx="390" cy="310" r="30" stroke="rgba(244, 242, 232, 0.56)" stroke-width="1.2" />
       <circle cx="390" cy="310" r="18" stroke="#f4f2e8" stroke-width="1.4" />
@@ -236,8 +238,14 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       aria-label="Byte-map caliper showing mutable ID3, Vorbis, path, and mtime outside an immutable FLAC MD5 and SHA-256 audio stream"
       data-hiw-svg="audio"
     >
+      <defs>
+        <clipPath id="hiw-ruler-clip">
+          <rect data-hiw-part="ruler-wipe" x="96" y="146" width="736" height="44" />
+        </clipPath>
+      </defs>
+
       <!-- Upper closed mutable container bracket -->
-      <g data-hiw-part="bracket-top">
+      <g data-hiw-part="bracket-top" data-mobile-hide>
         <rect
           x="64"
           y="22"
@@ -261,12 +269,26 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
         </text>
       </g>
 
-      <!-- Precision caliper vertical drop lines -->
-      <g stroke="rgba(244, 242, 232, 0.5)" stroke-width="1.2">
+      <!-- Precision caliper vertical drop lines welded to moving brackets & fixed rail -->
+      <g
+        data-hiw-part="drop-top"
+        data-mobile-hide
+        stroke="rgba(244, 242, 232, 0.5)"
+        stroke-width="1.2"
+      >
         <line x1="112" y1="66" x2="112" y2="118" />
         <line x1="808" y1="66" x2="808" y2="118" />
-        <line x1="112" y1="142" x2="112" y2="196" />
-        <line x1="808" y1="142" x2="808" y2="196" />
+      </g>
+      <g
+        data-hiw-part="drop-bot"
+        data-mobile-hide
+        stroke="rgba(244, 242, 232, 0.5)"
+        stroke-width="1.2"
+      >
+        <line x1="112" y1="142" x2="112" y2="166" />
+        <line x1="112" y1="187" x2="112" y2="196" />
+        <line x1="808" y1="142" x2="808" y2="166" />
+        <line x1="808" y1="187" x2="808" y2="196" />
       </g>
 
       <!-- Stream hash label -->
@@ -321,27 +343,29 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
         stroke-linecap="square"
       />
       <rect x="108" y="121" width="8" height="18" fill="#f4f2e8" />
-      <rect x="804" y="121" width="8" height="18" fill="#f4f2e8" />
+      <rect data-hiw-part="eof-cap" x="804" y="121" width="8" height="18" fill="#f4f2e8" />
 
-      <!-- Graduated caliper ruler -->
-      <g stroke="#f4f2e8" stroke-width="1.2">
-        <line x1="112" y1="158" x2="808" y2="158" />
-        {audioTicks.map((t) => (
-          <line x1={t.x} y1={t.major ? 150 : 154} x2={t.x} y2={t.major ? 166 : 162} />
-        ))}
-      </g>
-      <g fill="#f4f2e8" font-family="var(--font-mono)" font-size="11.5" text-anchor="middle">
-        {audioTicks
-          .filter((t) => t.label !== null)
-          .map((t) => (
-            <text x={t.x} y="182">
-              {t.label}
-            </text>
+      <!-- Graduated caliper ruler revealed in lockstep with stream bar -->
+      <g clip-path="url(#hiw-ruler-clip)">
+        <g stroke="#f4f2e8" stroke-width="1.2">
+          <line x1="112" y1="158" x2="808" y2="158" />
+          {audioTicks.map((t) => (
+            <line x1={t.x} y1={t.major ? 150 : 154} x2={t.x} y2={t.major ? 166 : 162} />
           ))}
+        </g>
+        <g fill="#f4f2e8" font-family="var(--font-mono)" font-size="11.5" text-anchor="middle">
+          {audioTicks
+            .filter((t) => t.label !== null)
+            .map((t) => (
+              <text x={t.x} y="182">
+                {t.label}
+              </text>
+            ))}
+        </g>
       </g>
 
       <!-- Lower closed mutable container bracket -->
-      <g data-hiw-part="bracket-bot">
+      <g data-hiw-part="bracket-bot" data-mobile-hide>
         <rect
           x="64"
           y="196"
@@ -421,8 +445,16 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       stroke-width="1.5"
       stroke-dasharray="6 5"
     />
-    <g data-hiw-part="staged">
-      <line x1="56" y1="126" x2="218" y2="126" stroke="#f4f2e8" stroke-width="11" />
+    <g>
+      <line
+        data-hiw-part="staged-bar"
+        x1="56"
+        y1="126"
+        x2="218"
+        y2="126"
+        stroke="#f4f2e8"
+        stroke-width="11"
+      />
       <text
         x="56"
         y="162"
@@ -449,24 +481,24 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       stroke="#f4f2e8"
       stroke-width="2.4"
     />
-    <polygon points="340,118 352,126 340,134" fill="#f4f2e8" />
+    <polygon data-hiw-part="swap-arrow" points="340,118 352,126 340,134" fill="#f4f2e8" />
 
     <!-- Precision rename(2) fulcrum node (zero orphan vertical spikes) -->
     <text
       x="296"
-      y="74"
+      y="70"
       text-anchor="middle"
       fill="#f4f2e8"
       font-family="var(--font-mono)"
-      font-size="11.5"
+      font-size="11"
       font-weight="500"
-      letter-spacing="0.06em"
+      letter-spacing="0.02em"
     >
       ATOMIC RENAME
     </text>
     <text
       x="296"
-      y="94"
+      y="89"
       text-anchor="middle"
       fill="#f4f2e8"
       font-family="var(--font-mono)"
@@ -475,10 +507,10 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
     >
       rename(2)
     </text>
-    <g data-hiw-part="fulcrum">
+    <g>
       <circle cx="296" cy="126" r="14" fill="#0755b5" stroke="#f4f2e8" stroke-width="2.2" />
       <line x1="296" y1="112" x2="296" y2="119" stroke="#f4f2e8" stroke-width="1.6" />
-      <circle cx="296" cy="126" r="4.5" fill="#f4f2e8" />
+      <circle data-hiw-part="fulcrum-dot" cx="296" cy="126" r="4.5" fill="#f4f2e8" />
     </g>
 
     <!-- Right Bay: Live Library slot (exact solid #f4f2e8 bar, zero dimming) -->
@@ -495,7 +527,15 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
     </text>
     <rect x="352" y="68" width="206" height="116" stroke="#f4f2e8" stroke-width="1.5" />
     <rect x="358" y="74" width="194" height="104" stroke="#f4f2e8" stroke-width="1.5" />
-    <line x1="376" y1="126" x2="534" y2="126" stroke="#f4f2e8" stroke-width="11" />
+    <line
+      data-hiw-part="live-bar"
+      x1="376"
+      y1="126"
+      x2="534"
+      y2="126"
+      stroke="#f4f2e8"
+      stroke-width="11"
+    />
     <text
       x="376"
       y="162"
@@ -518,8 +558,8 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       stroke="#f4f2e8"
       stroke-width="1.8"
     />
-    <polygon points="378,261 366,268 378,275" fill="#f4f2e8" />
-    <g data-hiw-part="trash">
+    <polygon data-hiw-part="trash-arrow" points="378,261 366,268 378,275" fill="#f4f2e8" />
+    <g>
       <rect
         x="148"
         y="240"
@@ -565,6 +605,27 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
     aria-label="Linux T1 Ambient and Windows T2 Dub merge at tangent pinch; Dub wins forward and Ambient routes to Hygiene revert slot"
     data-hiw-svg="hygiene"
   >
+    <defs>
+      <clipPath id="hiw-winner-clip">
+        <rect data-hiw-part="winner-wipe" x="296" y="96" width="180" height="32" />
+      </clipPath>
+      <mask id="hiw-bypass-mask" maskUnits="userSpaceOnUse" x="250" y="148" width="80" height="136">
+        <path
+          data-hiw-part="bypass-mask-path"
+          pathLength="100"
+          stroke="#fff"
+          stroke-width="8"
+          stroke-dasharray="100"
+          stroke-dashoffset={strokeDashInit}
+          d="M 260 153 V 260 A 12 12 0 0 0 272 272 H 318"
+          fill="none"
+        />
+      </mask>
+      <clipPath id="hiw-revert-clip">
+        <rect data-hiw-part="revert-wipe" x="320" y="236" width="246" height="72" />
+      </clipPath>
+    </defs>
+
     <!-- Crisp aligned mono labels (no ragged subscripts, Linux/Windows only) -->
     <text
       x="32"
@@ -596,13 +657,13 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       genre=&quot;Dub&quot;
     </text>
 
-    <!-- Symmetrical G1-tangent S-curves converging flush into pinch junction (260, 140) -->
+    <!-- Distinct separated G1-tangent S-curves entering upper/lower rims of pinch junction (260, 140) -->
     <path
       data-hiw-draw
       pathLength="100"
       stroke-dasharray="100"
       stroke-dashoffset={strokeDashInit}
-      d="M 32 92 H 168 A 24 24 0 0 1 192 116 A 24 24 0 0 0 216 140 H 260"
+      d="M 32 92 H 178 A 24 24 0 0 1 202 116 A 16 16 0 0 0 218 132 H 252"
       stroke="#f4f2e8"
       stroke-width="2"
     />
@@ -611,16 +672,28 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       pathLength="100"
       stroke-dasharray="100"
       stroke-dashoffset={strokeDashInit}
-      d="M 32 188 H 168 A 24 24 0 0 0 192 164 A 24 24 0 0 1 216 140 H 260"
+      d="M 32 188 H 178 A 24 24 0 0 0 202 164 A 16 16 0 0 1 218 148 H 256"
       stroke="#f4f2e8"
       stroke-width="11"
     />
 
     <!-- Timestamp registration ticks welded on lanes -->
-    <line x1="112" y1="84" x2="112" y2="100" stroke="#f4f2e8" stroke-width="1.6" />
-    <line x1="136" y1="180" x2="136" y2="196" stroke="#f4f2e8" stroke-width="1.6" />
+    <line
+      data-hiw-part="tick-t1"
+      x1="112"
+      y1="84"
+      x2="112"
+      y2="100"
+      stroke="#f4f2e8"
+      stroke-width="1.6"
+    />
+    <g data-hiw-part="tick-t2">
+      <line x1="136" y1="176" x2="136" y2="182.5" stroke="#f4f2e8" stroke-width="1.6" />
+      <line x1="136" y1="182.5" x2="136" y2="193.5" stroke="#0755b5" stroke-width="2" />
+      <line x1="136" y1="193.5" x2="136" y2="200" stroke="#f4f2e8" stroke-width="1.6" />
+    </g>
 
-    <!-- Winning output rail bleeding cleanly to RIGHT EDGE (x=600) -->
+    <!-- Winning output rail terminating at crisp continuation cap -->
     <line
       data-hiw-draw
       pathLength="100"
@@ -628,35 +701,42 @@ const audioTicks = Array.from({ length: 17 }, (_, i) => ({
       stroke-dashoffset={strokeDashInit}
       x1="260"
       y1="140"
-      x2="600"
+      x2="574"
       y2="140"
       stroke="#f4f2e8"
       stroke-width="11"
-      stroke-linecap="square"
+      stroke-linecap="butt"
     />
-    <text
-      data-hiw-part="winner-label"
-      x="302"
-      y="118"
-      fill="#f4f2e8"
-      font-family="var(--font-mono)"
-      font-size="13"
-      font-weight="500"
-      letter-spacing="0.06em"
-    >
-      WINNER: &quot;Dub&quot;
-    </text>
+    <g data-hiw-part="win-cap">
+      <line x1="578" y1="128" x2="578" y2="152" stroke="#f4f2e8" stroke-width="1.6" />
+      <line x1="584" y1="128" x2="584" y2="152" stroke="#f4f2e8" stroke-width="1.6" />
+      <polygon points="588,133 596,140 588,147" fill="#f4f2e8" />
+    </g>
+    <g clip-path="url(#hiw-winner-clip)">
+      <text
+        x="302"
+        y="118"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="13"
+        font-weight="500"
+        letter-spacing="0.06em"
+      >
+        WINNER: &quot;Dub&quot;
+      </text>
+    </g>
 
-    <!-- Dashed lower bypass rail into Hygiene revert slot -->
+    <!-- Dashed lower bypass rail revealed via non-stretching SVG mask -->
     <path
+      mask="url(#hiw-bypass-mask)"
       d="M 260 153 V 260 A 12 12 0 0 0 272 272 H 316"
       stroke="#f4f2e8"
       stroke-width="1.6"
       stroke-dasharray="5 4"
     />
-    <polygon points="308,265 320,272 308,279" fill="#f4f2e8" />
+    <polygon data-hiw-part="bypass-arrow" points="308,265 320,272 308,279" fill="#f4f2e8" />
 
-    <g data-hiw-part="revert">
+    <g clip-path="url(#hiw-revert-clip)">
       <rect
         x="322"
         y="238"

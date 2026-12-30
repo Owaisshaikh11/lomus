@@ -49,6 +49,7 @@
   border-right: 1px solid rgba(244, 242, 232, 0.34);
   background: #0755b5;
   color: #f4f2e8;
+  overflow: hidden;
   scroll-margin-top: var(--header-h);
 }
 
@@ -86,11 +87,24 @@
 }
 
 .hiw-slide-num-wrap {
+  position: relative;
   padding-bottom: clamp(18px, 2.8vh, 28px);
-  border-bottom: 1px solid rgba(244, 242, 232, 0.34);
+  border-bottom: 0;
+}
+
+.hiw-rule-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: rgba(244, 242, 232, 0.34);
+  transform-origin: left center;
+  pointer-events: none;
 }
 
 .hiw-slide-num {
+  display: inline-block;
   font-family: var(--font-pixel);
   font-size: clamp(6.2rem, 11vw, 9.6rem);
   line-height: 0.84;
@@ -109,6 +123,8 @@
   font-size: clamp(2.1rem, 3.7vw, 3.5rem);
   line-height: 1.03;
   letter-spacing: -0.028em;
+  padding-bottom: 0.22em;
+  margin-bottom: -0.22em;
   color: #f4f2e8;
   text-wrap: balance;
   max-width: 14ch;
@@ -116,7 +132,8 @@
 }
 
 .hiw-slide-desc {
-  margin: 16px 0 0;
+  margin: 16px 0 -0.22em;
+  padding-bottom: 0.22em;
   font-family: var(--font-sans);
   font-size: 1rem;
   line-height: 1.56;
@@ -128,19 +145,25 @@
 
 /* ── Slide 02 Panoramic Bottom Ledger ──────────────────────────────────── */
 .hiw-ledger {
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.22fr) minmax(0, 0.78fr);
   align-items: center;
-  gap: clamp(28px, 4.5vw, 72px);
+  gap: clamp(20px, 2.2vw, 32px);
   padding: clamp(24px, 3.6vh, 40px) var(--page-gutter);
-  border-top: 1px solid rgba(244, 242, 232, 0.34);
+  border-top: 0;
   min-width: 0;
+}
+
+.hiw-ledger > .hiw-rule-line {
+  top: 0;
+  bottom: auto;
 }
 
 .hiw-ledger-copy {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: clamp(20px, 3.5vw, 56px);
+  grid-template-columns: minmax(0, 0.32fr) minmax(0, 0.68fr);
+  gap: clamp(20px, 2.2vw, 32px);
   align-items: baseline;
   min-width: 0;
 }
@@ -150,7 +173,7 @@
 }
 
 .hiw-ledger .hiw-slide-desc {
-  margin: 0;
+  margin: 0 0 -0.22em;
   max-width: 44ch;
 }
 
@@ -175,7 +198,7 @@
 
 .hiw-slide[data-hiw-layout='hygiene'] .hiw-slide-art {
   justify-content: flex-end;
-  padding-right: 0;
+  padding-right: var(--page-gutter);
 }
 
 .hiw-schematic {
@@ -245,8 +268,6 @@
   border-top: 1px solid rgba(244, 242, 232, 0.34);
   background: #0755b5;
   color: #f4f2e8;
-  /* Continuous 16-level 1px Bayer 4×4 ordered-dither ramp (solid 0..160 · dither 160..192 · empty 192..352) */
-  --bayer-wipe-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='352' height='4' viewBox='0 0 352 4' shape-rendering='crispEdges'%3E%3Cpath fill='%23fff' d='M0 0h160v4H0zM160 0h4v1H160zM165 0h1v1H165zM167 0h1v1H167zM169 0h1v1H169zM171 0h1v1H171zM173 0h1v1H173zM175 0h1v1H175zM179 0h1v1H179zM160 1h9v1H160zM170 1h3v1H170zM174 1h1v1H174zM176 1h1v1H176zM178 1h1v1H178zM180 1h1v1H180zM182 1h1v1H182zM184 1h1v1H184zM186 1h1v1H186zM160 2h6v1H160zM167 2h1v1H167zM169 2h1v1H169zM171 2h1v1H171zM173 2h1v1H173zM175 2h1v1H175zM177 2h1v1H177zM181 2h1v1H181zM160 3h11v1H160zM172 3h3v1H172zM176 3h1v1H176zM178 3h1v1H178zM180 3h1v1H180zM182 3h1v1H182zM184 3h1v1H184zM186 3h1v1H186zM188 3h1v1H188z'/%3E%3C/svg%3E");
 }
 
 .hiw-counter {
@@ -307,6 +328,9 @@
 }
 
 .hiw-jump-btn.is-active.is-filled::after {
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
   background: #0755b5;
 }
 
@@ -332,28 +356,18 @@
   user-select: none;
 }
 
-.hiw-jump-fill {
+.hiw-jump-btn.is-canvas-ready .hiw-jump-base {
+  color: transparent;
+}
+
+.hiw-jump-canvas {
   position: absolute;
   inset: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 12px;
-  background: #f4f2e8;
-  color: #0755b5;
+  width: 100%;
+  height: 100%;
+  display: block;
   pointer-events: none;
-  user-select: none;
-  -webkit-mask-image: var(--bayer-wipe-mask);
-  mask-image: var(--bayer-wipe-mask);
-  -webkit-mask-repeat: repeat-y;
-  mask-repeat: repeat-y;
-  -webkit-mask-size: 352px 4px;
-  mask-size: 352px 4px;
-  -webkit-mask-position: var(--dither-x, -192px) 0;
-  mask-position: var(--dither-x, -192px) 0;
-  will-change:
-    mask-position,
-    -webkit-mask-position;
+  z-index: 1;
 }
 
 /* ── Unpinned stack: <1024px, h<600px, STILL ───────────────────────────── */
@@ -383,13 +397,30 @@
   .hiw-slide:last-child {
     border-bottom: 0;
   }
-  .hiw-schematic [data-hiw-draw] {
+  .hiw-rule-line {
+    transform: none !important;
+  }
+  .hiw-schematic [data-hiw-draw],
+  .hiw-schematic [data-hiw-part='bypass-mask-path'] {
     stroke-dashoffset: 0 !important;
   }
-  .hiw-schematic [data-hiw-part],
+  .hiw-schematic [mask] {
+    mask: none !important;
+  }
+  .hiw-schematic [clip-path] {
+    clip-path: none !important;
+  }
+  .hiw-schematic [data-hiw-part='scanhead'] {
+    opacity: 0 !important;
+  }
+  .hiw-schematic [data-hiw-part]:not([data-hiw-part='scanhead']),
   .hiw-slide [data-hiw-num],
-  .hiw-slide [data-hiw-copy] {
+  .hiw-slide [data-hiw-title],
+  .hiw-slide [data-hiw-desc],
+  .hiw-slide [data-hiw-copy],
+  .hiw-slide [data-hiw-art] {
     transform: none !important;
+    clip-path: none !important;
     opacity: 1 !important;
   }
   .hiw-bar {
@@ -486,8 +517,12 @@
   .hiw-mobile-legend {
     display: block;
   }
-  /* Hide microscopic scaled SVG annotations below 640px; crisp HTML legend carries text */
-  .hiw-schematic--panoramic text {
+  .hiw-schematic--panoramic {
+    margin: -18px 0 -10px;
+  }
+  /* Hide microscopic scaled SVG annotations and empty wireframe brackets below 640px */
+  .hiw-schematic--panoramic text,
+  .hiw-schematic--panoramic [data-mobile-hide] {
     display: none;
   }
 }
@@ -520,13 +555,30 @@ html[data-motion='reduced'] .hiw-slide:last-child {
 html[data-motion='reduced'] .hiw-slide[data-hiw-layout='audio'] {
   grid-template-rows: auto auto;
 }
-html[data-motion='reduced'] .hiw-schematic [data-hiw-draw] {
+html[data-motion='reduced'] .hiw-rule-line {
+  transform: none !important;
+}
+html[data-motion='reduced'] .hiw-schematic [data-hiw-draw],
+html[data-motion='reduced'] .hiw-schematic [data-hiw-part='bypass-mask-path'] {
   stroke-dashoffset: 0 !important;
 }
-html[data-motion='reduced'] .hiw-schematic [data-hiw-part],
+html[data-motion='reduced'] .hiw-schematic [mask] {
+  mask: none !important;
+}
+html[data-motion='reduced'] .hiw-schematic [clip-path] {
+  clip-path: none !important;
+}
+html[data-motion='reduced'] .hiw-schematic [data-hiw-part='scanhead'] {
+  opacity: 0 !important;
+}
+html[data-motion='reduced'] .hiw-schematic [data-hiw-part]:not([data-hiw-part='scanhead']),
 html[data-motion='reduced'] .hiw-slide [data-hiw-num],
-html[data-motion='reduced'] .hiw-slide [data-hiw-copy] {
+html[data-motion='reduced'] .hiw-slide [data-hiw-title],
+html[data-motion='reduced'] .hiw-slide [data-hiw-desc],
+html[data-motion='reduced'] .hiw-slide [data-hiw-copy],
+html[data-motion='reduced'] .hiw-slide [data-hiw-art] {
   transform: none !important;
+  clip-path: none !important;
   opacity: 1 !important;
 }
 html[data-motion='reduced'] .hiw-bar {

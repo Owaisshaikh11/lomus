@@ -31,16 +31,21 @@ const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
             >
               {kind === 'audio' ? (
                 <>
-                  <div class="hiw-slide-art hiw-slide-art--panoramic">
+                  <div class="hiw-slide-art hiw-slide-art--panoramic" data-hiw-art>
                     <HiwSchematic kind="audio" index={idx} />
                   </div>
                   <div class="hiw-ledger">
+                    <span class="hiw-rule-line" data-hiw-rule aria-hidden="true" />
                     <span class="hiw-slide-num" data-hiw-num>
                       {num}
                     </span>
                     <div class="hiw-ledger-copy" data-hiw-copy>
-                      <h3 class="hiw-slide-title">{card.title}</h3>
-                      <p class="hiw-slide-desc">{card.body}</p>
+                      <h3 class="hiw-slide-title" data-hiw-title>
+                        {card.title}
+                      </h3>
+                      <p class="hiw-slide-desc" data-hiw-desc>
+                        {card.body}
+                      </p>
                     </div>
                   </div>
                 </>
@@ -51,14 +56,19 @@ const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
                       <span class="hiw-slide-num" data-hiw-num>
                         {num}
                       </span>
+                      <span class="hiw-rule-line" data-hiw-rule aria-hidden="true" />
                     </div>
                     <div class="hiw-slide-body" data-hiw-copy>
-                      <h3 class="hiw-slide-title">{card.title}</h3>
-                      <p class="hiw-slide-desc">{card.body}</p>
+                      <h3 class="hiw-slide-title" data-hiw-title>
+                        {card.title}
+                      </h3>
+                      <p class="hiw-slide-desc" data-hiw-desc>
+                        {card.body}
+                      </p>
                     </div>
                   </div>
 
-                  <div class="hiw-slide-art">
+                  <div class="hiw-slide-art" data-hiw-art>
                     <HiwSchematic kind={kind} index={idx} />
                   </div>
                 </>
@@ -83,9 +93,7 @@ const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
             aria-current={idx === 0 ? 'true' : undefined}
           >
             <span class="hiw-jump-base">{lbl}</span>
-            <span class="hiw-jump-fill" aria-hidden="true">
-              {lbl}
-            </span>
+            <canvas class="hiw-jump-canvas" aria-hidden="true"></canvas>
           </button>
         ))}
       </div>

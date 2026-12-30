@@ -138,6 +138,7 @@ async function captureDesktopSuite(browser, theme, metrics) {
       '.b2-open-foot',
       '.hiw-progress-rail',
       '#hiwProgressFill',
+      '.hiw-jump-fill',
     ];
     const removedMarkup = Object.fromEntries(
       removedSelectors.map((sel) => [sel, document.querySelectorAll(sel).length]),
@@ -148,6 +149,7 @@ async function captureDesktopSuite(browser, theme, metrics) {
       heroWrapHeightPx: wrap ? Math.round(wrap.offsetHeight) : 0,
       heroWrapHeightVh: wrap ? Number(((wrap.offsetHeight / window.innerHeight) * 100).toFixed(1)) : 0,
       removedMarkup,
+      hiwJumpCanvasCount: document.querySelectorAll('.hiw-jump-canvas').length,
       pinchAspectValid: Boolean(dbg?.pinch && dbg.pinch.w > dbg.pinch.h),
       dbg,
     };
@@ -400,7 +402,16 @@ async function captureDesktopSuite(browser, theme, metrics) {
       await page.screenshot({ path: path.join(OUT_DIR, `dark-b2-s${i}.png`) });
     }
 
-    const ditherStops = [0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.84, 0.94, 1.0];
+    // Mid-transition keyframes to verify parallax, clip-path reveals, scanhead, ruler wipe & masks
+    const transStops = [0.12, 0.42, 0.55, 0.78, 0.92];
+    for (const p of transStops) {
+      const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * p);
+      await scrollAndSettle(page, y);
+      const label = String(Math.round(p * 100)).padStart(3, '0');
+      await page.screenshot({ path: path.join(OUT_DIR, `dark-b2-trans-${label}.png`) });
+    }
+
+    const ditherStops = [0, 0.14, 0.24, 0.333, 0.5, 0.667, 0.8, 0.91, 1.0];
     for (const p of ditherStops) {
       const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * p);
       await scrollAndSettle(page, y);
@@ -419,56 +430,117 @@ async function captureDesktopSuite(browser, theme, metrics) {
       }
     }
 
-    // Reverse scroll drain check: forward 0 -> 0.56, then reverse 0.56 -> 0.14
-    const drainStops = [0, 0.14, 0.28, 0.42, 0.56];
+    // Hover pixel-fluid crystallization check on 03 ATOMIC while anchored at Slide 01
+    await scrollAndSettle(page, heroInfo.band2Start);
+    const barBoxHover = await page.locator('#hiwInstrumentBar').boundingBox();
+    const atomicBtnBox = await page.locator('#hiwInstrumentBar [data-hiw-jump="2"]').boundingBox();
+    if (barBoxHover && atomicBtnBox) {
+      const clip = {
+        x: Math.max(0, barBoxHover.x),
+        y: Math.max(0, barBoxHover.y),
+        width: Math.min(1440 - Math.max(0, barBoxHover.x), barBoxHover.width),
+        height: Math.min(900 - Math.max(0, barBoxHover.y), barBoxHover.height),
+      };
+      await page.mouse.move(atomicBtnBox.x + atomicBtnBox.width / 2, atomicBtnBox.y + atomicBtnBox.height / 2);
+      await page.waitForTimeout(160);
+      await waitFrames(page, 1);
+      await page.screenshot({ path: path.join(OUT_DIR, 'dither-hover-crop.png'), clip });
+      await page.waitForTimeout(320);
+      await waitFrames(page, 1);
+      await page.screenshot({ path: path.join(OUT_DIR, 'dither-hover-settled.png'), clip });
+      await page.mouse.move(720, 450);
+      await page.waitForTimeout(320);
+    }
+
+    // Reverse scroll drain check: forward 0 -> 0.62, then reverse 0.62 -> 0.12
+    const drainStops = [0, 0.12, 0.22, 0.36, 0.48, 0.62];
     const forwardFills = {};
     for (const p of drainStops) {
       const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * p);
       await scrollAndSettle(page, y);
-      forwardFills[p] = await page.evaluate(() => window.__motionDebug.jumpFills);
+      forwardFills[p] = await page.evaluate(() => window.__motionDebug.jumpFillValues);
     }
-    const reverseStops = [0.56, 0.42, 0.28, 0.14];
+    const reverseStops = [0.62, 0.48, 0.36, 0.22, 0.12];
     const reverseFills = {};
     let drainMatches = true;
     const drainDiffs = {};
     for (const p of reverseStops) {
       const y = Math.round(heroInfo.band2Start + (heroInfo.band2End - heroInfo.band2Start) * p);
       await scrollAndSettle(page, y);
-      const cur = await page.evaluate(() => window.__motionDebug.jumpFills);
+      const cur = await page.evaluate(() => window.__motionDebug.jumpFillValues);
       reverseFills[p] = cur;
       const diffs = cur.map((val, idx) =>
-        Number(Math.abs(parsePx(val) - parsePx(forwardFills[p][idx])).toFixed(2)),
+        Number(Math.abs(val - forwardFills[p][idx]).toFixed(4)),
       );
       drainDiffs[p] = diffs;
-      if (diffs.some((d) => d > 2)) drainMatches = false;
+      if (diffs.some((d) => d > 0.005)) drainMatches = false;
     }
     ditherDrainAudit = { drainMatches, forwardFills, reverseFills, drainDiffs };
 
-    // Magnetic snap test: start at band2Start, wheel into mid-transition between Slide 0 & 1
+    // Directional rest detent audit:
+    // 1) Small forward nudge (frac ~ 0.18..0.30) must stay put (zero hair-trigger snap or bounce-back)
     await scrollAndSettle(page, heroInfo.band2Start);
     await page.mouse.move(720, 450);
-    let midP = 0;
-    for (let step = 0; step < 12; step++) {
-      await page.mouse.wheel(0, 120);
-      await page.waitForTimeout(90);
+    let midFreeP = 0;
+    for (let step = 0; step < 8; step++) {
+      await page.mouse.wheel(0, 75);
+      await page.waitForTimeout(160);
       await waitFrames(page, 2);
-      midP = await page.evaluate(() => window.__motionDebug.band2Progress);
-      if (midP >= 0.11) break;
+      midFreeP = await page.evaluate(() => window.__motionDebug.band2Progress);
+      if (midFreeP >= 0.06) break;
     }
-    await page.waitForTimeout(1300);
+    await page.waitForTimeout(900);
     await waitFrames(page, 6);
-    const snapResult = await page.evaluate(() => ({
+    const freeSnapState = await page.evaluate(() => ({
+      settledProgress: window.__motionDebug.band2Progress,
+      activeSlide: window.__motionDebug.activeSlide,
+      hiwSnapActive: window.__motionDebug.hiwSnapActive,
+    }));
+    const freeScrollOk =
+      midFreeP >= 0.05 &&
+      midFreeP <= 0.16 &&
+      Math.abs(freeSnapState.settledProgress - midFreeP) <= 0.06 &&
+      freeSnapState.settledProgress > 0.025 &&
+      freeSnapState.settledProgress < 0.28;
+
+    // 2) Near-frame forward scroll (frac >= 0.86) must cushion smoothly to anchors[1]
+    const span = Math.max(1, heroInfo.band2End - heroInfo.band2Start);
+    await scrollAndSettle(page, heroInfo.band2Start + Math.round(span * 0.265));
+    await page.mouse.move(720, 450);
+    let nearP = 0;
+    for (let step = 0; step < 8; step++) {
+      await page.mouse.wheel(0, 55);
+      await page.waitForTimeout(120);
+      await waitFrames(page, 2);
+      nearP = await page.evaluate(() => window.__motionDebug.band2Progress);
+      if (nearP >= 0.295) break;
+    }
+    await page.waitForTimeout(900);
+    await waitFrames(page, 6);
+    const nearSnapState = await page.evaluate(() => ({
       settledProgress: window.__motionDebug.band2Progress,
       anchors: window.__motionDebug.hiwAnchors,
       activeSlide: window.__motionDebug.activeSlide,
       hiwSnapActive: window.__motionDebug.hiwSnapActive,
     }));
-    const distTo0 = Math.abs(snapResult.settledProgress - 0);
-    const distTo1 = Math.abs(snapResult.settledProgress - (snapResult.anchors[1] || 0));
+    const anchor1 = nearSnapState.anchors[1] || 1 / 3;
+    const nearFrameSettleOk =
+      nearP >= 0.287 && Math.abs(nearSnapState.settledProgress - anchor1) <= 0.015;
+
     magneticSnapAudit = {
-      wheelStoppedAt: midP,
-      ...snapResult,
-      settledToAnchor: distTo0 <= 0.015 || distTo1 <= 0.015,
+      freeScrollTest: {
+        wheelStoppedAt: midFreeP,
+        ...freeSnapState,
+        freeScrollOk,
+      },
+      nearFrameTest: {
+        wheelStoppedAt: nearP,
+        ...nearSnapState,
+        nearFrameSettleOk,
+      },
+      freeScrollOk,
+      nearFrameSettleOk,
+      ok: freeScrollOk && nearFrameSettleOk,
     };
   }
 

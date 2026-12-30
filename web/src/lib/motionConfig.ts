@@ -26,8 +26,8 @@ export const MOTION_CONFIG = {
 
   // Slice 2: Lenis + GSAP ticker & pins (strictly `/` only)
   lenis: {
-    lerp: 0.095,
-    wheelMultiplier: 1.0,
+    lerp: 0.125,
+    wheelMultiplier: 1.05,
     touchMultiplier: 1.2,
     smoothWheel: true,
     syncTouch: false,
@@ -69,13 +69,13 @@ export const MOTION_CONFIG = {
   band2: {
     cobaltFlipHeroProgress: 0.46,
     horizontalScrub: true,
-    slideScrollVw: 90,
-    dwellUnits: 0.35,
-    travelUnits: 0.65,
-    exitDwellUnits: 0.55,
-    snapIdleMs: 140,
-    snapDurationSec: 0.42,
-    snapForwardBias: 0.24,
+    slideScrollVw: 82,
+    snapDetentRadius: 0.14,
+    snapIdleMs: 260,
+    snapMaxVelocity: 0.35,
+    snapDurationSec: 0.24,
+    jumpScrollDurationSec: 0.65,
+    hoverFillDurationSec: 0.36,
   },
 
   // Slice 3: 03C-1 conduit, 04D+Wheel, 04C Balanced heuristic, ACK-1, M1 footer

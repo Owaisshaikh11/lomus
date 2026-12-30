@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-30T02:48:52.848Z",
+  "timestamp": "2026-12-30T03:18:48.093Z",
   "desktop": {
     "light": {
       "consoleErrors": [],
@@ -19,8 +19,10 @@
           ".b2-open-seam": 0,
           ".b2-open-foot": 0,
           ".hiw-progress-rail": 0,
-          "#hiwProgressFill": 0
+          "#hiwProgressFill": 0,
+          ".hiw-jump-fill": 0
         },
+        "hiwJumpCanvasCount": 4,
         "pinchAspectValid": true,
         "dbg": {
           "lenisActive": true,
@@ -31,19 +33,25 @@
           "heroTravel": 1080,
           "band2Pinned": true,
           "band2Start": 1932,
-          "band2End": 6533,
+          "band2End": 5474,
           "band2Progress": 0,
           "hiwAnchors": [
             0,
-            0.28169,
-            0.56338,
-            0.84507
+            0.33333,
+            0.66667,
+            1
           ],
           "jumpFills": [
-            "-192.0px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+            "0%",
+            "0%",
+            "0%",
+            "0%"
+          ],
+          "jumpFillValues": [
+            0,
+            0,
+            0,
+            0
           ],
           "hiwSnapActive": false,
           "activeSlide": 0,
@@ -54,7 +62,7 @@
             "scroll": 0,
             "velocity": 0,
             "progress": 0,
-            "maxScroll": 10274,
+            "maxScroll": 9215,
             "isLenisActive": true
           },
           "conduit": {
@@ -108,7 +116,7 @@
         "tile2Rotated": false,
         "pinch9Rotated": false,
         "maxGap": 0,
-        "maxTrackDeviationPx": 0.0047,
+        "maxTrackDeviationPx": 0.0044,
         "hiddenCellViolation": false,
         "rotatedTiles": [],
         "samplesCount": 6
@@ -195,10 +203,10 @@
           "activeSlide": 0,
           "counterText": "01 / 04",
           "jumpFills": [
-            "-192.0px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+            "0%",
+            "0%",
+            "0%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -206,14 +214,14 @@
           "vernierFrac": 0.1714
         },
         "b2-025": {
-          "band2Progress": 0.2499,
-          "activeSlide": 0,
-          "counterText": "01 / 04",
+          "band2Progress": 0.2501,
+          "activeSlide": 1,
+          "counterText": "02 / 04",
           "jumpFills": [
-            "-94.4px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+            "75%",
+            "0%",
+            "0%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -221,14 +229,14 @@
           "vernierFrac": 0.2
         },
         "b2-050": {
-          "band2Progress": 0.5001,
-          "activeSlide": 1,
-          "counterText": "02 / 04",
+          "band2Progress": 0.5,
+          "activeSlide": 2,
+          "counterText": "03 / 04",
           "jumpFills": [
-            "-82.0px",
-            "-101.3px",
-            "-192.0px",
-            "-192.0px"
+            "100%",
+            "50%",
+            "0%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -240,10 +248,10 @@
           "activeSlide": 2,
           "counterText": "03 / 04",
           "jumpFills": [
-            "-82.0px",
-            "-75.0px",
-            "-109.8px",
-            "-192.0px"
+            "100%",
+            "100%",
+            "26%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -255,10 +263,10 @@
           "activeSlide": 3,
           "counterText": "04 / 04",
           "jumpFills": [
-            "-82.0px",
-            "-75.0px",
-            "-68.0px",
-            "-60.0px"
+            "100%",
+            "100%",
+            "100%",
+            "100%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -294,8 +302,10 @@
           ".b2-open-seam": 0,
           ".b2-open-foot": 0,
           ".hiw-progress-rail": 0,
-          "#hiwProgressFill": 0
+          "#hiwProgressFill": 0,
+          ".hiw-jump-fill": 0
         },
+        "hiwJumpCanvasCount": 4,
         "pinchAspectValid": true,
         "dbg": {
           "lenisActive": true,
@@ -306,19 +316,25 @@
           "heroTravel": 1080,
           "band2Pinned": true,
           "band2Start": 1932,
-          "band2End": 6533,
+          "band2End": 5474,
           "band2Progress": 0,
           "hiwAnchors": [
             0,
-            0.28169,
-            0.56338,
-            0.84507
+            0.33333,
+            0.66667,
+            1
           ],
           "jumpFills": [
-            "-192.0px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+            "0%",
+            "0%",
+            "0%",
+            "0%"
+          ],
+          "jumpFillValues": [
+            0,
+            0,
+            0,
+            0
           ],
           "hiwSnapActive": false,
           "activeSlide": 0,
@@ -329,7 +345,7 @@
             "scroll": 0,
             "velocity": 0,
             "progress": 0,
-            "maxScroll": 10274,
+            "maxScroll": 9215,
             "isLenisActive": true
           },
           "conduit": {
@@ -383,7 +399,7 @@
         "tile2Rotated": false,
         "pinch9Rotated": false,
         "maxGap": 0,
-        "maxTrackDeviationPx": 0.0055,
+        "maxTrackDeviationPx": 0.0052,
         "hiddenCellViolation": false,
         "rotatedTiles": [],
         "samplesCount": 6
@@ -646,10 +662,10 @@
           "activeSlide": 0,
           "counterText": "01 / 04",
           "jumpFills": [
-            "-192.0px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+            "0%",
+            "0%",
+            "0%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -657,14 +673,14 @@
           "vernierFrac": 0.1714
         },
         "b2-025": {
-          "band2Progress": 0.2499,
-          "activeSlide": 0,
-          "counterText": "01 / 04",
+          "band2Progress": 0.2501,
+          "activeSlide": 1,
+          "counterText": "02 / 04",
           "jumpFills": [
-            "-94.4px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+            "75%",
+            "0%",
+            "0%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -672,14 +688,14 @@
           "vernierFrac": 0.2
         },
         "b2-050": {
-          "band2Progress": 0.5001,
-          "activeSlide": 1,
-          "counterText": "02 / 04",
+          "band2Progress": 0.5,
+          "activeSlide": 2,
+          "counterText": "03 / 04",
           "jumpFills": [
-            "-82.0px",
-            "-101.3px",
-            "-192.0px",
-            "-192.0px"
+            "100%",
+            "50%",
+            "0%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -691,10 +707,10 @@
           "activeSlide": 2,
           "counterText": "03 / 04",
           "jumpFills": [
-            "-82.0px",
-            "-75.0px",
-            "-109.8px",
-            "-192.0px"
+            "100%",
+            "100%",
+            "26%",
+            "0%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -706,10 +722,10 @@
           "activeSlide": 3,
           "counterText": "04 / 04",
           "jumpFills": [
-            "-82.0px",
-            "-75.0px",
-            "-68.0px",
-            "-60.0px"
+            "100%",
+            "100%",
+            "100%",
+            "100%"
           ],
           "headerMode": "cobalt",
           "activeBand": "02 HOW",
@@ -721,82 +737,100 @@
         "drainMatches": true,
         "forwardFills": {
           "0": [
-            "-192.0px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+            0,
+            0,
+            0,
+            0
           ],
-          "0.14": [
-            "-137.3px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+          "0.12": [
+            0.36,
+            0,
+            0,
+            0
           ],
-          "0.28": [
-            "-82.7px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+          "0.22": [
+            0.6598,
+            0,
+            0,
+            0
           ],
-          "0.42": [
-            "-82.0px",
-            "-134.6px",
-            "-192.0px",
-            "-192.0px"
+          "0.36": [
+            1,
+            0.0799,
+            0,
+            0
           ],
-          "0.56": [
-            "-82.0px",
-            "-76.4px",
-            "-192.0px",
-            "-192.0px"
+          "0.48": [
+            1,
+            0.4399,
+            0,
+            0
+          ],
+          "0.62": [
+            1,
+            0.86,
+            0,
+            0
           ]
         },
         "reverseFills": {
-          "0.56": [
-            "-82.0px",
-            "-76.4px",
-            "-192.0px",
-            "-192.0px"
+          "0.62": [
+            1,
+            0.86,
+            0,
+            0
           ],
-          "0.42": [
-            "-82.0px",
-            "-134.6px",
-            "-192.0px",
-            "-192.0px"
+          "0.48": [
+            1,
+            0.4399,
+            0,
+            0
           ],
-          "0.28": [
-            "-82.7px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+          "0.36": [
+            1,
+            0.0799,
+            0,
+            0
           ],
-          "0.14": [
-            "-137.3px",
-            "-192.0px",
-            "-192.0px",
-            "-192.0px"
+          "0.22": [
+            0.6598,
+            0,
+            0,
+            0
+          ],
+          "0.12": [
+            0.36,
+            0,
+            0,
+            0
           ]
         },
         "drainDiffs": {
-          "0.56": [
+          "0.62": [
             0,
             0,
             0,
             0
           ],
-          "0.42": [
+          "0.48": [
             0,
             0,
             0,
             0
           ],
-          "0.28": [
+          "0.36": [
             0,
             0,
             0,
             0
           ],
-          "0.14": [
+          "0.22": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "0.12": [
             0,
             0,
             0,
@@ -805,17 +839,29 @@
         }
       },
       "magneticSnapAudit": {
-        "wheelStoppedAt": 0.1354,
-        "settledProgress": 0.2817,
-        "anchors": [
-          0,
-          0.28169,
-          0.56338,
-          0.84507
-        ],
-        "activeSlide": 1,
-        "hiwSnapActive": false,
-        "settledToAnchor": true
+        "freeScrollTest": {
+          "wheelStoppedAt": 0.0607,
+          "settledProgress": 0.0666,
+          "activeSlide": 0,
+          "hiwSnapActive": false,
+          "freeScrollOk": true
+        },
+        "nearFrameTest": {
+          "wheelStoppedAt": 0.308,
+          "settledProgress": 0.3334,
+          "anchors": [
+            0,
+            0.33333,
+            0.66667,
+            1
+          ],
+          "activeSlide": 1,
+          "hiwSnapActive": false,
+          "nearFrameSettleOk": true
+        },
+        "freeScrollOk": true,
+        "nearFrameSettleOk": true,
+        "ok": true
       },
       "band3Header": {
         "headerMode": "mono",
@@ -957,6 +1003,11 @@
     "dark-b2-s1.png",
     "dark-b2-s2.png",
     "dark-b2-s3.png",
+    "dark-b2-trans-012.png",
+    "dark-b2-trans-042.png",
+    "dark-b2-trans-055.png",
+    "dark-b2-trans-078.png",
+    "dark-b2-trans-092.png",
     "dark-hero-000.png",
     "dark-hero-020.png",
     "dark-hero-025.png",
@@ -968,12 +1019,14 @@
     "dither-crop-00.png",
     "dither-crop-100.png",
     "dither-crop-14.png",
-    "dither-crop-28.png",
-    "dither-crop-42.png",
-    "dither-crop-56.png",
-    "dither-crop-70.png",
-    "dither-crop-84.png",
-    "dither-crop-94.png",
+    "dither-crop-24.png",
+    "dither-crop-33.png",
+    "dither-crop-50.png",
+    "dither-crop-67.png",
+    "dither-crop-80.png",
+    "dither-crop-91.png",
+    "dither-hover-crop.png",
+    "dither-hover-settled.png",
     "hero-h1-crop-dark.png",
     "hero-h1-crop-light.png",
     "hero-zoom-035-dark.png",
