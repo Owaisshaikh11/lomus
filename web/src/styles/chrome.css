@@ -246,6 +246,15 @@
     bottom: 24px;
     font-size: 9px;
   }
+  .lm-rail {
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 860px) and (min-width: 768px) {
+  .lm-tick-lbl {
+    display: none;
+  }
 }
 
 .lm-vernier {

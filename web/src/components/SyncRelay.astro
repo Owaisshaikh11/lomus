@@ -1,0 +1,138 @@
+---
+import { SYNC_COPY } from '../data/copy';
+---
+
+<section
+  id="sync"
+  class="sync-band"
+  data-section-polarity="mono"
+  data-band-code="03"
+  data-band-label="SYNC"
+  aria-label={SYNC_COPY.h2}
+>
+  <div class="sync-inner">
+    <header class="sync-head">
+      <div>
+        <p class="eyebrow">{SYNC_COPY.eyebrow}</p>
+        <h2 class="h2-display">{SYNC_COPY.h2}</h2>
+        <p class="lead">{SYNC_COPY.lead}</p>
+      </div>
+
+      <div class="sync-head-right">
+        <div class="sync-mode-bar" role="tablist" aria-label="Sync mode">
+          {SYNC_COPY.modes.map((m, idx) => (
+            <button
+              type="button"
+              role="tab"
+              class="sync-mode-btn"
+              data-sync-tab={m.id}
+              aria-selected={idx === 0 ? 'true' : 'false'}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <div class="sync-readout" aria-live="polite">
+          {SYNC_COPY.modes.map((m, idx) => (
+            <p class="sync-readout-panel" data-sync-panel={m.id} hidden={idx !== 0}>
+              {m.description}
+            </p>
+          ))}
+        </div>
+      </div>
+    </header>
+
+    <div class="relay-stage" id="relayStage" data-sync-mode="auto">
+      <canvas
+        class="relay-canvas"
+        id="relayCanvas"
+        aria-label="Interactive Track relay diagram showing Library Root, Audio Hash, LAN P2P, S3 Staging, Merge, and Atomic Write"
+        role="img"
+      ></canvas>
+
+      <div class="relay-nodes">
+        <div class="relay-node relay-node--source" data-relay-node="source" data-active="true">
+          <div class="relay-node-top">
+            <span class="relay-node-title">{SYNC_COPY.nodes.source.title}</span>
+          </div>
+          <span class="relay-node-meta">{SYNC_COPY.nodes.source.meta}</span>
+        </div>
+
+        <div class="relay-node relay-node--hash" data-relay-node="hash" data-active="true">
+          <div class="relay-node-top">
+            <span class="relay-node-title">{SYNC_COPY.nodes.hash.title}</span>
+          </div>
+          <span class="relay-node-meta">{SYNC_COPY.nodes.hash.meta}</span>
+        </div>
+
+        <div
+          class="relay-node relay-node--lan"
+          data-relay-node="lan"
+          data-active="true"
+          data-branch-state="active"
+        >
+          <div class="relay-node-top">
+            <span class="relay-node-title">{SYNC_COPY.nodes.lan.title}</span>
+            <span class="relay-badge relay-badge--bypassed">{SYNC_COPY.nodes.bypassed}</span>
+          </div>
+          <span class="relay-node-meta">{SYNC_COPY.nodes.lan.meta}</span>
+        </div>
+
+        <div
+          class="relay-node relay-node--cloud"
+          data-relay-node="cloud"
+          data-active="true"
+          data-branch-state="fallback"
+        >
+          <div class="relay-node-top">
+            <span class="relay-node-title">{SYNC_COPY.nodes.cloud.title}</span>
+            <span class="relay-badge relay-badge--bypassed">{SYNC_COPY.nodes.bypassed}</span>
+            <span class="relay-badge relay-badge--fallback">{SYNC_COPY.nodes.fallback}</span>
+          </div>
+          <span class="relay-node-meta">{SYNC_COPY.nodes.cloud.meta}</span>
+        </div>
+
+        <div class="relay-node relay-node--merge" data-relay-node="merge" data-active="true">
+          <div class="relay-node-top">
+            <span class="relay-node-title">{SYNC_COPY.nodes.merge.title}</span>
+          </div>
+          <span class="relay-node-meta">{SYNC_COPY.nodes.merge.meta}</span>
+        </div>
+
+        <div class="relay-node relay-node--write" data-relay-node="write" data-active="true">
+          <div class="relay-node-top">
+            <span class="relay-node-title">{SYNC_COPY.nodes.write.title}</span>
+          </div>
+          <span class="relay-node-meta">{SYNC_COPY.nodes.write.meta}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="relay-stage-legend" aria-hidden="true">
+      <span>FIG 03 · SIGNAL ROUTING SCHEMATIC</span>
+      <div class="relay-legend-items">
+        <span class="relay-legend-item">
+          <i class="relay-swatch"></i>
+          <span>Active route</span>
+        </span>
+        <span class="relay-legend-item">
+          <i class="relay-swatch relay-swatch--fallback"></i>
+          <span>Fallback (auto)</span>
+        </span>
+        <span class="relay-legend-item">
+          <i class="relay-swatch relay-swatch--dash"></i>
+          <span>Bypassed</span>
+        </span>
+      </div>
+    </div>
+
+    <ol class="sync-steps-rail" aria-label="Sync sequence">
+      {SYNC_COPY.steps.map((s, idx) => (
+        <li class="sync-step-item" data-relay-step={idx}>
+          <span class="sync-step-num">{s.num}</span>
+          <span class="sync-step-lbl">{s.label}</span>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>

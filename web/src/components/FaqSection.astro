@@ -1,0 +1,71 @@
+---
+import { FAQ_GROUPS } from '../data/copy';
+
+const groupAnchors = ['faq-why', 'faq-files', 'faq-limits'] as const;
+let runningIdx = 0;
+---
+
+<section
+  id="faq"
+  class="faq-band"
+  data-section-polarity="faq"
+  data-band-code="06"
+  data-band-label="FAQ"
+  aria-label="Common questions"
+>
+  <div class="faq-inner">
+    <div class="faq-split">
+      <div class="faq-rail">
+        <p class="eyebrow" style="margin: 0;">
+          06 · REFERENCE
+        </p>
+        <span class="faq-giant-num" aria-hidden="true">
+          06
+        </span>
+        <h2 class="h2-display">Common questions</h2>
+        <p class="faq-count-note">07 entries · 3 groups</p>
+
+        <nav class="faq-index" aria-label="FAQ groups">
+          {FAQ_GROUPS.map((g, gi) => (
+            <a href={`#${groupAnchors[gi]}`}>
+              <span class="faq-index-num">{`0${gi + 1}`}</span>
+              <span>{g.label.replace(/^0\d\s·\s/, '')}</span>
+            </a>
+          ))}
+        </nav>
+      </div>
+
+      <div>
+        {FAQ_GROUPS.map((group, gi) => (
+          <div class="faq-group" id={groupAnchors[gi]}>
+            <div class="faq-group-lbl">{group.label}</div>
+            {group.items.map((item) => {
+              runningIdx += 1;
+              const code = String(runningIdx).padStart(2, '0');
+              return (
+                <details class="faq-item" name="lomus-faq">
+                  <summary>
+                    <span class="faq-num">{code}</span>
+                    <span class="faq-q">{item.q}</span>
+                    <svg
+                      class="faq-plus"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      aria-hidden="true"
+                    >
+                      <line x1="12" y1="4" x2="12" y2="20" />
+                      <line x1="4" y1="12" x2="20" y2="12" />
+                    </svg>
+                  </summary>
+                  <p class="faq-answer">{item.a}</p>
+                </details>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>

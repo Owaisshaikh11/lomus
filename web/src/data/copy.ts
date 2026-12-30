@@ -93,7 +93,22 @@ export const SYNC_COPY = {
         'Routes transfers through your S3-compatible bucket and skips local network discovery.',
     },
   ],
-  steps: ['01 Match the audio', '02 Choose the path', '03 Merge edits', '04 Write safely'],
+  nodes: {
+    source: { title: 'Library Root', meta: 'Playlist folders' },
+    hash: { title: 'Audio Hash', meta: 'FLAC MD5 / SHA-256' },
+    lan: { title: 'LAN P2P', meta: 'Pinned TLS · mDNS' },
+    cloud: { title: 'S3 Staging', meta: 'Deleted after sync · 7d TTL' },
+    merge: { title: 'Merge', meta: 'Per-field' },
+    write: { title: 'Atomic Write', meta: '.lomus/tmp/ → rename' },
+    bypassed: 'BYPASSED',
+    fallback: 'FALLBACK',
+  },
+  steps: [
+    { num: '01', label: 'Match the audio' },
+    { num: '02', label: 'Choose the path' },
+    { num: '03', label: 'Merge edits' },
+    { num: '04', label: 'Write safely' },
+  ],
 } as const;
 
 export const TUI_COPY = {
@@ -201,47 +216,56 @@ export const GET_LOMUS_COPY = {
   ],
   cliTabs: [
     {
-      id: 'linux',
-      label: 'Linux',
-      foot: 'x86_64-unknown-linux-musl',
-      copyText: RELEASE.install.linux.command,
-      lines: `$ curl --proto '=https' --tlsv1.2 -fsSL \\
-    https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.sh | sh
-TARGET    x86_64-unknown-linux-musl
-DOWNLOAD  lomus-v0.1.0-x86_64-unknown-linux-musl.tar.gz
-VERIFY    sha256 ok (SHA256SUMS.txt)
-PATH      ~/.local/bin/lomus
-done`,
-    },
-    {
-      id: 'windows',
-      label: 'Windows',
-      foot: 'x86_64-pc-windows-msvc',
-      copyText: RELEASE.install.windows.command,
-      lines: `PS> irm https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.ps1 | iex
-TARGET    x86_64-pc-windows-msvc
-DOWNLOAD  lomus-v0.1.0-x86_64-pc-windows-msvc.zip
-VERIFY    sha256 ok (SHA256SUMS.txt)
-PATH      %LOCALAPPDATA%\\Programs\\lomus\\bin\\lomus.exe
-done`,
-    },
-    {
       id: 'sync',
       label: 'Sync',
-      foot: 'lomus sync --yes · devices list',
-      copyText: 'lomus sync --yes && lomus devices list',
-      lines: `$ lomus sync --yes
-mode:     auto (lan -> s3 staging)
-scanned:  4 playlists · 128 tracks · 0 errors
-lan:      workstation <-> laptop (pinned tls)
-pushed:   2 metadata updates · 1 new track
-hygiene:  2 items awaiting review
-done
-
-$ lomus devices list
-ID        NAME         PLATFORM   ENDPOINT             TLS
-d-01a4    workstation  linux      music.example.com    sha256:4a9c…
-d-02f8    laptop       windows    lan · mDNS           sha256:81b2…`,
+      foot: 'lomus sync --yes',
+      copyText: 'lomus sync --yes',
+      lines: [
+        { k: 'cmd', text: '$ lomus sync --yes' },
+        { k: 'meta', text: 'mode:     auto (lan → s3 staging)' },
+        { k: 'meta', text: 'scanned:  4 playlists · 128 tracks · 0 errors' },
+        { k: 'str', text: 'lan:      workstation ↔ laptop (pinned tls)' },
+        { k: 'key', text: 'pushed:   2 metadata updates · 1 new track' },
+        { k: 'num', text: 'hygiene:  3 items awaiting review' },
+        { k: 'str', text: 'done' },
+      ],
+    },
+    {
+      id: 'devices',
+      label: 'Devices',
+      foot: 'lomus devices list',
+      copyText: 'lomus devices list',
+      lines: [
+        { k: 'cmd', text: '$ lomus devices list' },
+        { k: 'meta', text: 'ID      NAME         OS       ENDPOINT           TLS' },
+        { k: 'flag', text: 'd-01a4  workstation  linux    music.example.com  4a9c…' },
+        { k: 'flag', text: 'd-02f8  laptop       windows  lan · mDNS         81b2…' },
+        { k: 'meta', text: '2 active · 0 revoked' },
+      ],
+    },
+    {
+      id: 'update',
+      label: 'Update',
+      foot: 'lomus update --check',
+      copyText: 'lomus update --check',
+      lines: [
+        { k: 'cmd', text: '$ lomus update --check' },
+        { k: 'meta', text: 'current:  v0.1.0 (x86_64-unknown-linux-musl)' },
+        { k: 'meta', text: 'latest:   v0.1.0 (releases/tag/v0.1.0)' },
+        { k: 'str', text: 'verify:   SHA256SUMS.txt · attestations' },
+        { k: 'str', text: 'status:   up to date (exit 0)' },
+      ],
     },
   ],
+} as const;
+
+export const PROMPT_04C_COPY = {
+  eyebrow: 'MOTION',
+  body: 'Prefer less motion? Keep the page still.',
+  goLabel: 'Go still',
+  dismissLabel: 'Keep moving',
+  ackMsg: 'STILL · Toggle anytime in footer',
+  undoLabel: 'Undo',
+  syncStill: 'Still mode on · Lives here',
+  syncRestored: 'Restored · Lives here',
 } as const;

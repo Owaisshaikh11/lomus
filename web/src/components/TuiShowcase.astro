@@ -1,0 +1,146 @@
+---
+import { Picture } from 'astro:assets';
+import { TUI_COPY } from '../data/copy';
+import { RELEASE } from '../data/release';
+
+import libraryDark from '../assets/tui/library-dark.png';
+import libraryLight from '../assets/tui/library-light.png';
+import syncDark from '../assets/tui/sync-dark.png';
+import syncLight from '../assets/tui/sync-light.png';
+import hygieneDark from '../assets/tui/hygiene-dark.png';
+import hygieneLight from '../assets/tui/hygiene-light.png';
+import devicesDark from '../assets/tui/devices-dark.png';
+import devicesLight from '../assets/tui/devices-light.png';
+
+const tuiPlates = {
+  library: {
+    dark: libraryDark,
+    light: libraryLight,
+    alt: 'Lomus TUI Library tab showing playlists, tracks, and track inspector',
+  },
+  sync: {
+    dark: syncDark,
+    light: syncLight,
+    alt: 'Lomus TUI Sync tab showing workstation and laptop sync status and auto mode controls',
+  },
+  hygiene: {
+    dark: hygieneDark,
+    light: hygieneLight,
+    alt: 'Lomus TUI Hygiene tab showing a side-by-side genre conflict diff',
+  },
+  devices: {
+    dark: devicesDark,
+    light: devicesLight,
+    alt: 'Lomus TUI Devices tab with an example pairing QR modal for music.example.com',
+  },
+} as const;
+
+const chromeLabels: Record<string, string> = {
+  library: 'lomus tui · 120×34 · [1] Library',
+  sync: 'lomus tui · 120×34 · [2] Sync',
+  hygiene: 'lomus tui · 120×34 · [3] Hygiene (3)',
+  devices: 'lomus tui · 120×34 · [4] Devices',
+};
+---
+
+<section
+  id="tui"
+  class="tui-band"
+  data-section-polarity="alt"
+  data-band-code="04"
+  data-band-label="TUI"
+  data-tui-pinned="false"
+  aria-label={TUI_COPY.h2}
+>
+  <div class="tui-stage-sticky">
+    <div class="tui-inner">
+      <div class="tui-grid">
+        <div class="tui-rail">
+          <div class="tui-head">
+            <div class="tui-counter-row">
+              <p class="eyebrow" style="margin: 0;">
+                {TUI_COPY.eyebrow}
+              </p>
+              <span class="tui-counter" id="tuiStepCounter">
+                01 / 04
+              </span>
+            </div>
+            <h2 class="h2-display">{TUI_COPY.h2}</h2>
+          </div>
+
+          <div class="tui-tabs" role="tablist" aria-label="Desktop TUI views">
+            {TUI_COPY.steps.map((step, idx) => (
+              <button
+                type="button"
+                role="tab"
+                class="tui-tab"
+                data-tui-tab={step.id}
+                data-tui-idx={idx}
+                data-tui-label={chromeLabels[step.id]}
+                aria-selected={idx === 0 ? 'true' : 'false'}
+              >
+                <span class="tui-tab-title">
+                  <span class="tui-tab-key">{step.key}</span>
+                  <span>{step.label}</span>
+                </span>
+                <span class="tui-tab-cap">{step.caption}</span>
+              </button>
+            ))}
+          </div>
+
+          <p class="tui-android-note">
+            <span class="tui-planned-tag">Planned</span>
+            <span>{TUI_COPY.note}</span>
+          </p>
+        </div>
+
+        <div class="win-frame-wrap">
+          <div class="win-frame">
+            <div class="win-chrome">
+              <span class="win-dots" aria-hidden="true">
+                <span class="win-dot"></span>
+                <span class="win-dot"></span>
+                <span class="win-dot"></span>
+              </span>
+              <span class="win-chrome-center" id="tuiPlateLabel">
+                {chromeLabels.library}
+              </span>
+              <span>{RELEASE.version}</span>
+            </div>
+            <div class="tui-plate-stage">
+              {TUI_COPY.steps.map((step, idx) => {
+                const p = tuiPlates[step.id];
+                return (
+                  <div
+                    class:list={['tui-plate-panel', idx === 0 && 'is-active']}
+                    data-tui-panel={step.id}
+                    aria-hidden={idx === 0 ? 'false' : 'true'}
+                  >
+                    <Picture
+                      src={p.dark}
+                      formats={['avif', 'webp']}
+                      alt={p.alt}
+                      widths={[1028]}
+                      sizes="(max-width: 1023px) 100vw, 62vw"
+                      loading={idx === 0 ? 'eager' : 'lazy'}
+                      class="tui-img-dark"
+                    />
+                    <Picture
+                      src={p.light}
+                      formats={['avif', 'webp']}
+                      alt={p.alt}
+                      widths={[1028]}
+                      sizes="(max-width: 1023px) 100vw, 62vw"
+                      loading={idx === 0 ? 'eager' : 'lazy'}
+                      class="tui-img-light"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

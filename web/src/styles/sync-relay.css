@@ -1,0 +1,468 @@
+/* ── Band 3: Archival Hi-Fi Relay Signal Console (#sync) ───────────────── */
+.sync-band {
+  background: var(--lomus-bg);
+  border-bottom: 1px solid var(--lomus-border);
+  scroll-margin-top: var(--header-h);
+}
+
+.sync-inner {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 5.5rem var(--page-gutter) 5rem;
+}
+
+.sync-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  gap: 2rem 3rem;
+  align-items: end;
+  padding-bottom: 2rem;
+  border-bottom: 1px solid var(--lomus-border);
+}
+
+.sync-head-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.1rem;
+}
+
+.sync-mode-bar {
+  display: inline-flex;
+  border: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-surface);
+}
+
+.sync-mode-btn {
+  position: relative;
+  min-height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-right: 1px solid var(--lomus-border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--lomus-ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 180ms var(--ease-settle),
+    color 180ms var(--ease-settle);
+}
+
+.sync-mode-btn:last-child {
+  border-right: 0;
+}
+
+@media (hover: hover) {
+  .sync-mode-btn:hover:not([aria-selected='true']) {
+    background: var(--lomus-soft-fill);
+  }
+}
+
+.sync-mode-btn[aria-selected='true'] {
+  background: var(--lomus-ink);
+  color: var(--lomus-bg);
+}
+
+.sync-readout {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.54;
+  color: var(--lomus-muted);
+  max-width: 48ch;
+  min-height: 2.8em;
+}
+
+.sync-readout-panel[hidden] {
+  display: none;
+}
+
+/* Tighter, bolder drafting-console schematic stage */
+.relay-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1160 / 264;
+  min-height: 244px;
+  margin-top: 2rem;
+  border-top: 1px solid var(--lomus-border-strong);
+  border-bottom: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-surface);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Precision drafting registration zone dividers */
+.relay-stage::before,
+.relay-stage::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--lomus-border);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.relay-stage::before {
+  left: 38.5%;
+}
+
+.relay-stage::after {
+  left: 69%;
+}
+
+.relay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.relay-nodes {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* High-contrast Archival Hi-Fi node plates with strong weight & scale tension */
+.relay-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 12px 15px;
+  border: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-bg);
+  color: var(--lomus-ink);
+  min-width: 152px;
+  transition:
+    border-color 240ms var(--ease-settle),
+    background-color 240ms var(--ease-settle),
+    color 240ms var(--ease-settle);
+}
+
+.relay-node--source {
+  left: 9.5%;
+  top: 50%;
+}
+
+.relay-node--hash {
+  left: 27.5%;
+  top: 50%;
+}
+
+.relay-node--lan {
+  left: 53.75%;
+  top: 25%;
+  min-width: 196px;
+}
+
+.relay-node--cloud {
+  left: 53.75%;
+  top: 75%;
+  min-width: 196px;
+}
+
+.relay-node--merge {
+  left: 77%;
+  top: 50%;
+}
+
+.relay-node--write {
+  left: 91.5%;
+  top: 50%;
+}
+
+.relay-node[data-active='true'] {
+  border-color: var(--lomus-cobalt);
+  box-shadow: inset 0 2px 0 var(--lomus-cobalt);
+}
+
+.relay-node[data-branch-state='fallback'] {
+  border-color: var(--lomus-cobalt-muted);
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.relay-node[data-branch-state='bypassed'] {
+  border-style: dashed;
+  border-color: var(--lomus-border-strong);
+  background: var(--lomus-surface);
+  box-shadow: none;
+}
+
+.relay-node[data-branch-state='bypassed'] .relay-node-title {
+  color: var(--lomus-muted);
+}
+
+.relay-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.relay-node-title {
+  font-family: var(--font-display);
+  font-size: 1.06rem;
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.relay-node-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--lomus-muted);
+  white-space: nowrap;
+}
+
+.relay-badge {
+  display: none;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border: 1px solid var(--lomus-border-strong);
+  line-height: 1;
+  color: var(--lomus-muted);
+  white-space: nowrap;
+}
+
+.relay-node[data-branch-state='bypassed'] .relay-badge--bypassed,
+.relay-node[data-branch-state='fallback'] .relay-badge--fallback {
+  display: inline-block;
+}
+
+.relay-node[data-branch-state='fallback'] .relay-badge--fallback {
+  border-color: var(--lomus-cobalt);
+  color: var(--lomus-cobalt);
+}
+
+.relay-stage-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lomus-muted);
+}
+
+.relay-legend-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.relay-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.relay-swatch {
+  display: inline-block;
+  width: 20px;
+  height: 0;
+  border-top: 2px solid var(--lomus-cobalt);
+}
+
+.relay-swatch--fallback {
+  border-top: 1.5px dotted var(--lomus-cobalt);
+}
+
+.relay-swatch--dash {
+  border-top: 1.25px dashed var(--lomus-border-strong);
+}
+
+/* Zero-box 4-beat hairline index aligned directly with console columns */
+.sync-steps-rail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 1.75rem;
+  border-top: 1px solid var(--lomus-border);
+  list-style: none;
+  padding: 0;
+}
+
+.sync-step-item {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 1.05rem 1rem 0 0;
+  color: var(--lomus-muted);
+  transition: color 220ms var(--ease-settle);
+}
+
+.sync-step-item::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--lomus-cobalt);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 280ms var(--ease-settle);
+}
+
+.sync-step-item.is-lit {
+  color: var(--lomus-ink);
+}
+
+.sync-step-item.is-lit::before {
+  transform: scaleX(1);
+}
+
+.sync-step-num {
+  font-family: var(--font-pixel);
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--lomus-cobalt);
+}
+
+.sync-step-lbl {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+@media (max-width: 1220px) {
+  .relay-node {
+    min-width: 124px;
+    padding: 9px 11px;
+  }
+  .relay-node--lan,
+  .relay-node--cloud {
+    min-width: 162px;
+  }
+  .relay-node-title {
+    font-size: 0.92rem;
+  }
+  .relay-node-meta {
+    font-size: 9.5px;
+  }
+}
+
+@media (max-width: 959px) {
+  .sync-head {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+  .relay-stage {
+    aspect-ratio: auto;
+    height: 492px;
+  }
+  .relay-stage::before,
+  .relay-stage::after {
+    display: none;
+  }
+  /* Vertical schematic flow for tablet & mobile — symmetric fork pair */
+  .relay-node {
+    min-width: 158px;
+    padding: 9px 12px;
+  }
+  .relay-node--source {
+    left: 50%;
+    top: 9.5%;
+  }
+  .relay-node--hash {
+    left: 50%;
+    top: 27%;
+  }
+  .relay-node--lan,
+  .relay-node--cloud {
+    top: 50%;
+    width: 42%;
+    min-width: 0;
+    min-height: 78px;
+    justify-content: flex-start;
+  }
+  .relay-node--lan {
+    left: 25%;
+  }
+  .relay-node--cloud {
+    left: 75%;
+  }
+  .relay-node--lan .relay-node-top,
+  .relay-node--cloud .relay-node-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-height: 36px;
+  }
+  .relay-node--merge {
+    left: 50%;
+    top: 73%;
+  }
+  .relay-node--write {
+    left: 50%;
+    top: 90.5%;
+  }
+  .sync-steps-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem 1.5rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .sync-inner {
+    padding: 3.5rem var(--page-gutter) 3rem;
+  }
+  .sync-mode-bar {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sync-mode-btn {
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .relay-stage {
+    height: 478px;
+  }
+  .relay-node--lan,
+  .relay-node--cloud {
+    width: 44%;
+    min-height: 86px;
+    padding: 9px 10px;
+  }
+  .relay-node--lan {
+    left: 25%;
+  }
+  .relay-node--cloud {
+    left: 75%;
+  }
+  .relay-node-meta {
+    white-space: normal;
+    line-height: 1.28;
+    font-size: 9.5px;
+  }
+}

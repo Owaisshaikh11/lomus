@@ -1,0 +1,228 @@
+/* ── 04C · Pinch-Corner Specimen Card + ACK-1 (z: 88, bottom-right) ───── */
+#livePromptRoot {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-prompt);
+}
+
+.lp-04c {
+  position: fixed;
+  left: auto;
+  right: 20px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  width: min(312px, calc(100vw - 32px));
+  background: var(--lomus-surface);
+  color: var(--lomus-ink);
+  border: 1px solid var(--lomus-border-strong);
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow: hidden;
+  pointer-events: auto;
+  transform-origin: right bottom;
+  animation: lp04cIn 380ms var(--ease-settle) forwards;
+}
+
+@media (max-width: 767px) {
+  .lp-04c {
+    right: 14px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    width: min(312px, calc(100vw - 28px));
+  }
+}
+
+@media (max-width: 639px) {
+  .lp-04c {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: auto;
+    padding: 10px 12px 12px;
+    gap: 7px;
+  }
+}
+
+.lp-04c.is-exiting {
+  animation: lp04cOut 280ms var(--ease-settle) forwards;
+}
+
+.lp-04c.is-ack {
+  gap: 6px;
+  padding: 10px 14px 12px;
+  width: max-content;
+  max-width: min(392px, calc(100vw - 24px));
+}
+
+.lp-ack-msg {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--lomus-ink);
+  white-space: nowrap;
+}
+
+@keyframes lp04cIn {
+  from {
+    opacity: 0;
+    clip-path: inset(48% 0 48% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes lp04cOut {
+  from {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    opacity: 0;
+    clip-path: inset(48% 0 48% 0);
+  }
+}
+
+.lp-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lomus-muted);
+}
+
+.lp-copy {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--lomus-ink);
+}
+
+.lp-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lp-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--lomus-cobalt);
+  border-radius: 0;
+  background: transparent;
+  color: var(--lomus-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .lp-go:hover {
+    background: var(--lomus-cobalt);
+    color: var(--lomus-accent-fg);
+  }
+  .lp-go:hover path {
+    stroke: var(--lomus-accent-fg);
+  }
+}
+
+.lp-go svg {
+  width: 42px;
+  height: 14px;
+  display: block;
+}
+
+.lp-dismiss {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--lomus-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .lp-dismiss:hover {
+    color: var(--lomus-ink);
+  }
+}
+
+.lp-ack-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lp-ack-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lp-ack-wave {
+  width: 40px;
+  height: 14px;
+  flex: none;
+  color: var(--lomus-cobalt);
+}
+
+.lp-undo {
+  height: 32px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lomus-cobalt);
+  border: 1px solid var(--lomus-cobalt);
+  border-radius: 0;
+  background: transparent;
+  flex: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .lp-undo:hover {
+    background: var(--lomus-cobalt);
+    color: var(--lomus-accent-fg);
+  }
+}
+
+.lp-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--lomus-border);
+  pointer-events: none;
+}
+
+.lp-progress > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--lomus-cobalt);
+  transform-origin: left center;
+  will-change: transform;
+}

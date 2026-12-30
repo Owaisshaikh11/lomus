@@ -1,0 +1,328 @@
+/* ── Band 4: Desktop TUI — Pin #3 of 3 Sticky 16px Archival Window Frame ─ */
+.tui-band {
+  position: relative;
+  width: 100%;
+  background: var(--lomus-surface-alt);
+  color: var(--lomus-ink);
+  border-bottom: 1px solid var(--lomus-border);
+  scroll-margin-top: var(--header-h);
+}
+
+/* Native compositor sticky pin on desktop >=1024px, h>=600px, LIVE motion */
+@media (min-width: 1024px) and (min-height: 600px) {
+  :root:not([data-motion='reduced']) .tui-band[data-tui-pinned='true'] {
+    height: 240svh;
+  }
+
+  :root:not([data-motion='reduced']) .tui-band[data-tui-pinned='true'] .tui-stage-sticky {
+    position: sticky;
+    top: var(--header-h);
+    height: var(--stage-h);
+    display: flex;
+    align-items: center;
+  }
+}
+
+.tui-stage-sticky {
+  width: 100%;
+}
+
+.tui-inner {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 4.5rem var(--page-gutter);
+}
+
+.tui-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.35fr) minmax(0, 0.65fr);
+  gap: 2rem 3.25rem;
+  align-items: center;
+}
+
+.tui-rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tui-head {
+  padding-bottom: 1.5rem;
+}
+
+.tui-counter-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 0.9rem;
+}
+
+.tui-counter {
+  font-family: var(--font-pixel);
+  font-size: 1.3rem;
+  line-height: 1;
+  color: var(--lomus-cobalt);
+  font-variant-numeric: tabular-nums;
+}
+
+.tui-tabs {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--lomus-border-strong);
+}
+
+.tui-tab {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 1rem 0.9rem 1rem 1.1rem;
+  border: 0;
+  border-bottom: 1px solid var(--lomus-border);
+  background: transparent;
+  color: var(--lomus-muted);
+  cursor: pointer;
+  transition:
+    color 200ms var(--ease-settle),
+    background-color 200ms var(--ease-settle);
+}
+
+.tui-tab::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--lomus-cobalt);
+  transform-origin: top center;
+  transform: scaleY(0);
+  transition: transform 280ms var(--ease-settle);
+}
+
+@media (hover: hover) {
+  .tui-tab:hover {
+    background: var(--lomus-soft-fill);
+    color: var(--lomus-ink);
+  }
+}
+
+.tui-tab[aria-selected='true'] {
+  color: var(--lomus-ink);
+  background: var(--lomus-surface);
+}
+
+.tui-tab[aria-selected='true']::before {
+  transform: scaleY(1);
+}
+
+.tui-tab-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.tui-tab-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--lomus-cobalt);
+  font-variant-numeric: tabular-nums;
+}
+
+.tui-tab-cap {
+  display: block;
+  margin-top: 0.35rem;
+  font-family: var(--font-sans);
+  font-size: 0.87rem;
+  color: var(--lomus-muted);
+  line-height: 1.48;
+  max-width: 38ch;
+}
+
+.tui-tab[aria-selected='true'] .tui-tab-cap {
+  color: var(--lomus-ink);
+}
+
+.tui-android-note {
+  margin: 1.15rem 0 0;
+  padding-top: 0.85rem;
+  border-top: 1px dotted var(--lomus-border-strong);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  color: var(--lomus-muted);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tui-planned-tag {
+  flex: none;
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border: 1px solid var(--lomus-border-strong);
+  color: var(--lomus-ink);
+  line-height: 1.1;
+}
+
+/* Signature 16px Archival Window Frame (135deg hatched offset backing, zero shadows) */
+.win-frame-wrap {
+  position: relative;
+  padding-right: 12px;
+  padding-bottom: 12px;
+  min-width: 0;
+}
+
+.win-frame-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 12px 0 0 12px;
+  border-radius: var(--radius-frame);
+  border: 1px solid var(--lomus-border-strong);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--lomus-hatch) 0,
+    var(--lomus-hatch) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+  pointer-events: none;
+}
+
+.win-frame {
+  position: relative;
+  border-radius: var(--radius-frame);
+  border: 1px solid var(--lomus-border-strong);
+  background: var(--lomus-bg);
+  overflow: hidden;
+}
+
+.win-chrome {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--lomus-border);
+  background: var(--lomus-surface);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: var(--lomus-muted);
+}
+
+.win-chrome-center {
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win-dots {
+  display: inline-flex;
+  gap: 7px;
+}
+
+.win-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--lomus-border-strong);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--lomus-hatch) 0,
+    var(--lomus-hatch) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.tui-plate-stage {
+  position: relative;
+  background: var(--lomus-bg);
+  aspect-ratio: 1028 / 740;
+  max-height: calc(var(--stage-h) - 160px);
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.tui-plate-panel {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition:
+    opacity 260ms var(--ease-settle),
+    transform 300ms var(--ease-settle);
+}
+
+.tui-plate-panel.is-active {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.tui-plate-panel img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+[data-theme='light'] .tui-img-dark {
+  display: none !important;
+}
+
+[data-theme='dark'] .tui-img-light {
+  display: none !important;
+}
+
+/* Narrow / unpinned graceful degradation */
+@media (max-width: 1023px) {
+  .tui-inner {
+    padding: 4rem var(--page-gutter);
+  }
+  .tui-grid {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+  .tui-plate-stage {
+    max-height: none;
+  }
+  .tui-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-left: 1px solid var(--lomus-border);
+  }
+  .tui-tab {
+    border-right: 1px solid var(--lomus-border);
+    padding: 0.9rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .tui-inner {
+    padding: 3.5rem var(--page-gutter);
+  }
+  .tui-tabs {
+    grid-template-columns: 1fr;
+  }
+  .tui-tab {
+    min-height: 48px;
+  }
+  .win-chrome {
+    padding: 0 12px;
+    font-size: 9.5px;
+  }
+}

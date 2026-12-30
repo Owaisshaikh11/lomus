@@ -15,6 +15,11 @@ import { observeButtons } from './heroGeometry';
 import { createHeroScrollController, type HeroScrollController } from './heroScroll';
 import { createHiwScrollController, type HiwScrollController } from './hiwScroll';
 import { MOTION_CONFIG } from './motionConfig';
+import { initPatchBay } from './patchBay';
+import { initRoughScrollPrompt, type RoughScrollPromptController } from './roughScrollPrompt';
+import { createSpineConduit, type SpineConduitController } from './spineConduit';
+import type { SyncMode, SyncRelayController } from './syncRelay';
+import type { FooterM1Controller } from './footerM1';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -53,12 +58,21 @@ let lenis: Lenis | null = null;
 let conduitEngine: ConduitEngine | null = null;
 let heroScroll: HeroScrollController | null = null;
 let hiwScroll: HiwScrollController | null = null;
+let spineConduit: SpineConduitController | null = null;
+let syncRelay: SyncRelayController | null = null;
+let footerM1: FooterM1Controller | null = null;
+let promptCtrl: RoughScrollPromptController | null = null;
 let initialized = false;
 
 let cachedHeaderH = 49;
 let cachedMaxScroll = 1;
 let cachedRailTravel = 0;
 let cachedSections: CachedSection[] = [];
+let cachedTuiTop = 0;
+let cachedTuiTravel = 0;
+let tuiPinned = false;
+let activeTuiIdx = 0;
+let pendingSyncMode: SyncMode = 'auto';
 
 let heroPinned = false;
 let heroProgress = 0;
@@ -202,6 +216,15 @@ function measureAll(): void {
 
   heroScroll?.measure(scrollY, cachedHeaderH, heroPinned);
 
+  const tuiSec = document.getElementById('tui');
+  tuiPinned = heroPinned;
+  if (tuiSec) {
+    tuiSec.dataset.tuiPinned = String(tuiPinned);
+    const tr = tuiSec.getBoundingClientRect();
+    cachedTuiTop = tr.top + scrollY;
+    cachedTuiTravel = Math.max(0, tuiSec.offsetHeight - (window.innerHeight - cachedHeaderH));
+  }
+
   cachedSections = Array.from(
     document.querySelectorAll<HTMLElement>('[data-section-polarity]'),
   ).map((el) => {
@@ -216,6 +239,7 @@ function measureAll(): void {
   });
 
   hiwScroll?.measure();
+  spineConduit?.updateConnectors();
 }
 
 function onLenisScroll(e: { scroll: number; velocity: number }): void {
@@ -253,6 +277,26 @@ function destroyLenis(): void {
   lenis = null;
 }
 
+function setTuiStep(idx: number): void {
+  const tabs = document.querySelectorAll<HTMLButtonElement>('[data-tui-tab]');
+  const panels = document.querySelectorAll<HTMLElement>('[data-tui-panel]');
+  if (!tabs.length) return;
+  const clamped = Math.max(0, Math.min(tabs.length - 1, idx));
+  if (clamped === activeTuiIdx && tabs[clamped]?.getAttribute('aria-selected') === 'true') return;
+  activeTuiIdx = clamped;
+  tabs.forEach((t, i) => t.setAttribute('aria-selected', String(i === clamped)));
+  panels.forEach((p, i) => {
+    const on = i === clamped;
+    p.classList.toggle('is-active', on);
+    p.setAttribute('aria-hidden', String(!on));
+  });
+  const lbl = document.getElementById('tuiPlateLabel');
+  const nextLabel = tabs[clamped]?.dataset.tuiLabel;
+  if (lbl && nextLabel) lbl.textContent = nextLabel;
+  const counter = document.getElementById('tuiStepCounter');
+  if (counter) counter.textContent = `0${clamped + 1} / 0${tabs.length}`;
+}
+
 function syncVisuals(force = false): void {
   const scrollY = lenis ? lenis.scroll : window.scrollY;
   const hm = heroScroll?.getMetrics();
@@ -264,6 +308,13 @@ function syncVisuals(force = false): void {
     lastHeroP = p;
     heroScroll?.apply(p, heroPinned);
   }
+  if (tuiPinned && cachedTuiTravel > 0) {
+    const localY = scrollY + cachedHeaderH - cachedTuiTop;
+    if (localY >= 0 && localY <= cachedTuiTravel + 40) {
+      setTuiStep(Math.floor(clamp(localY / cachedTuiTravel, 0, 0.999) * 4));
+    }
+  }
+  footerM1?.updateScroll(scrollY);
   syncHeaderChrome(scrollY);
 }
 
@@ -272,7 +323,9 @@ function onTick(timeSec: number, deltaMs = 16.67): void {
   if (lenis) lenis.raf(timeSec * 1000);
   syncVisuals(false);
   hiwScroll?.tick(dtSec);
-  if (conduitEngine && !isReduced()) conduitEngine.tick(performance.now());
+  const now = performance.now();
+  spineConduit?.tick(now, getMotionScrollState());
+  if (conduitEngine && !isReduced()) conduitEngine.tick(now);
 }
 
 function rebuildPipeline(): void {
@@ -409,6 +462,18 @@ function getTelemetrySnapshot() {
     activeBand,
     headerMode: dom.header?.dataset.hdrMode || 'mono',
     pinSpacerCount: document.querySelectorAll('.pin-spacer').length,
+    tuiPinned,
+    activeTuiIdx,
+    syncRelayLoaded: syncRelay !== null,
+    syncRelayActive: syncRelay?.isLoopActive() ?? false,
+    syncMode: syncRelay?.getMode() ?? pendingSyncMode,
+    footerM1Loaded: footerM1 !== null,
+    footerM1LoopActive: footerM1?.isLoopActive() ?? false,
+    footerM1GroovesPhase: footerM1?.getGroovesPhase() ?? 0,
+    footerM1LoupeVisible: footerM1?.isLoupeVisible() ?? false,
+    prompt04cOpen: promptCtrl?.isOpen() ?? false,
+    spineCycles: document.getElementById('spineHost')?.dataset.spineCycles ?? '0',
+    spineProgress: document.getElementById('spineHost')?.dataset.spineProgress ?? '0',
     motionState: getMotionScrollState(),
     conduit: conduitEngine ? conduitEngine.getDebug() : null,
     pinch: hm ? { ...hm.pinch } : null,
@@ -426,6 +491,131 @@ function getTelemetrySnapshot() {
   };
 }
 
+function wireLowerBandControls(): void {
+  // Band 3 mode tabs (works before and after lazy canvas chunk loads)
+  const syncTabs = document.querySelectorAll<HTMLButtonElement>('[data-sync-tab]');
+  const syncPanels = document.querySelectorAll<HTMLElement>('[data-sync-panel]');
+  syncTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const id = (tab.dataset.syncTab || 'auto') as SyncMode;
+      pendingSyncMode = id;
+      syncTabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+      syncPanels.forEach((p) => {
+        p.hidden = p.dataset.syncPanel !== id;
+      });
+      syncRelay?.setMode(id);
+    });
+  });
+
+  // Band 4 TUI click-to-jump (scrolls smoothly when pinned, swaps directly when unpinned)
+  document.querySelectorAll<HTMLButtonElement>('[data-tui-tab]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const idx = Number(tab.dataset.tuiIdx || '0');
+      setTuiStep(idx);
+      if (tuiPinned && cachedTuiTravel > 0) {
+        const y = cachedTuiTop - cachedHeaderH + ((idx + 0.5) / 4) * cachedTuiTravel;
+        if (lenis) lenis.scrollTo(y);
+        else window.scrollTo({ top: y, behavior: 'auto' });
+      }
+    });
+  });
+
+  // Band 5 OS install tabs (sole installation section on /)
+  const osTabs = document.querySelectorAll<HTMLButtonElement>('[data-os-tab]');
+  const osPanels = document.querySelectorAll<HTMLElement>('[data-os-panel]');
+  osTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const id = tab.dataset.osTab || 'linux';
+      osTabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+      osPanels.forEach((p) => {
+        p.hidden = p.dataset.osPanel !== id;
+      });
+    });
+  });
+
+  // Band 7 Day-2 CLI preview tabs (zero duplicated install commands)
+  const cliTabs = document.querySelectorAll<HTMLButtonElement>('[data-cli-tab]');
+  const cliPanels = document.querySelectorAll<HTMLElement>('[data-cli-panel]');
+  const cliCopyBtn = document.getElementById('cliCopyBtn');
+  const cliMap: Record<string, string> = {
+    sync: 'lomus sync --yes',
+    devices: 'lomus devices list',
+    update: 'lomus update --check',
+  };
+  cliTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const id = tab.dataset.cliTab || 'sync';
+      cliTabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+      cliPanels.forEach((p) => {
+        p.hidden = p.dataset.cliPanel !== id;
+      });
+      if (cliCopyBtn && cliMap[id]) {
+        cliCopyBtn.setAttribute('data-copy', cliMap[id]);
+        cliCopyBtn.dataset.copied = 'false';
+        cliCopyBtn.textContent = 'Copy';
+      }
+    });
+  });
+
+  // Shared copy feedback
+  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const text = btn.getAttribute('data-copy') || '';
+      const orig = btn.textContent || 'COPY';
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.dataset.copied = 'true';
+        btn.textContent = orig === 'Copy' ? 'Copied' : 'COPIED';
+        window.setTimeout(() => {
+          btn.dataset.copied = 'false';
+          btn.textContent = orig;
+        }, 1600);
+      } catch {
+        btn.dataset.copied = 'false';
+      }
+    });
+  });
+}
+
+function wireLazyCanvasIslands(): void {
+  const syncEl = document.getElementById('sync');
+  if (syncEl) {
+    const ioSync = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        ioSync.disconnect();
+        import('./syncRelay').then(({ mountSyncRelay }) => {
+          syncRelay = mountSyncRelay({ isReduced });
+          if (syncRelay && pendingSyncMode !== 'auto') syncRelay.setMode(pendingSyncMode);
+        });
+      },
+      { rootMargin: '250px 0px' },
+    );
+    ioSync.observe(syncEl);
+  }
+
+  const footerEl = document.getElementById('colophon');
+  if (footerEl) {
+    const ioFooter = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        ioFooter.disconnect();
+        import('./footerM1').then(({ mountFooterM1 }) => {
+          footerM1 = mountFooterM1({ isReduced });
+          footerM1?.updateScroll(lenis ? lenis.scroll : window.scrollY);
+          // Expose mark hover helpers for automated visual verification
+          Object.defineProperty(window, '__lomusFooterM1', {
+            configurable: true,
+            get: () => footerM1,
+          });
+        });
+      },
+      { rootMargin: '320px 0px' },
+    );
+    ioFooter.observe(footerEl);
+  }
+}
+
 export function initMotion(): void {
   if (initialized) return;
   initialized = true;
@@ -433,6 +623,11 @@ export function initMotion(): void {
   root().dataset.scrollDriver = 'motion';
   dom = domRefs();
   observeButtons(document);
+  wireLowerBandControls();
+  initPatchBay(isReduced);
+  spineConduit = createSpineConduit(isReduced);
+  promptCtrl = initRoughScrollPrompt(isReduced);
+  wireLazyCanvasIslands();
 
   heroScroll = createHeroScrollController(
     {

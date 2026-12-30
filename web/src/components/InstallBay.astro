@@ -1,0 +1,199 @@
+---
+import { INSTALL_COPY } from '../data/copy';
+import { RELEASE } from '../data/release';
+
+const TILES = [
+  {
+    label: 'Rotate tile 1',
+    paths: [
+      { d: 'M 100 32 A 68 68 0 0 0 32 100', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 100 50 A 50 50 0 0 0 50 100', stroke: 'var(--lomus-ink)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 2',
+    paths: [
+      { d: 'M 0 32 H 100', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 0 50 H 100', stroke: 'var(--lomus-cobalt)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 3',
+    paths: [
+      { d: 'M 0 50 A 50 50 0 0 0 50 0', stroke: 'var(--lomus-ink)', w: 11 },
+      { d: 'M 100 50 A 50 50 0 0 0 50 100', stroke: 'var(--lomus-cobalt)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 4',
+    paths: [
+      { d: 'M 0 32 A 68 68 0 0 1 68 100', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 0 50 A 50 50 0 0 1 50 100', stroke: 'var(--lomus-ink)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 5',
+    paths: [
+      { d: 'M 32 0 V 100', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 50 0 V 100', stroke: 'var(--lomus-ink)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 6',
+    paths: [
+      { d: 'M 0 50 A 50 50 0 0 1 50 100', stroke: 'var(--lomus-cobalt)', w: 11 },
+      { d: 'M 100 50 A 50 50 0 0 1 50 0', stroke: 'var(--lomus-ink)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 7',
+    paths: [
+      { d: 'M 0 50 H 44 A 6 6 0 0 1 50 56 V 100', stroke: 'var(--lomus-ink)', w: 11 },
+      { d: 'M 50 0 V 44 A 6 6 0 0 0 56 50 H 100', stroke: 'var(--lomus-cobalt)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 8',
+    paths: [
+      { d: 'M 68 0 V 100', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 50 0 V 100', stroke: 'var(--lomus-cobalt)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 9',
+    paths: [
+      { d: 'M 100 68 A 68 68 0 0 1 32 0', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 100 50 A 50 50 0 0 1 50 0', stroke: 'var(--lomus-cobalt)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 10',
+    paths: [
+      { d: 'M 0 68 H 100', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 0 50 H 100', stroke: 'var(--lomus-ink)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 11',
+    paths: [
+      { d: 'M 0 50 A 50 50 0 0 0 50 0', stroke: 'var(--lomus-cobalt)', w: 11 },
+      { d: 'M 100 50 A 50 50 0 0 0 50 100', stroke: 'var(--lomus-ink)', w: 11 },
+    ],
+  },
+  {
+    label: 'Rotate tile 12',
+    paths: [
+      { d: 'M 0 68 A 68 68 0 0 0 68 0', stroke: 'var(--lomus-guide)', w: 2 },
+      { d: 'M 0 50 A 50 50 0 0 0 50 0', stroke: 'var(--lomus-ink)', w: 11 },
+    ],
+  },
+] as const;
+---
+
+<section
+  id="install"
+  class="install-band"
+  data-section-polarity="mono"
+  data-band-code="05"
+  data-band-label="INST"
+  aria-label={INSTALL_COPY.h2}
+>
+  <div class="install-inner">
+    <div class="install-grid">
+      <div class="install-col">
+        <p class="eyebrow">{INSTALL_COPY.eyebrow}</p>
+        <h2 class="h2-display">{INSTALL_COPY.h2}</h2>
+        <p class="lead">{INSTALL_COPY.lead}</p>
+
+        <div class="install-seg" role="tablist" aria-label="Operating system">
+          <button
+            type="button"
+            role="tab"
+            class="install-tab"
+            data-os-tab="linux"
+            aria-selected="true"
+          >
+            {RELEASE.install.linux.label}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="install-tab"
+            data-os-tab="windows"
+            aria-selected="false"
+          >
+            {RELEASE.install.windows.label}
+          </button>
+        </div>
+
+        <div class="cmd-box" data-os-panel="linux">
+          <code>{RELEASE.install.linux.command}</code>
+          <button
+            type="button"
+            class="copy-btn"
+            data-copy={RELEASE.install.linux.command}
+            data-copied="false"
+          >
+            COPY
+          </button>
+        </div>
+        <div class="cmd-box" data-os-panel="windows" hidden>
+          <code>{RELEASE.install.windows.command}</code>
+          <button
+            type="button"
+            class="copy-btn"
+            data-copy={RELEASE.install.windows.command}
+            data-copied="false"
+          >
+            COPY
+          </button>
+        </div>
+
+        <div class="install-datum">
+          <span>{INSTALL_COPY.meta}</span>
+          <div class="install-links">
+            <a href={RELEASE.releaseUrl} target="_blank" rel="noreferrer">
+              {' '}
+              Releases ↗{' '}
+            </a>
+            <a href={RELEASE.repoUrl} target="_blank" rel="noreferrer">
+              Source · {RELEASE.license} ↗
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <aside class="patchbay-card" aria-label="Interactive tangent tile patch bay">
+        <div class="patchbay-head">
+          <span>
+            {INSTALL_COPY.patchbayTitle}
+            <span class="patchbay-sub"> · Align the conduit</span>
+          </span>
+          <button type="button" class="patchbay-reset" id="patchbayReset">
+            RESET
+          </button>
+        </div>
+
+        <div class="patchbay-grid" id="patchbayGrid">
+          {TILES.map((tile, i) => (
+            <button type="button" class="patchbay-tile" data-bay-idx={i} aria-label={tile.label}>
+              <svg viewBox="0 0 100 100" aria-hidden="true">
+                {tile.paths.map((p) => (
+                  <path d={p.d} fill="none" stroke={p.stroke} stroke-width={p.w} />
+                ))}
+              </svg>
+            </button>
+          ))}
+        </div>
+
+        <div class="patchbay-cue">
+          <span class="cue-pointer">{INSTALL_COPY.patchbayCuePointer}</span>
+          <span class="cue-touch">{INSTALL_COPY.patchbayCueTouch}</span>
+          <span class="patchbay-turns" id="patchbayTurns">
+            00
+          </span>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>

@@ -1,52 +1,15 @@
 ---
-import { Picture } from 'astro:assets';
 import '../styles/site.css';
 import HeadInit from '../components/HeadInit.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import HeroC2 from '../components/HeroC2.astro';
 import HowItWorks from '../components/HowItWorks.astro';
-import DatumFooter from '../components/DatumFooter.astro';
-import {
-  FAQ_GROUPS,
-  GET_LOMUS_COPY,
-  HERO_COPY,
-  INSTALL_COPY,
-  SYNC_COPY,
-  TUI_COPY,
-} from '../data/copy';
-import { RELEASE } from '../data/release';
-
-import libraryDark from '../assets/tui/library-dark.png';
-import libraryLight from '../assets/tui/library-light.png';
-import syncDark from '../assets/tui/sync-dark.png';
-import syncLight from '../assets/tui/sync-light.png';
-import hygieneDark from '../assets/tui/hygiene-dark.png';
-import hygieneLight from '../assets/tui/hygiene-light.png';
-import devicesDark from '../assets/tui/devices-dark.png';
-import devicesLight from '../assets/tui/devices-light.png';
-
-const tuiPlates = {
-  library: {
-    dark: libraryDark,
-    light: libraryLight,
-    alt: 'Lomus TUI Library tab showing playlists, tracks, and track inspector',
-  },
-  sync: {
-    dark: syncDark,
-    light: syncLight,
-    alt: 'Lomus TUI Sync tab showing workstation and laptop sync status and auto mode controls',
-  },
-  hygiene: {
-    dark: hygieneDark,
-    light: hygieneLight,
-    alt: 'Lomus TUI Hygiene tab showing a side-by-side genre conflict diff',
-  },
-  devices: {
-    dark: devicesDark,
-    light: devicesLight,
-    alt: 'Lomus TUI Devices tab with an example pairing QR modal for music.example.com',
-  },
-} as const;
+import SyncRelay from '../components/SyncRelay.astro';
+import TuiShowcase from '../components/TuiShowcase.astro';
+import InstallBay from '../components/InstallBay.astro';
+import FaqSection from '../components/FaqSection.astro';
+import PatchbayFooter from '../components/PatchbayFooter.astro';
+import { HERO_COPY } from '../data/copy';
 ---
 
 <!doctype html>
@@ -69,360 +32,29 @@ const tuiPlates = {
       <!-- Band 2: How It Works — Cobalt Horizontal Drafting Reel (#how-it-works) -->
       <HowItWorks />
 
-      <!-- Band 3: Sync Relay (#sync) -->
-      <section
-        id="sync"
-        class="band"
-        data-section-polarity="mono"
-        data-band-code="03"
-        data-band-label="SYNC"
-      >
-        <div class="band-inner">
-          <p class="eyebrow">{SYNC_COPY.eyebrow}</p>
-          <h2 class="h2-display">{SYNC_COPY.h2}</h2>
-          <p class="lead">{SYNC_COPY.lead}</p>
+      <!-- Band 3: Sync Relay — Lazy 2D <canvas> island #1 (#sync) -->
+      <SyncRelay />
 
-          <div class="tab-strip" role="tablist" aria-label="Sync mode">
-            {SYNC_COPY.modes.map((m, idx) => (
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                data-sync-tab={m.id}
-                aria-selected={idx === 0 ? 'true' : 'false'}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+      <!-- Band 4: Desktop TUI — Pin #3 sticky 16px frame + real 4+4 plates (#tui) -->
+      <TuiShowcase />
 
-          {SYNC_COPY.modes.map((m, idx) => (
-            <p class="sync-note-panel" data-sync-panel={m.id} hidden={idx !== 0}>
-              {m.description}
-            </p>
-          ))}
+      <!-- Band 5: Sole Installer + 04D+Wheel Patch Bay (#install) -->
+      <InstallBay />
 
-          <div class="sync-steps">
-            {SYNC_COPY.steps.map((s) => (
-              <div class="sync-step">{s}</div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <!-- Band 6: Zero-JS native <details> FAQ (#faq) -->
+      <FaqSection />
 
-      <!-- Band 4: Desktop TUI — Real 4+4 Archival Hi-Fi Plates (#tui) -->
-      <section
-        id="tui"
-        class="band band--alt"
-        data-section-polarity="alt"
-        data-band-code="04"
-        data-band-label="TUI"
-      >
-        <div class="band-inner">
-          <p class="eyebrow">{TUI_COPY.eyebrow}</p>
-          <h2 class="h2-display">{TUI_COPY.h2}</h2>
-          <p class="lead">{TUI_COPY.note}</p>
-
-          <div class="tui-layout">
-            <div class="tui-tabs" role="tablist" aria-label="Desktop TUI views">
-              {TUI_COPY.steps.map((step, idx) => (
-                <button
-                  type="button"
-                  role="tab"
-                  class="tui-tab"
-                  data-tui-tab={step.id}
-                  aria-selected={idx === 0 ? 'true' : 'false'}
-                >
-                  <span class="tui-tab-title">
-                    <span class="tui-tab-key">{step.key}</span>
-                    <span>{step.label}</span>
-                  </span>
-                  <span class="tui-tab-cap">{step.caption}</span>
-                </button>
-              ))}
-            </div>
-
-            <div class="win-frame-wrap">
-              <div class="win-frame">
-                <div class="win-chrome">
-                  <span class="win-dots" aria-hidden="true">
-                    <span class="win-dot"></span>
-                    <span class="win-dot"></span>
-                    <span class="win-dot"></span>
-                  </span>
-                  <span id="tuiPlateLabel">lomus tui · 120×34 · [1] Library</span>
-                  <span>ARCHIVAL HI-FI</span>
-                </div>
-                <div class="tui-plate-stage">
-                  {TUI_COPY.steps.map((step, idx) => {
-                    const p = tuiPlates[step.id];
-                    return (
-                      <div class="tui-plate-panel" data-tui-panel={step.id} hidden={idx !== 0}>
-                        <Picture
-                          src={p.dark}
-                          formats={['avif', 'webp']}
-                          alt={p.alt}
-                          widths={[1028]}
-                          sizes="(max-width: 1023px) 100vw, 60vw"
-                          loading={idx === 0 ? 'eager' : 'lazy'}
-                          class="tui-img-dark"
-                        />
-                        <Picture
-                          src={p.light}
-                          formats={['avif', 'webp']}
-                          alt={p.alt}
-                          widths={[1028]}
-                          sizes="(max-width: 1023px) 100vw, 60vw"
-                          loading={idx === 0 ? 'eager' : 'lazy'}
-                          class="tui-img-light"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Band 5: Install (#install) -->
-      <section
-        id="install"
-        class="band"
-        data-section-polarity="mono"
-        data-band-code="05"
-        data-band-label="INST"
-      >
-        <div class="band-inner">
-          <p class="eyebrow">{INSTALL_COPY.eyebrow}</p>
-          <h2 class="h2-display">{INSTALL_COPY.h2}</h2>
-          <p class="lead">{INSTALL_COPY.lead}</p>
-
-          <div class="tab-strip" role="tablist" aria-label="Operating system">
-            <button
-              type="button"
-              role="tab"
-              class="tab-btn"
-              data-os-tab="linux"
-              aria-selected="true"
-            >
-              {RELEASE.install.linux.label}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="tab-btn"
-              data-os-tab="windows"
-              aria-selected="false"
-            >
-              {RELEASE.install.windows.label}
-            </button>
-          </div>
-
-          <div class="cmd-box" data-os-panel="linux">
-            <code>{RELEASE.install.linux.command}</code>
-            <button type="button" class="copy-btn" data-copy={RELEASE.install.linux.command}>
-              COPY
-            </button>
-          </div>
-          <div class="cmd-box" data-os-panel="windows" hidden>
-            <code>{RELEASE.install.windows.command}</code>
-            <button type="button" class="copy-btn" data-copy={RELEASE.install.windows.command}>
-              COPY
-            </button>
-          </div>
-
-          <p class="hero-note">
-            {INSTALL_COPY.meta} ·{' '}
-            <a href={RELEASE.releaseUrl} target="_blank" rel="noreferrer">
-              Releases
-            </a>{' '}
-            ·{' '}
-            <a href={RELEASE.repoUrl} target="_blank" rel="noreferrer">
-              Source · {RELEASE.license}
-            </a>
-          </p>
-        </div>
-      </section>
-
-      <!-- Band 6: FAQ (#faq — zero-JS <details>) -->
-      <section
-        id="faq"
-        class="band band--alt"
-        data-section-polarity="faq"
-        data-band-code="06"
-        data-band-label="FAQ"
-      >
-        <div class="band-inner">
-          <p class="eyebrow">06 · REFERENCE</p>
-          <h2 class="h2-display">Common questions</h2>
-          {FAQ_GROUPS.map((group) => (
-            <div class="faq-group">
-              <div class="faq-group-lbl">{group.label}</div>
-              {group.items.map((item) => (
-                <details class="faq-item" name="lomus-faq">
-                  <summary>{item.q}</summary>
-                  <p>{item.a}</p>
-                </details>
-              ))}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <!-- Band 7: Split CTA Cobalt 2/2 (#get-lomus) -->
-      <section
-        id="get-lomus"
-        class="band band--cobalt"
-        data-surface="cobalt"
-        data-section-polarity="cobalt"
-        data-band-code="07"
-        data-band-label="GET"
-      >
-        <div class="band-inner">
-          <div class="cta-grid">
-            <div>
-              <p class="eyebrow">{GET_LOMUS_COPY.eyebrow}</p>
-              <h2 class="h2-display">{GET_LOMUS_COPY.h2}</h2>
-              <p class="lead">{GET_LOMUS_COPY.body}</p>
-              <div class="btn-row">
-                <a class="btn btn--primary" href={GET_LOMUS_COPY.primaryCta.href}>
-                  {GET_LOMUS_COPY.primaryCta.label}
-                </a>
-                <a class="btn btn--secondary" href={GET_LOMUS_COPY.secondaryCta.href}>
-                  {GET_LOMUS_COPY.secondaryCta.label}
-                </a>
-              </div>
-              <p class="hero-note" style="color: #f4f2e8;">
-                PLATFORMS | {GET_LOMUS_COPY.platforms}
-              </p>
-              <div class="bay-links">
-                {GET_LOMUS_COPY.bays.map((b) => (
-                  <a
-                    class="bay-link"
-                    href={b.href}
-                    target={b.external ? '_blank' : undefined}
-                    rel={b.external ? 'noreferrer' : undefined}
-                  >
-                    <strong>{b.label}</strong>
-                    <span>{b.sub} ↗</span>
-                  </a>
-                ))}
-              </div>
-            </div>
-
-            <div class="cli-plate">
-              <div class="cli-plate-head">
-                <div class="cli-tabs" role="tablist" aria-label="CLI examples">
-                  {GET_LOMUS_COPY.cliTabs.map((tab, idx) => (
-                    <button
-                      type="button"
-                      role="tab"
-                      class="cli-tab"
-                      data-cli-tab={tab.id}
-                      aria-selected={idx === 0 ? 'true' : 'false'}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  class="copy-btn"
-                  style="color: #f4f2e8; border-color: rgba(244, 242, 232, 0.3);"
-                  id="cliCopyBtn"
-                  data-copy={GET_LOMUS_COPY.cliTabs[0].copyText}
-                >
-                  COPY
-                </button>
-              </div>
-              {GET_LOMUS_COPY.cliTabs.map((tab, idx) => (
-                <div data-cli-panel={tab.id} hidden={idx !== 0}>
-                  <pre class="cli-pre"><code>{tab.lines}</code></pre>
-                  <div class="cli-foot">
-                    <span>{tab.foot}</span>
-                    <span>
-                      {RELEASE.license} · {RELEASE.version}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
+      <!-- Band 7: Patchbay v3 Cobalt 2/2 + 03C-1 A2 Spine + M1 Footer -->
+      <PatchbayFooter />
     </main>
-
-    <!-- Footer Datum (M1 Pressing-Plate poster lands in Slice 3 / #167) -->
-    <footer id="colophon" data-section-polarity="cobalt" data-band-code="08" data-band-label="COL">
-      <DatumFooter variant="cobalt" topHref="#top" />
-    </footer>
 
     <script>
       import { initChrome } from '../lib/chrome';
       import { initMotion } from '../lib/motion';
 
-      // Motion runtime owns scroll-driven header polarity, Vernier & progress on `/`
       document.documentElement.dataset.scrollDriver = 'motion';
       initChrome();
       initMotion();
-
-      function wireTabs(tabAttr: string, panelAttr: string, onSelect?: (id: string) => void) {
-        const tabs = document.querySelectorAll<HTMLButtonElement>(`[${tabAttr}]`);
-        const panels = document.querySelectorAll<HTMLElement>(`[${panelAttr}]`);
-        tabs.forEach((tab) => {
-          tab.addEventListener('click', () => {
-            const id = tab.getAttribute(tabAttr) || '';
-            tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
-            panels.forEach((p) => {
-              p.hidden = p.getAttribute(panelAttr) !== id;
-            });
-            onSelect?.(id);
-          });
-        });
-      }
-
-      wireTabs('data-sync-tab', 'data-sync-panel');
-      wireTabs('data-os-tab', 'data-os-panel');
-      wireTabs('data-cli-tab', 'data-cli-panel', (id) => {
-        const copyBtn = document.getElementById('cliCopyBtn');
-        const map: Record<string, string> = {
-          linux:
-            "curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.sh | sh",
-          windows:
-            'irm https://github.com/Owaisshaikh11/lomus/releases/latest/download/install.ps1 | iex',
-          sync: 'lomus sync --yes && lomus devices list',
-        };
-        if (copyBtn && map[id]) copyBtn.setAttribute('data-copy', map[id]);
-      });
-
-      const tuiLabels: Record<string, string> = {
-        library: 'lomus tui · 120×34 · [1] Library',
-        sync: 'lomus tui · 120×34 · [2] Sync',
-        hygiene: 'lomus tui · 120×34 · [3] Hygiene(3)',
-        devices: 'lomus tui · 120×34 · [4] Devices',
-      };
-      wireTabs('data-tui-tab', 'data-tui-panel', (id) => {
-        const lbl = document.getElementById('tuiPlateLabel');
-        if (lbl && tuiLabels[id]) lbl.textContent = tuiLabels[id];
-      });
-
-      document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const text = btn.getAttribute('data-copy') || '';
-          try {
-            await navigator.clipboard.writeText(text);
-            const orig = btn.textContent;
-            btn.textContent = 'COPIED';
-            setTimeout(() => {
-              btn.textContent = orig;
-            }, 1600);
-          } catch {
-            btn.textContent = 'COPY';
-          }
-        });
-      });
     </script>
   </body>
 </html>

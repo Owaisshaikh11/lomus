@@ -12,6 +12,22 @@ const SESSION_OVERRIDE_KEY = 'lomus-motion-override';
 let vtRunId = 0;
 let waveRaf = 0;
 let waveAmp = 0;
+let syncTimer = 0;
+
+export function triggerFooterSync(message: string): void {
+  const shell = document.getElementById('footerDatumShell');
+  const colophon = document.getElementById('colophon');
+  const textEl = document.getElementById('footerSyncText');
+  if (!shell || !textEl) return;
+  textEl.textContent = message;
+  shell.classList.add('is-synced');
+  colophon?.classList.add('is-synced');
+  window.clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => {
+    shell.classList.remove('is-synced');
+    colophon?.classList.remove('is-synced');
+  }, MOTION_CONFIG.chrome.syncDotHoldMs);
+}
 
 function root(): HTMLElement {
   return document.documentElement;

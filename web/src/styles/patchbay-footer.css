@@ -1,0 +1,831 @@
+/* =====================================================================
+ * Band 7 · Patchbay v3 Cobalt 2/2 + 03C-1 A2 Manifold Spine + M1 Footer
+ * Canonical lock: 31b9d93 (#161) superseded by 83665d4 (#162).
+ * Solid #f4f2e8 ink on #0755b5 (6.29:1 AA) — never dimmed to 75%.
+ * ===================================================================== */
+
+.pb-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--spine-w) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  width: 100%;
+  background: #0755b5;
+  color: #f4f2e8;
+  isolation: isolate;
+  z-index: var(--z-content);
+  overflow-x: clip;
+}
+
+.pb-datum-lines,
+.pb-datum-taps {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.pb-datum-lines {
+  z-index: 4;
+}
+.pb-datum-taps {
+  z-index: 5;
+}
+
+/* 03C-1 Braided Conduit Spine — flush top cap, terminates at row 1 inside A2 dock */
+.pb-spine-col {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  z-index: 2;
+  display: block;
+  min-height: 100%;
+  background: #0755b5;
+  border-top: 1px solid rgba(244, 242, 232, 0.34);
+}
+
+.spine-host {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+.spine-host svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Band 7 Split CTA (row 1, col 2) */
+.pb-cta {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 54fr) minmax(420px, 46fr);
+  background: #0755b5;
+  border-top: 1px solid rgba(244, 242, 232, 0.34);
+  scroll-margin-top: var(--header-h);
+}
+
+.pb-cta-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right: 1px solid rgba(244, 242, 232, 0.34);
+  min-width: 0;
+}
+
+.pb-cta-copy {
+  padding: 64px var(--page-gutter) 48px var(--page-gutter);
+}
+
+.pb-cta-headline {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(2.6rem, 4.2vw, 4.25rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: #f4f2e8;
+  max-width: 13.5ch;
+}
+
+.pb-cta-desc {
+  margin: 20px 0 0;
+  font-size: 1rem;
+  line-height: 1.56;
+  color: #f4f2e8;
+  max-width: 44ch;
+}
+
+/* 05D-0 perimeter-trace buttons on Cobalt 2/2 */
+.pb-cta-actions {
+  margin-top: 30px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.btn-d0 {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  white-space: nowrap;
+  isolation: isolate;
+  transition:
+    color 180ms var(--ease-roll),
+    background-color 180ms var(--ease-roll),
+    transform 90ms var(--ease-settle);
+}
+
+@media (max-width: 1023px) {
+  .btn-d0 {
+    height: 48px;
+  }
+}
+
+.btn-d0--primary {
+  background: #f4f2e8;
+  color: #0755b5;
+  border: 1px solid #f4f2e8;
+}
+
+.btn-d0--secondary {
+  background: transparent;
+  color: #f4f2e8;
+  border: 1px solid rgba(244, 242, 232, 0.72);
+}
+
+.btn-d0 .btn-d0-lbl {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.btn-d0 svg.perim {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+.btn-d0 .corner-notch {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  pointer-events: none;
+  z-index: 3;
+  color: currentColor;
+  transform-origin: center;
+  transition: transform 280ms var(--ease-settle);
+}
+
+.btn-d0 .perim-stroke {
+  fill: none;
+  stroke: #f4f2e8;
+  stroke-width: 1.75;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 50 100;
+  stroke-dashoffset: 50;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 440ms var(--ease-trace),
+    opacity 180ms var(--ease-roll);
+}
+
+.btn-d0--primary .perim-stroke {
+  stroke: #0755b5;
+}
+
+@media (hover: hover) {
+  .btn-d0:hover .perim-stroke {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .btn-d0:hover .corner-notch {
+    transform: rotate(90deg);
+  }
+  .btn-d0--secondary:hover {
+    background: rgba(244, 242, 232, 0.1);
+  }
+}
+
+.btn-d0:focus-visible .perim-stroke {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.btn-d0:focus-visible .corner-notch {
+  transform: rotate(90deg);
+}
+.btn-d0:active {
+  transform: scale(0.975);
+}
+
+/* PLATFORMS keystone rail (targets the single #162 datum connector tick) */
+.pb-keystone-rail {
+  padding: 12px var(--page-gutter);
+  border-top: 1px solid rgba(244, 242, 232, 0.34);
+  border-bottom: 1px solid rgba(244, 242, 232, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: #f4f2e8;
+}
+
+.pb-keystone-lbl {
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+/* Balanced link bays — icons stay cleanly inside hairlines at every viewport */
+.pb-bays {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 168px;
+}
+
+.pb-bay {
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  color: #f4f2e8;
+  text-decoration: none;
+  min-width: 0;
+  overflow: hidden;
+  transition: background-color 180ms var(--ease-roll);
+}
+
+.pb-bay + .pb-bay {
+  border-left: 1px solid rgba(244, 242, 232, 0.34);
+}
+
+@media (hover: hover) {
+  .pb-bay:hover {
+    background: #06499e;
+  }
+}
+
+.pb-bay-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pb-bay-title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.24rem;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  min-width: 0;
+}
+
+.pb-bay-schematic {
+  width: 34px;
+  height: 34px;
+  color: #f4f2e8;
+  flex: none;
+}
+
+.pb-bay:first-child .pb-bay-schematic {
+  width: 42px;
+  height: 42px;
+}
+
+.pb-bay-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: #f4f2e8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.pb-bay-arrow {
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Flush-inset right Day-2 CLI window frame (#2 16px radius) */
+.pb-cta-right {
+  padding: 56px var(--page-gutter) 0 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.cli-plate {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-width: 0;
+}
+
+.cli-plate::before {
+  content: '';
+  position: absolute;
+  inset: 10px -8px 0 8px;
+  border: 1px solid rgba(244, 242, 232, 0.56);
+  border-bottom: 0;
+  background-color: #06499e;
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(244, 242, 232, 0.26) 0px,
+    rgba(244, 242, 232, 0.26) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+  border-radius: 16px 16px 0 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Explicit surface-isolated tokens so [data-surface="cobalt"] NEVER bleeds into CLI chrome */
+.cli-window {
+  --cli-bg: #ece9dc;
+  --cli-surface: #f4f2e8;
+  --cli-ink: #11151b;
+  --cli-muted: #3c434d;
+  --cli-border: rgba(17, 21, 27, 0.18);
+  --cli-border-strong: rgba(17, 21, 27, 0.44);
+  --cli-hatch: rgba(17, 21, 27, 0.26);
+  --cli-cmd: #0755b5;
+  position: relative;
+  z-index: 1;
+  background: var(--cli-bg);
+  color: var(--cli-ink);
+  border: 1px solid rgba(244, 242, 232, 0.78);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-theme='dark'] .cli-window {
+  --cli-bg: #121722;
+  --cli-surface: #181f2d;
+  --cli-ink: #f4f2e8;
+  --cli-muted: #98a3b3;
+  --cli-border: rgba(244, 242, 232, 0.16);
+  --cli-border-strong: rgba(244, 242, 232, 0.46);
+  --cli-hatch: rgba(244, 242, 232, 0.26);
+  --cli-cmd: #559bff;
+}
+
+.cli-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--cli-border);
+  background: var(--cli-bg);
+}
+
+.cli-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+.cli-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  border: 1px solid var(--cli-border-strong);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--cli-hatch) 0,
+    var(--cli-hatch) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.cli-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cli-tab {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--cli-muted);
+  border: 1px solid transparent;
+  border-radius: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .cli-tab:hover {
+    color: var(--cli-ink);
+  }
+}
+
+.cli-tab[aria-selected='true'] {
+  color: var(--cli-ink);
+  border-color: var(--cli-border-strong);
+  background: var(--cli-surface);
+}
+
+.cli-copy-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  min-width: 60px;
+  color: var(--cli-cmd);
+  background: transparent;
+  border: 1px solid var(--cli-border-strong);
+  border-radius: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .cli-copy-btn:hover {
+    background: var(--cli-cmd);
+    border-color: var(--cli-cmd);
+    color: var(--cli-surface);
+  }
+}
+
+.cli-copy-btn[data-copied='true'] {
+  background: var(--cli-cmd);
+  border-color: var(--cli-cmd);
+  color: var(--cli-surface);
+}
+
+.cli-body {
+  padding: 16px 18px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.58;
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 158px;
+}
+
+.cli-panel[hidden] {
+  display: none;
+}
+
+.cli-line {
+  display: block;
+  white-space: pre;
+}
+.cli-line--cmd {
+  color: var(--cli-cmd);
+  font-weight: 500;
+}
+.cli-line--flag {
+  color: var(--lomus-syntax-flag);
+}
+.cli-line--str {
+  color: var(--lomus-syntax-string);
+}
+.cli-line--num {
+  color: var(--lomus-syntax-number);
+}
+.cli-line--key {
+  color: var(--lomus-syntax-key);
+}
+.cli-line--meta {
+  color: var(--cli-muted);
+}
+
+.cli-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--cli-border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--cli-muted);
+}
+
+/* =====================================================================
+ * M1 · Pressing-Plate Sleeve Reveal Footer (full-bleed 100vw, row 2)
+ * ===================================================================== */
+.site-footer {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0755b5;
+  color: #f4f2e8;
+}
+
+.ft-seam-gutter {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  background: #0755b5;
+  border-top: 1px solid rgba(244, 242, 232, 0.34);
+  border-bottom: 1px solid rgba(244, 242, 232, 0.34);
+  flex-shrink: 0;
+  z-index: 5;
+}
+
+.ft-seam-gutter::before,
+.ft-seam-gutter::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(244, 242, 232, 0.34);
+  pointer-events: none;
+}
+
+.ft-seam-gutter::before {
+  left: var(--page-gutter);
+}
+.ft-seam-gutter::after {
+  right: var(--page-gutter);
+}
+
+/* Aligned directly on the 3 A2 manifold socket centerlines */
+.ft-seam-socket {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(244, 242, 232, 0.42);
+  pointer-events: none;
+}
+
+.ft-seam-tick {
+  position: absolute;
+  left: calc(var(--spine-w) * 0.5);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(244, 242, 232, 0.78);
+  pointer-events: none;
+}
+
+.ft-seam-wiper {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: #f4f2e8;
+  transform-origin: calc(var(--spine-w) * 0.5) center;
+  transform: scaleX(1);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.ft-seam-head {
+  display: block;
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  width: 5px;
+  height: 5px;
+  background: #f4f2e8;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 6;
+  will-change: transform, opacity;
+}
+
+.ft-shutter-lip {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: #f4f2e8;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.ft-stage {
+  position: relative;
+  width: 100%;
+  height: 580px;
+  overflow: hidden;
+  background: #0755b5;
+  will-change: clip-path;
+}
+
+.ft-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  z-index: 0;
+}
+
+.ft-wordmark-row {
+  position: absolute;
+  left: var(--page-gutter);
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.ft-wordmark-mask {
+  display: inline-flex;
+  align-items: flex-end;
+  overflow: hidden;
+  flex-shrink: 0;
+  margin-left: -0.05em;
+}
+
+.ft-wordmark {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  display: inline-block;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(5.6rem, 16.5vw, 16rem);
+  line-height: 0.8;
+  letter-spacing: -0.036em;
+  color: #f4f2e8;
+  text-decoration: none;
+  padding: 0.03em 0.05em 0.06em 0;
+  opacity: 1;
+  will-change: transform;
+}
+
+.ft-horizon-rule {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1px;
+  background: rgba(244, 242, 232, 0.34);
+  border: 0;
+  align-self: flex-end;
+  margin-bottom: 28px;
+  pointer-events: none;
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.site-footer.is-synced .ft-seam-gutter {
+  border-bottom-color: #f4f2e8;
+}
+
+.site-footer .lm-datum-shell {
+  overflow: hidden;
+}
+
+:root[data-motion='reduced'] .ft-seam-wiper {
+  transform: scaleX(1) !important;
+}
+:root[data-motion='reduced'] .ft-seam-head,
+:root[data-motion='reduced'] .ft-shutter-lip {
+  display: none !important;
+}
+:root[data-motion='reduced'] .ft-stage {
+  clip-path: none !important;
+}
+:root[data-motion='reduced'] .ft-wordmark,
+:root[data-motion='reduced'] .ft-horizon-rule,
+:root[data-motion='reduced'] .lm-datum-bar {
+  transform: none !important;
+}
+
+@media (max-width: 1200px) {
+  .pb-bay-top {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .pb-bay-schematic {
+    width: 28px;
+    height: 28px;
+  }
+  .pb-bay:first-child .pb-bay-schematic {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (max-width: 1120px) {
+  .pb-cta {
+    grid-template-columns: 1fr;
+  }
+  .pb-cta-left {
+    border-right: 0;
+    border-bottom: 1px solid rgba(244, 242, 232, 0.34);
+  }
+  .pb-cta-right {
+    padding: 36px var(--page-gutter) 0 var(--page-gutter);
+  }
+}
+
+@media (max-width: 1023px) {
+  .pb-cta-copy {
+    padding: 44px var(--page-gutter) 32px;
+  }
+  .pb-bay {
+    padding: 16px 14px;
+  }
+  .ft-stage {
+    height: 440px;
+  }
+}
+
+@media (max-width: 639px) {
+  .pb-cta-copy {
+    padding: 32px var(--page-gutter) 24px;
+  }
+  .pb-cta-headline {
+    font-size: 2.15rem;
+    max-width: 12ch;
+  }
+  .pb-keystone-rail {
+    font-size: 9px;
+    flex-wrap: wrap;
+  }
+  .pb-bays {
+    grid-template-columns: 1fr;
+  }
+  .pb-bay {
+    padding: 16px;
+  }
+  .pb-bay-top {
+    flex-direction: row;
+    align-items: center;
+  }
+  .pb-bay + .pb-bay {
+    border-left: 0;
+    border-top: 1px solid rgba(244, 242, 232, 0.34);
+  }
+  .pb-cta-right {
+    padding: 24px 18px 0 14px;
+  }
+  .cli-plate::before {
+    inset: 8px -6px 0 6px;
+  }
+  .cli-chrome {
+    padding: 10px 10px;
+    gap: 6px;
+  }
+  .cli-dots {
+    display: none;
+  }
+  .cli-tab {
+    padding: 5px 8px;
+    font-size: 10.5px;
+  }
+  .cli-body {
+    font-size: 9.8px;
+    padding: 12px 10px;
+  }
+  .cli-foot {
+    padding: 8px 10px;
+    font-size: 9px;
+  }
+  .ft-stage {
+    height: 340px;
+  }
+  .ft-wordmark {
+    font-size: clamp(5rem, 19.5vw, 5.6rem);
+  }
+  .ft-horizon-rule {
+    margin-bottom: 18px;
+  }
+}
