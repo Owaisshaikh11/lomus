@@ -1,0 +1,91 @@
+---
+import { HOW_IT_WORKS_COPY } from '../data/copy';
+import HiwSchematic from './HiwSchematic.astro';
+
+const slideKinds = ['scan', 'audio', 'atomic', 'hygiene'] as const;
+const slideLabels = ['01 SCAN', '02 AUDIO', '03 ATOMIC', '04 HYGIENE'] as const;
+---
+
+<section
+  id="how-it-works"
+  class="hiw-band"
+  data-surface="cobalt"
+  data-section-polarity="cobalt"
+  data-band-code="02"
+  data-band-label="HOW"
+  data-hiw-pinned="true"
+  aria-label="How Lomus works"
+>
+  <div class="hiw-pin" id="hiwReelPin">
+    <div class="hiw-viewport">
+      <div class="hiw-track" id="hiwTrack">
+        {HOW_IT_WORKS_COPY.cards.map((card, idx) => {
+          const kind = slideKinds[idx];
+          const num = String(idx + 1).padStart(2, '0');
+          return (
+            <article
+              class="hiw-slide"
+              id={`hiw-slide-${idx}`}
+              data-hiw-slide={idx}
+              data-hiw-layout={kind}
+            >
+              {kind === 'audio' ? (
+                <>
+                  <div class="hiw-slide-art hiw-slide-art--panoramic">
+                    <HiwSchematic kind="audio" index={idx} />
+                  </div>
+                  <div class="hiw-ledger">
+                    <span class="hiw-slide-num">{num}</span>
+                    <div class="hiw-ledger-copy">
+                      <h3 class="hiw-slide-title">{card.title}</h3>
+                      <p class="hiw-slide-desc">{card.body}</p>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div class="hiw-slide-copy">
+                    <div class="hiw-slide-num-wrap">
+                      <span class="hiw-slide-num">{num}</span>
+                    </div>
+                    <div class="hiw-slide-body">
+                      <h3 class="hiw-slide-title">{card.title}</h3>
+                      <p class="hiw-slide-desc">{card.body}</p>
+                    </div>
+                  </div>
+
+                  <div class="hiw-slide-art">
+                    <HiwSchematic kind={kind} index={idx} />
+                  </div>
+                </>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </div>
+
+    <div class="hiw-bar" id="hiwInstrumentBar" aria-label="Slide navigation">
+      <div class="hiw-progress-rail" aria-hidden="true">
+        <span class="hiw-progress-fill" id="hiwProgressFill"></span>
+      </div>
+
+      <span class="hiw-counter" id="hiwCounter">
+        01 / 04
+      </span>
+
+      <div class="hiw-jumps" role="group" aria-label="Jump to slide">
+        {slideLabels.map((lbl, idx) => (
+          <button
+            type="button"
+            class:list={['hiw-jump-btn', idx === 0 && 'is-active']}
+            data-hiw-jump={idx}
+            aria-current={idx === 0 ? 'true' : undefined}
+          >
+            {lbl}
+          </button>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,677 @@
+---
+interface Props {
+  kind: 'scan' | 'audio' | 'atomic' | 'hygiene';
+  index: number;
+}
+
+const { kind, index } = Astro.props;
+const strokeDashInit = index === 0 ? '0' : '100';
+const audioTicks = Array.from({ length: 17 }, (_, i) => ({
+  x: 112 + (696 * i) / 16,
+  major: i % 4 === 0,
+  label: i % 4 === 0 ? `${i * 6.25}%` : null,
+}));
+---
+
+{kind === 'scan' && (
+  <svg
+    class="hiw-schematic hiw-schematic--scan"
+    viewBox="0 0 600 420"
+    fill="none"
+    role="img"
+    aria-label="Library Root flat playlist folders mapped to embedded tags, audio stream, and cover artwork"
+    data-hiw-svg="scan"
+  >
+    <!-- Minimal vertical construction rail aligned flush to the leader-bend axis x=274 -->
+    <g stroke="rgba(244, 242, 232, 0.28)" stroke-width="1">
+      <line x1="274" y1="84" x2="274" y2="312" stroke-dasharray="3 5" />
+    </g>
+
+    <text
+      x="24"
+      y="64"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="13"
+      font-weight="500"
+      letter-spacing="0.06em"
+    >
+      LIBRARY ROOT/
+    </text>
+
+    <!-- 3 flat orthographic playlist folder planes -->
+    <g>
+      <polygon
+        points="24,292 184,292 206,240 46,240"
+        fill="#06499e"
+        stroke="#f4f2e8"
+        stroke-width="1.4"
+      />
+      <polygon
+        points="24,220 184,220 206,168 46,168"
+        fill="#0755b5"
+        stroke="#f4f2e8"
+        stroke-width="1.6"
+      />
+      <polygon
+        points="24,148 184,148 206,96 46,96"
+        fill="#06499e"
+        stroke="#f4f2e8"
+        stroke-width="1.5"
+      />
+      <text
+        x="114"
+        y="126"
+        text-anchor="middle"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="13"
+        font-weight="500"
+      >
+        Night Drive/
+      </text>
+      <text
+        x="114"
+        y="198"
+        text-anchor="middle"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="13"
+        font-weight="500"
+      >
+        Jazz 1969/
+      </text>
+      <text
+        x="114"
+        y="270"
+        text-anchor="middle"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="13"
+        font-weight="500"
+      >
+        Demos/
+      </text>
+    </g>
+
+    <!-- Clean leader rails terminating on crisp square terminal nodes -->
+    <g stroke="#f4f2e8" stroke-linecap="square">
+      <path
+        data-hiw-draw
+        pathLength="100"
+        stroke-dasharray="100"
+        stroke-dashoffset={strokeDashInit}
+        d="M 195 122 H 264 A 10 10 0 0 0 274 112 V 100 A 10 10 0 0 1 284 90 H 336"
+        stroke-width="1.6"
+      />
+      <line
+        data-hiw-draw
+        pathLength="100"
+        stroke-dasharray="100"
+        stroke-dashoffset={strokeDashInit}
+        x1="195.5"
+        y1="194"
+        x2="528"
+        y2="194"
+        stroke-width="11"
+        stroke-linecap="butt"
+      />
+      <path
+        data-hiw-draw
+        pathLength="100"
+        stroke-dasharray="100"
+        stroke-dashoffset={strokeDashInit}
+        d="M 195 266 H 264 A 10 10 0 0 1 274 276 V 300 A 10 10 0 0 0 284 310 H 336"
+        stroke-width="1.6"
+      />
+    </g>
+
+    <!-- Square terminal nodes -->
+    <rect x="333" y="87" width="6" height="6" fill="#f4f2e8" />
+    <rect x="528" y="188" width="12" height="12" fill="#f4f2e8" />
+    <rect x="333" y="307" width="6" height="6" fill="#f4f2e8" />
+
+    <!-- Real metadata table (zero skeleton placeholder bars) -->
+    <text
+      x="336"
+      y="32"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      font-weight="500"
+      letter-spacing="0.06em"
+    >
+      EMBEDDED TAGS
+    </text>
+    <rect x="336" y="42" width="236" height="114" stroke="#f4f2e8" stroke-width="1.5" />
+    <g fill="#f4f2e8" font-family="var(--font-mono)" font-size="11.5">
+      <text x="352" y="68">
+        TITLE Drift (Live)
+      </text>
+      <text x="352" y="92">
+        ARTIST Nora Vale
+      </text>
+      <text x="352" y="116">
+        ALBUM Tape Studies
+      </text>
+      <text x="352" y="140">
+        FORMAT 24-bit / 96 kHz
+      </text>
+    </g>
+
+    <!-- Audio stream label (zero overlap) -->
+    <text
+      x="336"
+      y="222"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      font-weight="500"
+      letter-spacing="0.05em"
+    >
+      AUDIO · FLAC / MP3 / M4A
+    </text>
+
+    <!-- Geometric concentric vinyl-sleeve cover mark (zero X placeholder) -->
+    <rect x="336" y="256" width="108" height="108" stroke="#f4f2e8" stroke-width="1.5" />
+    <circle cx="390" cy="310" r="42" stroke="#f4f2e8" stroke-width="1.5" />
+    <circle cx="390" cy="310" r="30" stroke="rgba(244, 242, 232, 0.56)" stroke-width="1.2" />
+    <circle cx="390" cy="310" r="18" stroke="#f4f2e8" stroke-width="1.4" />
+    <circle cx="390" cy="310" r="4.5" fill="#f4f2e8" />
+    <text
+      x="460"
+      y="296"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      font-weight="500"
+      letter-spacing="0.05em"
+    >
+      COVER
+    </text>
+    <text
+      x="460"
+      y="314"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      font-weight="500"
+      letter-spacing="0.05em"
+    >
+      ARTWORK
+    </text>
+    <text x="460" y="336" fill="#f4f2e8" font-family="var(--font-mono)" font-size="11">
+      1400×1400
+    </text>
+
+    <text
+      x="24"
+      y="400"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      letter-spacing="0.06em"
+    >
+      FIG 02.1 · LIBRARY SCAN
+    </text>
+  </svg>
+)}
+
+{kind === 'audio' && (
+  <div class="hiw-audio-wrap">
+    <svg
+      class="hiw-schematic hiw-schematic--panoramic"
+      viewBox="0 0 920 260"
+      fill="none"
+      role="img"
+      aria-label="Byte-map caliper showing mutable ID3, Vorbis, path, and mtime outside an immutable FLAC MD5 and SHA-256 audio stream"
+      data-hiw-svg="audio"
+    >
+      <!-- Upper closed mutable container bracket -->
+      <g data-hiw-parallax="-16">
+        <rect
+          x="64"
+          y="22"
+          width="792"
+          height="44"
+          stroke="#f4f2e8"
+          stroke-width="1.5"
+          stroke-dasharray="6 5"
+        />
+        <text
+          x="460"
+          y="49"
+          text-anchor="middle"
+          fill="#f4f2e8"
+          font-family="var(--font-mono)"
+          font-size="14"
+          font-weight="500"
+          letter-spacing="0.07em"
+        >
+          ID3v2 / VORBIS / APIC (MUTABLE)
+        </text>
+      </g>
+
+      <!-- Precision caliper vertical drop lines -->
+      <g stroke="rgba(244, 242, 232, 0.5)" stroke-width="1.2">
+        <line x1="112" y1="66" x2="112" y2="118" />
+        <line x1="808" y1="66" x2="808" y2="118" />
+        <line x1="112" y1="142" x2="112" y2="196" />
+        <line x1="808" y1="142" x2="808" y2="196" />
+      </g>
+
+      <!-- Stream hash label -->
+      <text
+        x="460"
+        y="102"
+        text-anchor="middle"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="15"
+        font-weight="500"
+        letter-spacing="0.08em"
+      >
+        FLAC STREAMINFO MD5 · SHA-256
+      </text>
+
+      <!-- Offset calipers -->
+      <text
+        x="98"
+        y="135"
+        text-anchor="end"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="14"
+        font-weight="500"
+      >
+        0x002A
+      </text>
+      <text
+        x="822"
+        y="135"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="14"
+        font-weight="500"
+      >
+        EOF
+      </text>
+
+      <!-- Uninterrupted solid 14px immutable audio stream bar -->
+      <line
+        data-hiw-draw
+        pathLength="100"
+        stroke-dasharray="100"
+        stroke-dashoffset={strokeDashInit}
+        x1="112"
+        y1="130"
+        x2="808"
+        y2="130"
+        stroke="#f4f2e8"
+        stroke-width="14"
+        stroke-linecap="square"
+      />
+      <rect x="108" y="121" width="8" height="18" fill="#f4f2e8" />
+      <rect x="804" y="121" width="8" height="18" fill="#f4f2e8" />
+
+      <!-- Graduated caliper ruler -->
+      <g stroke="#f4f2e8" stroke-width="1.2">
+        <line x1="112" y1="158" x2="808" y2="158" />
+        {audioTicks.map((t) => (
+          <line x1={t.x} y1={t.major ? 150 : 154} x2={t.x} y2={t.major ? 166 : 162} />
+        ))}
+      </g>
+      <g fill="#f4f2e8" font-family="var(--font-mono)" font-size="11.5" text-anchor="middle">
+        {audioTicks
+          .filter((t) => t.label !== null)
+          .map((t) => (
+            <text x={t.x} y="182">
+              {t.label}
+            </text>
+          ))}
+      </g>
+
+      <!-- Lower closed mutable container bracket -->
+      <g data-hiw-parallax="16">
+        <rect
+          x="64"
+          y="196"
+          width="792"
+          height="44"
+          stroke="#f4f2e8"
+          stroke-width="1.5"
+          stroke-dasharray="6 5"
+        />
+        <text
+          x="460"
+          y="223"
+          text-anchor="middle"
+          fill="#f4f2e8"
+          font-family="var(--font-mono)"
+          font-size="13.5"
+          font-weight="500"
+          letter-spacing="0.06em"
+        >
+          PATH / FILENAME / MTIME (MUTABLE) · 0 audio bytes altered
+        </text>
+      </g>
+    </svg>
+
+    <!-- Compact readable legend visible on small mobile screens -->
+    <dl class="hiw-mobile-legend">
+      <div>
+        <dt>MUTABLE</dt>
+        <dd>ID3v2 / Vorbis / APIC / path / mtime</dd>
+      </div>
+      <div>
+        <dt>IMMUTABLE</dt>
+        <dd>0x002A → EOF · FLAC MD5 / SHA-256</dd>
+      </div>
+    </dl>
+  </div>
+)}
+
+{kind === 'atomic' && (
+  <svg
+    class="hiw-schematic hiw-schematic--atomic"
+    viewBox="0 0 600 360"
+    fill="none"
+    role="img"
+    aria-label="Atomic rename swap gate moving .lomus/tmp staged file into Library/Playlist/Track.flac with 30-day .lomus/trash chute"
+    data-hiw-svg="atomic"
+  >
+    <!-- Guide rail anchored flush at x=0 (mechanical edge tension on vertical divider) -->
+    <line x1="0" y1="126" x2="558" y2="126" stroke="rgba(244, 242, 232, 0.42)" stroke-width="1.5" />
+
+    <!-- Left Bay: .lomus/tmp/ staged write -->
+    <text
+      x="34"
+      y="54"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      font-weight="500"
+      letter-spacing="0.04em"
+    >
+      .lomus/tmp/&lt;hash&gt;.part
+    </text>
+    <rect
+      x="34"
+      y="68"
+      width="206"
+      height="116"
+      stroke="#f4f2e8"
+      stroke-width="1.5"
+      stroke-dasharray="6 5"
+    />
+    <g data-hiw-parallax="16">
+      <line x1="56" y1="126" x2="218" y2="126" stroke="#f4f2e8" stroke-width="11" />
+      <text
+        x="56"
+        y="162"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="12"
+        font-weight="500"
+        letter-spacing="0.05em"
+      >
+        STAGED WRITE
+      </text>
+    </g>
+
+    <!-- Unbroken swap vector into fulcrum node -->
+    <line
+      data-hiw-draw
+      pathLength="100"
+      stroke-dasharray="100"
+      stroke-dashoffset={strokeDashInit}
+      x1="240"
+      y1="126"
+      x2="348"
+      y2="126"
+      stroke="#f4f2e8"
+      stroke-width="2.4"
+    />
+    <polygon points="340,118 352,126 340,134" fill="#f4f2e8" />
+
+    <!-- Precision rename(2) fulcrum node (zero orphan vertical spikes) -->
+    <text
+      x="296"
+      y="74"
+      text-anchor="middle"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="11.5"
+      font-weight="500"
+      letter-spacing="0.06em"
+    >
+      ATOMIC RENAME
+    </text>
+    <text
+      x="296"
+      y="94"
+      text-anchor="middle"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12.5"
+      font-weight="500"
+    >
+      rename(2)
+    </text>
+    <circle cx="296" cy="126" r="14" fill="#0755b5" stroke="#f4f2e8" stroke-width="2.2" />
+    <circle cx="296" cy="126" r="4.5" fill="#f4f2e8" />
+
+    <!-- Right Bay: Live Library slot (exact solid #f4f2e8 bar, zero dimming) -->
+    <text
+      x="352"
+      y="54"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      font-weight="500"
+      letter-spacing="0.03em"
+    >
+      Library/Playlist/Track.flac
+    </text>
+    <rect x="352" y="68" width="206" height="116" stroke="#f4f2e8" stroke-width="1.5" />
+    <rect x="358" y="74" width="194" height="104" stroke="#f4f2e8" stroke-width="1.5" />
+    <line x1="376" y1="126" x2="534" y2="126" stroke="#f4f2e8" stroke-width="11" />
+    <text
+      x="376"
+      y="162"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      font-weight="500"
+      letter-spacing="0.05em"
+    >
+      LIVE SLOT
+    </text>
+
+    <!-- Solid continuous chute curving cleanly down to .lomus/trash/ (30d) -->
+    <path
+      data-hiw-draw
+      pathLength="100"
+      stroke-dasharray="100"
+      stroke-dashoffset={strokeDashInit}
+      d="M 455 184 V 256 A 12 12 0 0 1 443 268 H 370"
+      stroke="#f4f2e8"
+      stroke-width="1.8"
+    />
+    <polygon points="378,261 366,268 378,275" fill="#f4f2e8" />
+    <rect
+      x="148"
+      y="240"
+      width="218"
+      height="56"
+      fill="#06499e"
+      stroke="#f4f2e8"
+      stroke-width="1.6"
+    />
+    <text
+      x="257"
+      y="273"
+      text-anchor="middle"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="13"
+      font-weight="500"
+      letter-spacing="0.04em"
+    >
+      .lomus/trash/ (30d)
+    </text>
+
+    <text
+      x="34"
+      y="336"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      letter-spacing="0.06em"
+    >
+      FIG 02.3 · ATOMIC SWAP GATE
+    </text>
+  </svg>
+)}
+
+{kind === 'hygiene' && (
+  <svg
+    class="hiw-schematic hiw-schematic--hygiene"
+    viewBox="0 0 600 360"
+    fill="none"
+    role="img"
+    aria-label="Linux T1 Ambient and Windows T2 Dub merge at tangent pinch; Dub wins forward and Ambient routes to Hygiene revert slot"
+    data-hiw-svg="hygiene"
+  >
+    <!-- Crisp aligned mono labels (no ragged subscripts, Linux/Windows only) -->
+    <text
+      x="32"
+      y="56"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12.5"
+      font-weight="500"
+      letter-spacing="0.05em"
+    >
+      LINUX · T1
+    </text>
+    <text x="32" y="75" fill="#f4f2e8" font-family="var(--font-mono)" font-size="12">
+      genre=&quot;Ambient&quot;
+    </text>
+
+    <text
+      x="32"
+      y="218"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12.5"
+      font-weight="500"
+      letter-spacing="0.05em"
+    >
+      WINDOWS · T2
+    </text>
+    <text x="32" y="237" fill="#f4f2e8" font-family="var(--font-mono)" font-size="12">
+      genre=&quot;Dub&quot;
+    </text>
+
+    <!-- Symmetrical G1-tangent S-curves converging flush into pinch junction (260, 140) -->
+    <path
+      data-hiw-draw
+      pathLength="100"
+      stroke-dasharray="100"
+      stroke-dashoffset={strokeDashInit}
+      d="M 32 92 H 168 A 24 24 0 0 1 192 116 A 24 24 0 0 0 216 140 H 260"
+      stroke="#f4f2e8"
+      stroke-width="2"
+    />
+    <path
+      data-hiw-draw
+      pathLength="100"
+      stroke-dasharray="100"
+      stroke-dashoffset={strokeDashInit}
+      d="M 32 188 H 168 A 24 24 0 0 0 192 164 A 24 24 0 0 1 216 140 H 260"
+      stroke="#f4f2e8"
+      stroke-width="11"
+    />
+
+    <!-- Timestamp registration ticks welded on lanes -->
+    <line x1="112" y1="84" x2="112" y2="100" stroke="#f4f2e8" stroke-width="1.6" />
+    <line x1="136" y1="180" x2="136" y2="196" stroke="#f4f2e8" stroke-width="1.6" />
+
+    <!-- Winning output rail bleeding cleanly to RIGHT EDGE (x=600) -->
+    <line
+      data-hiw-draw
+      pathLength="100"
+      stroke-dasharray="100"
+      stroke-dashoffset={strokeDashInit}
+      x1="260"
+      y1="140"
+      x2="600"
+      y2="140"
+      stroke="#f4f2e8"
+      stroke-width="11"
+      stroke-linecap="square"
+    />
+    <text
+      x="302"
+      y="118"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="13"
+      font-weight="500"
+      letter-spacing="0.06em"
+    >
+      WINNER: &quot;Dub&quot;
+    </text>
+
+    <!-- Dashed lower bypass rail into Hygiene revert slot -->
+    <path
+      d="M 260 153 V 260 A 12 12 0 0 0 272 272 H 316"
+      stroke="#f4f2e8"
+      stroke-width="1.6"
+      stroke-dasharray="5 4"
+    />
+    <polygon points="308,265 320,272 308,279" fill="#f4f2e8" />
+
+    <g data-hiw-parallax="-14">
+      <rect
+        x="322"
+        y="238"
+        width="242"
+        height="68"
+        fill="#06499e"
+        stroke="#f4f2e8"
+        stroke-width="1.6"
+      />
+      <text
+        x="342"
+        y="265"
+        fill="#f4f2e8"
+        font-family="var(--font-mono)"
+        font-size="12.5"
+        font-weight="500"
+        letter-spacing="0.06em"
+      >
+        HYGIENE · REVERT
+      </text>
+      <text x="342" y="289" fill="#f4f2e8" font-family="var(--font-mono)" font-size="12">
+        SUPERSEDED: &quot;Ambient&quot;
+      </text>
+    </g>
+
+    <!-- Tangent pinch junction node -->
+    <circle cx="260" cy="140" r="13" fill="#0755b5" stroke="#f4f2e8" stroke-width="2.2" />
+    <circle cx="260" cy="140" r="4.5" fill="#f4f2e8" />
+
+    <text
+      x="32"
+      y="336"
+      fill="#f4f2e8"
+      font-family="var(--font-mono)"
+      font-size="12"
+      letter-spacing="0.06em"
+    >
+      FIG 02.4 · FIELD MERGE
+    </text>
+  </svg>
+)}

@@ -331,6 +331,9 @@ export function initChrome(): void {
   });
 
   initDrawer();
-  initScrollChrome();
+  // On `/` motion.ts owns scroll-driven header polarity, Vernier & progress with zero layout reads per tick.
+  if (root().dataset.scrollDriver !== 'motion') {
+    initScrollChrome();
+  }
   startWaveLoop();
 }

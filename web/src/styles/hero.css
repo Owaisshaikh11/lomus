@@ -1,0 +1,558 @@
+/* =====================================================================
+ * HERO C2 — ANTIPHONAL RELAY (LOCKED #159) + BAND 2 COBALT ARRIVAL OPENER
+ * 6×3 collapsed 1px hairline grid · single semantic <h1> · rounded portal
+ * Zero pins below 1024px, h < 600px, or data-motion="reduced".
+ * ===================================================================== */
+
+/* ── Shared pin shell (desktop full-motion, 214.6vh at 1440×900) ───────── */
+.hero-pin-wrap {
+  position: relative;
+  width: 100%;
+  height: calc(var(--stage-h) + 120svh);
+  background: var(--lomus-bg);
+}
+
+.hero-sticky {
+  position: sticky;
+  top: var(--header-h);
+  width: 100%;
+  height: var(--stage-h);
+  overflow: hidden;
+  background: var(--lomus-bg);
+}
+
+/* ── Matrix & 6×3 tile grid ────────────────────────────────────────────── */
+.varC-hero-layer {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--lomus-bg);
+}
+
+.varC-matrix-band {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-bottom: 1px solid var(--lomus-border);
+  background-color: var(--lomus-bg);
+  background-image:
+    linear-gradient(to bottom, var(--lomus-border) 0%, var(--lomus-border) 100%),
+    linear-gradient(to bottom, var(--lomus-border) 0%, var(--lomus-border) 100%);
+  background-size:
+    100% 1px,
+    100% 1px;
+  background-position:
+    0 33.3333%,
+    0 66.6667%;
+  background-repeat: no-repeat;
+}
+
+.varC-plate-zoom {
+  position: relative;
+  width: 100%;
+  --tile: min(calc(100vw / 6), calc((var(--stage-h) - 120px) / 3));
+  max-width: calc(var(--tile) * 6);
+  margin: 0 auto;
+  transform-origin: 61% 43%;
+  will-change: transform;
+}
+
+.varC-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  width: 100%;
+  --varc-grid-alpha: 1;
+  border-left: 1px solid
+    color-mix(in srgb, var(--lomus-border) calc(var(--varc-grid-alpha) * 100%), transparent);
+  border-top: 0;
+  background: var(--lomus-bg);
+  position: relative;
+}
+
+.m4-cell {
+  aspect-ratio: 1 / 1;
+  position: relative;
+  overflow: hidden;
+  background: var(--lomus-bg);
+}
+
+/* Draw 1px hairlines BEHIND thick 11px tracks so borders never slice across strokes */
+.m4-cell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-right: 1px solid var(--lomus-border);
+  border-bottom: 1px solid var(--lomus-border);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.m4-cell svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: center center;
+  transition: transform 460ms var(--ease-settle);
+}
+
+.varC-grid .m4-cell {
+  grid-column: var(--c);
+  grid-row: var(--r);
+}
+
+.varC-grid .m4-cell::before {
+  border-right-color: color-mix(
+    in srgb,
+    var(--lomus-border) calc(var(--varc-grid-alpha) * 100%),
+    transparent
+  );
+  border-bottom-color: color-mix(
+    in srgb,
+    var(--lomus-border) calc(var(--varc-grid-alpha) * 100%),
+    transparent
+  );
+}
+
+.varC-desktop-empty {
+  display: none;
+}
+
+.m4-ambient-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 3;
+}
+
+/* ── Single semantic <h1> (CSS subgrid across cols 4/7, rows 1/3) ──────── */
+.varC-h1 {
+  grid-column: 4 / 7;
+  grid-row: 1 / 3;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(2.15rem, 4.15vw, 4.9rem);
+  line-height: 0.96;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  color: var(--lomus-ink);
+  z-index: 4;
+  pointer-events: none;
+  opacity: 1;
+  will-change: opacity, transform;
+}
+
+.varC-ko {
+  background: var(--lomus-bg);
+  border-right: 1px solid var(--lomus-border);
+  border-bottom: 1px solid var(--lomus-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(18px, 2.2vw, 32px) clamp(18px, 2.4vw, 36px);
+  overflow: visible;
+  pointer-events: auto;
+}
+
+.varC-ko--top {
+  grid-column: 1 / 4;
+  grid-row: 1;
+}
+
+.varC-ko--mid {
+  grid-column: 2 / 4;
+  grid-row: 2;
+}
+
+/* ── Bottom datum rail (3fr / 1fr / 2fr, centered cleanly) ─────────────── */
+.varC-datum-rail {
+  flex: 1 1 auto;
+  min-height: 112px;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(140px, 1fr) minmax(0, 2fr);
+  align-items: center;
+  background: var(--lomus-bg);
+  will-change: opacity, transform;
+}
+
+.varC-datum-cell {
+  height: 100%;
+  padding: 16px 28px;
+  border-right: 1px solid var(--lomus-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+.varC-datum-cell:last-child {
+  border-right: 0;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.varC-datum-center {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.hero-pitch {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 0.92rem;
+  line-height: 1.46;
+  max-width: 46ch;
+  color: var(--lomus-muted);
+  text-wrap: pretty;
+  margin: 0;
+  opacity: 1;
+}
+
+.hero-datum {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--lomus-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-scroll-pct {
+  font-family: var(--font-pixel);
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--lomus-cobalt);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.hero-platforms {
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--lomus-muted);
+}
+
+/* ── 05D-0 Perimeter Trace Buttons ─────────────────────────────────────── */
+.lm-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  user-select: none;
+  cursor: pointer;
+  isolation: isolate;
+  transition:
+    color 180ms var(--ease-roll),
+    background-color 180ms var(--ease-roll),
+    transform 90ms var(--ease-settle);
+}
+
+.lm-btn--primary {
+  background: var(--lomus-btn-bg);
+  color: var(--lomus-btn-fg);
+  border: 1px solid var(--lomus-btn-bg);
+}
+
+.lm-btn--secondary {
+  background: var(--lomus-bg);
+  color: var(--lomus-ink);
+  border: 1px solid var(--lomus-border-strong);
+}
+
+.lm-btn .lbl {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.lm-btn svg.perim {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+.lm-btn .corner-notch {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  pointer-events: none;
+  z-index: 3;
+  color: var(--lomus-cobalt);
+  transform-origin: center;
+  transition:
+    transform 280ms var(--ease-settle),
+    color 180ms var(--ease-roll);
+}
+
+.lm-btn--primary .corner-notch {
+  color: var(--lomus-btn-fg);
+}
+
+.btn-d0 .perim-stroke {
+  fill: none;
+  stroke: var(--lomus-cobalt);
+  stroke-width: 1.75;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 50 100;
+  stroke-dashoffset: 50;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 440ms var(--ease-trace),
+    opacity 180ms var(--ease-roll);
+}
+
+.btn-d0:focus-visible .perim-stroke {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+.btn-d0:focus-visible .corner-notch {
+  transform: rotate(90deg);
+}
+
+.btn-d0:active {
+  transform: scale(0.975);
+}
+
+@media (hover: hover) {
+  .lm-btn--secondary:hover {
+    color: var(--lomus-cobalt);
+  }
+  .btn-d0:hover .perim-stroke {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .btn-d0:hover .corner-notch {
+    transform: rotate(90deg);
+  }
+}
+
+/* ── Rounded portal SVG overlay ────────────────────────────────────────── */
+.varC-portal-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  display: block;
+  overflow: hidden;
+  will-change: opacity;
+}
+
+/* ── Unpinned rules: Tablet/Mobile (<=1023px), Short (h<600px), STILL ──── */
+@media (max-width: 1023px), (max-height: 599px) {
+  .hero-pin-wrap {
+    height: auto;
+  }
+  .hero-sticky {
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
+  .varC-plate-zoom {
+    transform: none !important;
+    will-change: auto;
+  }
+  .varC-h1,
+  .varC-datum-rail {
+    opacity: 1 !important;
+    transform: none !important;
+    will-change: auto;
+  }
+  .varC-portal-svg {
+    display: none;
+    will-change: auto;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 599px) {
+  .varC-plate-zoom {
+    --tile: min(calc(100vw / 6), calc((var(--stage-h) - 104px) / 3));
+    max-width: calc(var(--tile) * 6);
+  }
+  .varC-h1 {
+    font-size: clamp(1.65rem, 2.5vw, 2.25rem);
+    line-height: 0.98;
+  }
+  .varC-ko {
+    padding: 8px 14px;
+    overflow: hidden;
+  }
+  .varC-datum-rail {
+    min-height: 0;
+    height: auto;
+  }
+  .varC-datum-cell {
+    padding: 10px 18px;
+    gap: 4px;
+  }
+  .varC-datum-cell .hero-pitch {
+    font-size: 0.78rem;
+    line-height: 1.3;
+    max-width: 56ch;
+  }
+  .hero-platforms {
+    font-size: 0.72rem;
+  }
+  .lm-btn {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 12px;
+  }
+}
+
+/* Tablet & Mobile: intact seamless 18-tile 6×3 plate + single <h1> row 1 */
+@media (max-width: 1023px) {
+  .varC-hero-layer {
+    height: auto;
+  }
+  .varC-matrix-band {
+    overflow: visible;
+    background-image: none;
+  }
+  .varC-plate-zoom {
+    max-width: 100%;
+  }
+  .varC-grid {
+    grid-template-columns: repeat(6, 1fr);
+    grid-template-rows: auto repeat(3, 1fr);
+    border-left: 0;
+  }
+  .varC-grid .m4-cell {
+    grid-column: var(--c);
+    grid-row: calc(var(--r) + 1);
+  }
+  .varC-desktop-empty {
+    display: block;
+  }
+  .varC-h1 {
+    grid-column: 1 / 7;
+    grid-row: 1;
+    display: block;
+    background: var(--lomus-bg);
+    border-bottom: 1px solid var(--lomus-border);
+    padding: 32px var(--page-gutter) 24px;
+    font-size: clamp(2.4rem, 6.2vw, 3.8rem);
+    line-height: 1;
+    pointer-events: auto;
+  }
+  .varC-ko {
+    display: inline;
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+  .varC-ko--top::after {
+    content: ' ';
+  }
+  .varC-ko br {
+    display: none;
+  }
+  .varC-grid .m4-ambient-svg {
+    grid-column: 1 / 7;
+    grid-row: 2 / 5;
+    position: relative;
+    inset: auto;
+  }
+  .varC-datum-rail {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .varC-datum-cell {
+    border-right: 0;
+    border-bottom: 1px solid var(--lomus-border);
+    padding: 20px var(--page-gutter);
+    align-items: flex-start !important;
+    text-align: left !important;
+  }
+  .varC-datum-cell:last-child {
+    border-bottom: 0;
+  }
+  .varC-datum-center {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 14px var(--page-gutter);
+  }
+  .lm-btn {
+    min-height: 48px;
+    height: 48px;
+    padding: 0 20px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 639px) {
+  .varC-h1 {
+    padding: 24px var(--page-gutter) 18px;
+    font-size: clamp(2.05rem, 9.2vw, 2.85rem);
+  }
+  .varC-datum-cell {
+    padding: 16px var(--page-gutter);
+  }
+}
+
+html[data-motion='reduced'] .hero-pin-wrap {
+  height: auto;
+}
+html[data-motion='reduced'] .hero-sticky {
+  position: static;
+  height: auto;
+  overflow: visible;
+}
+html[data-motion='reduced'] .varC-plate-zoom {
+  transform: none !important;
+  will-change: auto;
+}
+html[data-motion='reduced'] .varC-h1,
+html[data-motion='reduced'] .varC-datum-rail {
+  opacity: 1 !important;
+  transform: none !important;
+  will-change: auto;
+}
+html[data-motion='reduced'] .varC-portal-svg {
+  display: none;
+  will-change: auto;
+}

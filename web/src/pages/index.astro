@@ -3,12 +3,13 @@ import { Picture } from 'astro:assets';
 import '../styles/site.css';
 import HeadInit from '../components/HeadInit.astro';
 import SiteHeader from '../components/SiteHeader.astro';
+import HeroC2 from '../components/HeroC2.astro';
+import HowItWorks from '../components/HowItWorks.astro';
 import DatumFooter from '../components/DatumFooter.astro';
 import {
   FAQ_GROUPS,
   GET_LOMUS_COPY,
   HERO_COPY,
-  HOW_IT_WORKS_COPY,
   INSTALL_COPY,
   SYNC_COPY,
   TUI_COPY,
@@ -62,93 +63,11 @@ const tuiPlates = {
     <SiteHeader />
 
     <main>
-      <!-- Band 1: Hero (#top) -->
-      <section
-        id="top"
-        class="band"
-        data-section-polarity="mono"
-        data-band-code="01"
-        data-band-label="TOP"
-      >
-        <div class="band-inner">
-          <div class="hero-grid">
-            <div>
-              <p class="eyebrow">{HERO_COPY.eyebrow}</p>
-              <h1 class="h1-display">{HERO_COPY.h1}</h1>
-              <p class="lead">{HERO_COPY.subhead}</p>
-              <div class="btn-row">
-                <a class="btn btn--primary" href={HERO_COPY.primaryCta.href}>
-                  {HERO_COPY.primaryCta.label}
-                </a>
-                <a class="btn btn--secondary" href={HERO_COPY.secondaryCta.href}>
-                  {HERO_COPY.secondaryCta.label}
-                </a>
-              </div>
-              <p class="hero-note">{HERO_COPY.platformNote}</p>
-            </div>
+      <!-- Band 1: Locked Hero C2 + Cobalt Band 2 Arrival Opener (#top) -->
+      <HeroC2 />
 
-            <div class="hero-fig" aria-label={HERO_COPY.figHead}>
-              <div class="hero-fig-head">
-                <span>{HERO_COPY.figHead}</span>
-                <span>{HERO_COPY.figSize}</span>
-              </div>
-              <div class="hero-fig-matrix" aria-hidden="true">
-                {Array.from({ length: 18 }).map((_, i) => (
-                  <span
-                    class:list={[
-                      'hero-cell',
-                      (i === 2 || i === 9) && 'hero-cell--accent',
-                      (i === 7 || i === 15) && 'hero-cell--ink',
-                    ]}
-                  />
-                ))}
-              </div>
-              {HERO_COPY.figMeta.map((row) => (
-                <div class="hero-fig-row">
-                  <span>{row.key}</span>
-                  <span>{row.value}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div class="hero-datum">
-            <span>{HERO_COPY.datumLeft}</span>
-            <span id="heroScrollPct">00%</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Band 2: How It Works (Cobalt 1/2) -->
-      <section
-        id="how-it-works"
-        class="band band--cobalt"
-        data-surface="cobalt"
-        data-section-polarity="cobalt"
-        data-band-code="02"
-        data-band-label="HIW"
-      >
-        <div class="band-inner">
-          <p class="eyebrow">{HOW_IT_WORKS_COPY.eyebrow}</p>
-          <h2 class="h2-display">{HOW_IT_WORKS_COPY.h2}</h2>
-          <p class="lead">{HOW_IT_WORKS_COPY.lead}</p>
-          <div class="cards-grid">
-            {HOW_IT_WORKS_COPY.cards.map((card) => (
-              <article class="mech-card">
-                <div>
-                  <div class="mech-kicker">{card.kicker}</div>
-                  <h3>{card.title}</h3>
-                  <p>{card.body}</p>
-                </div>
-                <div class="mech-foot">
-                  <span>{card.index}</span>
-                  <span>{card.tag}</span>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
+      <!-- Band 2: How It Works — Cobalt Horizontal Drafting Reel (#how-it-works) -->
+      <HowItWorks />
 
       <!-- Band 3: Sync Relay (#sync) -->
       <section
@@ -156,7 +75,7 @@ const tuiPlates = {
         class="band"
         data-section-polarity="mono"
         data-band-code="03"
-        data-band-label="SYN"
+        data-band-label="SYNC"
       >
         <div class="band-inner">
           <p class="eyebrow">{SYNC_COPY.eyebrow}</p>
@@ -273,7 +192,7 @@ const tuiPlates = {
         class="band"
         data-section-polarity="mono"
         data-band-code="05"
-        data-band-label="INS"
+        data-band-label="INST"
       >
         <div class="band-inner">
           <p class="eyebrow">{INSTALL_COPY.eyebrow}</p>
@@ -442,7 +361,12 @@ const tuiPlates = {
 
     <script>
       import { initChrome } from '../lib/chrome';
+      import { initMotion } from '../lib/motion';
+
+      // Motion runtime owns scroll-driven header polarity, Vernier & progress on `/`
+      document.documentElement.dataset.scrollDriver = 'motion';
       initChrome();
+      initMotion();
 
       function wireTabs(tabAttr: string, panelAttr: string, onSelect?: (id: string) => void) {
         const tabs = document.querySelectorAll<HTMLButtonElement>(`[${tabAttr}]`);
@@ -499,19 +423,6 @@ const tuiPlates = {
           }
         });
       });
-
-      const pct = document.getElementById('heroScrollPct');
-      if (pct) {
-        window.addEventListener(
-          'scroll',
-          () => {
-            const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-            const p = Math.round(Math.max(0, Math.min(1, window.scrollY / max)) * 100);
-            pct.textContent = `${String(p).padStart(2, '0')}%`;
-          },
-          { passive: true },
-        );
-      }
     </script>
   </body>
 </html>

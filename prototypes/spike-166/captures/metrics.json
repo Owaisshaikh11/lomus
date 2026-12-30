@@ -1,0 +1,588 @@
+{
+  "timestamp": "2026-12-30T02:08:04.394Z",
+  "desktop": {
+    "light": {
+      "consoleErrors": [],
+      "pageErrors": [],
+      "overflow": {
+        "scrollWidth": 1440,
+        "innerWidth": 1440,
+        "overflows": false
+      },
+      "initialChecks": {
+        "h1Count": 1,
+        "h1OpacityAt0ms": "1",
+        "heroWrapHeightPx": 1931,
+        "heroWrapHeightVh": 214.6,
+        "divider02B1Count": 1,
+        "dbg": {
+          "lenisActive": true,
+          "htmlHasLenis": true,
+          "scrollProgress": 0,
+          "heroPinned": true,
+          "heroTop": 0,
+          "heroTravel": 1080,
+          "band2Pinned": true,
+          "band2Start": 1932,
+          "band2End": 5604,
+          "band2Progress": 0,
+          "activeSlide": 0,
+          "activeBand": "01 TOP",
+          "headerMode": "mono",
+          "dividerUnfolded": false,
+          "pinSpacerCount": 1,
+          "motionState": {
+            "scroll": 0,
+            "velocity": 0,
+            "progress": 0,
+            "maxScroll": 9345,
+            "isLenisActive": true
+          },
+          "conduit": {
+            "variant": "C2",
+            "phase": "locking",
+            "cycleIdx": 0,
+            "subMode": "archival-loop",
+            "desktopMode": true,
+            "rotations": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "activePaths": [],
+            "maxTrackDeviationPx": 0
+          },
+          "pinch": {
+            "cx": 890.7734375,
+            "cy": 398.140625,
+            "w": 52.765625,
+            "h": 62.359375,
+            "rx": 12.176682692307693
+          },
+          "portalOpacity": "0",
+          "portalRect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0,
+            "rx": 0,
+            "fill": "#559bff"
+          }
+        }
+      },
+      "conduit": {
+        "tile2Rotated": false,
+        "pinch9Rotated": false,
+        "maxGap": 0,
+        "maxTrackDeviationPx": 0.0059,
+        "hiddenCellViolation": false,
+        "rotatedTiles": [],
+        "samplesCount": 6
+      },
+      "headerModes": {
+        "hero-000": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0,
+          "vernier": "translateX(0px)",
+          "railTravel": 744,
+          "headerBg": "rgb(244, 242, 232)",
+          "headerColor": "rgb(17, 21, 27)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(17, 21, 27)"
+        },
+        "hero-025": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0.25,
+          "vernier": "translateX(57.8px)",
+          "railTravel": 744,
+          "headerBg": "rgb(244, 242, 232)",
+          "headerColor": "rgb(17, 21, 27)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(17, 21, 27)"
+        },
+        "hero-050": {
+          "mode": "cobalt",
+          "band": "02 HOW",
+          "heroP": 0.5,
+          "vernier": "translateX(107.9px)",
+          "railTravel": 744,
+          "headerBg": "rgb(7, 85, 181)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-075": {
+          "mode": "cobalt",
+          "band": "02 HOW",
+          "heroP": 0.75,
+          "vernier": "translateX(117.7px)",
+          "railTravel": 744,
+          "headerBg": "rgb(7, 85, 181)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-100": {
+          "mode": "cobalt",
+          "band": "02 HOW",
+          "heroP": 1,
+          "vernier": "translateX(127.5px)",
+          "railTravel": 744,
+          "headerBg": "rgb(7, 85, 181)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        }
+      },
+      "vernierPositions": {
+        "hero-000": "translateX(0px)",
+        "hero-025": "translateX(57.8px)",
+        "hero-050": "translateX(107.9px)",
+        "hero-075": "translateX(117.7px)",
+        "hero-100": "translateX(127.5px)"
+      },
+      "b2Snapshots": {
+        "b2-000": {
+          "band2Progress": 0,
+          "activeSlide": 0,
+          "counterText": "01 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(127.5px)",
+          "vernierFrac": 0.1714
+        },
+        "b2-025": {
+          "band2Progress": 0.25,
+          "activeSlide": 1,
+          "counterText": "02 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(148.8px)",
+          "vernierFrac": 0.2
+        },
+        "b2-050": {
+          "band2Progress": 0.5,
+          "activeSlide": 2,
+          "counterText": "03 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(170.1px)",
+          "vernierFrac": 0.2286
+        },
+        "b2-075": {
+          "band2Progress": 0.75,
+          "activeSlide": 3,
+          "counterText": "04 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(191.3px)",
+          "vernierFrac": 0.2571
+        },
+        "b2-100": {
+          "band2Progress": 1,
+          "activeSlide": 3,
+          "counterText": "04 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(212.6px)",
+          "vernierFrac": 0.2858
+        }
+      },
+      "band3Header": {
+        "headerMode": "mono",
+        "activeBand": "03 SYNC",
+        "vernier": "translateX(220px)"
+      },
+      "inkAudit": {
+        "checked": 27,
+        "bad": []
+      }
+    },
+    "dark": {
+      "consoleErrors": [],
+      "pageErrors": [],
+      "overflow": {
+        "scrollWidth": 1440,
+        "innerWidth": 1440,
+        "overflows": false
+      },
+      "initialChecks": {
+        "h1Count": 1,
+        "h1OpacityAt0ms": "1",
+        "heroWrapHeightPx": 1931,
+        "heroWrapHeightVh": 214.6,
+        "divider02B1Count": 1,
+        "dbg": {
+          "lenisActive": true,
+          "htmlHasLenis": true,
+          "scrollProgress": 0,
+          "heroPinned": true,
+          "heroTop": 0,
+          "heroTravel": 1080,
+          "band2Pinned": true,
+          "band2Start": 1932,
+          "band2End": 5604,
+          "band2Progress": 0,
+          "activeSlide": 0,
+          "activeBand": "01 TOP",
+          "headerMode": "mono",
+          "dividerUnfolded": false,
+          "pinSpacerCount": 1,
+          "motionState": {
+            "scroll": 0,
+            "velocity": 0,
+            "progress": 0,
+            "maxScroll": 9345,
+            "isLenisActive": true
+          },
+          "conduit": {
+            "variant": "C2",
+            "phase": "locking",
+            "cycleIdx": 0,
+            "subMode": "archival-loop",
+            "desktopMode": true,
+            "rotations": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "activePaths": [],
+            "maxTrackDeviationPx": 0
+          },
+          "pinch": {
+            "cx": 890.7734375,
+            "cy": 398.140625,
+            "w": 52.765625,
+            "h": 62.359375,
+            "rx": 12.176682692307693
+          },
+          "portalOpacity": "0",
+          "portalRect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0,
+            "rx": 0,
+            "fill": "#559bff"
+          }
+        }
+      },
+      "conduit": {
+        "tile2Rotated": false,
+        "pinch9Rotated": false,
+        "maxGap": 0,
+        "maxTrackDeviationPx": 0.0039,
+        "hiddenCellViolation": false,
+        "rotatedTiles": [],
+        "samplesCount": 6
+      },
+      "headerModes": {
+        "hero-000": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0,
+          "vernier": "translateX(0px)",
+          "railTravel": 744,
+          "headerBg": "rgb(11, 14, 20)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-025": {
+          "mode": "mono",
+          "band": "01 TOP",
+          "heroP": 0.25,
+          "vernier": "translateX(57.8px)",
+          "railTravel": 744,
+          "headerBg": "rgb(11, 14, 20)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-050": {
+          "mode": "cobalt",
+          "band": "02 HOW",
+          "heroP": 0.5,
+          "vernier": "translateX(107.9px)",
+          "railTravel": 744,
+          "headerBg": "rgb(7, 85, 181)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-075": {
+          "mode": "cobalt",
+          "band": "02 HOW",
+          "heroP": 0.75,
+          "vernier": "translateX(117.7px)",
+          "railTravel": 744,
+          "headerBg": "rgb(7, 85, 181)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        },
+        "hero-100": {
+          "mode": "cobalt",
+          "band": "02 HOW",
+          "heroP": 1,
+          "vernier": "translateX(127.5px)",
+          "railTravel": 744,
+          "headerBg": "rgb(7, 85, 181)",
+          "headerColor": "rgb(244, 242, 232)",
+          "headerTransition": "0s",
+          "indexColor": "rgb(244, 242, 232)"
+        }
+      },
+      "vernierPositions": {
+        "hero-000": "translateX(0px)",
+        "hero-025": "translateX(57.8px)",
+        "hero-050": "translateX(107.9px)",
+        "hero-075": "translateX(117.7px)",
+        "hero-100": "translateX(127.5px)"
+      },
+      "b2Snapshots": {
+        "b2-000": {
+          "band2Progress": 0,
+          "activeSlide": 0,
+          "counterText": "01 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(127.5px)",
+          "vernierFrac": 0.1714
+        },
+        "b2-025": {
+          "band2Progress": 0.25,
+          "activeSlide": 1,
+          "counterText": "02 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(148.8px)",
+          "vernierFrac": 0.2
+        },
+        "b2-050": {
+          "band2Progress": 0.5,
+          "activeSlide": 2,
+          "counterText": "03 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(170.1px)",
+          "vernierFrac": 0.2286
+        },
+        "b2-075": {
+          "band2Progress": 0.75,
+          "activeSlide": 3,
+          "counterText": "04 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(191.3px)",
+          "vernierFrac": 0.2571
+        },
+        "b2-100": {
+          "band2Progress": 1,
+          "activeSlide": 3,
+          "counterText": "04 / 04",
+          "headerMode": "cobalt",
+          "activeBand": "02 HOW",
+          "vernier": "translateX(212.6px)",
+          "vernierFrac": 0.2858
+        }
+      },
+      "band3Header": {
+        "headerMode": "mono",
+        "activeBand": "03 SYNC",
+        "vernier": "translateX(220px)"
+      },
+      "inkAudit": {
+        "checked": 27,
+        "bad": []
+      },
+      "toggleLifecycle": {
+        "beforeStill": {
+          "lenisActive": true,
+          "htmlHasLenis": true,
+          "pinSpacerCount": 1
+        },
+        "duringStill": {
+          "motion": "reduced",
+          "lenisActive": false,
+          "htmlHasLenis": false,
+          "pinSpacerCount": 0,
+          "hiwTrackTransform": "",
+          "plateZoomTransform": ""
+        },
+        "afterLive": {
+          "motion": "full",
+          "lenisActive": true,
+          "htmlHasLenis": true,
+          "pinSpacerCount": 1
+        },
+        "themeTriggeredSyncDot": false
+      }
+    }
+  },
+  "responsive": [
+    {
+      "name": "tablet-light",
+      "consoleErrors": [],
+      "pageErrors": [],
+      "overflow": {
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "overflows": false
+      },
+      "h1Count": 1,
+      "h1OpacityAt0ms": "1",
+      "heroPinned": false,
+      "band2Pinned": false,
+      "pinSpacerCount": 0,
+      "brandBorderRightWidth": "1px",
+      "datumBottomPx": 887,
+      "viewportHeight": 1024
+    },
+    {
+      "name": "tablet-dark",
+      "consoleErrors": [],
+      "pageErrors": [],
+      "overflow": {
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "overflows": false
+      },
+      "h1Count": 1,
+      "h1OpacityAt0ms": "1",
+      "heroPinned": false,
+      "band2Pinned": false,
+      "pinSpacerCount": 0,
+      "brandBorderRightWidth": "1px",
+      "datumBottomPx": 887,
+      "viewportHeight": 1024
+    },
+    {
+      "name": "mobile-light",
+      "consoleErrors": [],
+      "pageErrors": [],
+      "overflow": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflows": false
+      },
+      "h1Count": 1,
+      "h1OpacityAt0ms": "1",
+      "heroPinned": false,
+      "band2Pinned": false,
+      "pinSpacerCount": 0,
+      "brandBorderRightWidth": "0px",
+      "datumBottomPx": 633,
+      "viewportHeight": 844
+    },
+    {
+      "name": "mobile-dark",
+      "consoleErrors": [],
+      "pageErrors": [],
+      "overflow": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "overflows": false
+      },
+      "h1Count": 1,
+      "h1OpacityAt0ms": "1",
+      "heroPinned": false,
+      "band2Pinned": false,
+      "pinSpacerCount": 0,
+      "brandBorderRightWidth": "0px",
+      "datumBottomPx": 633,
+      "viewportHeight": 844
+    },
+    {
+      "name": "short-dark",
+      "consoleErrors": [],
+      "pageErrors": [],
+      "overflow": {
+        "scrollWidth": 1280,
+        "innerWidth": 1280,
+        "overflows": false
+      },
+      "h1Count": 1,
+      "h1OpacityAt0ms": "1",
+      "heroPinned": false,
+      "band2Pinned": false,
+      "pinSpacerCount": 0,
+      "brandBorderRightWidth": "1px",
+      "datumBottomPx": 535,
+      "viewportHeight": 560
+    }
+  ],
+  "captureFiles": [
+    "dark-b2-000.png",
+    "dark-b2-025.png",
+    "dark-b2-050.png",
+    "dark-b2-075.png",
+    "dark-b2-100.png",
+    "dark-b2-slide1.png",
+    "dark-b2-slide2.png",
+    "dark-hero-000.png",
+    "dark-hero-025.png",
+    "dark-hero-050.png",
+    "dark-hero-075.png",
+    "dark-hero-100.png",
+    "hero-h1-crop-dark.png",
+    "hero-h1-crop-light.png",
+    "hero-zoom-035-dark.png",
+    "hero-zoom-035-light.png",
+    "light-b2-000.png",
+    "light-b2-025.png",
+    "light-b2-050.png",
+    "light-b2-075.png",
+    "light-b2-100.png",
+    "light-hero-000.png",
+    "light-hero-025.png",
+    "light-hero-050.png",
+    "light-hero-075.png",
+    "light-hero-100.png",
+    "mobile-dark-b2.png",
+    "mobile-dark-hero.png",
+    "mobile-light-b2.png",
+    "mobile-light-hero.png",
+    "short-dark-b2.png",
+    "short-dark-hero.png",
+    "still-dark-b2.png",
+    "still-dark-hero.png",
+    "still-light-b2.png",
+    "tablet-dark-b2.png",
+    "tablet-dark-hero.png",
+    "tablet-light-b2.png",
+    "tablet-light-hero.png"
+  ]
+}

@@ -3,6 +3,13 @@
 @import 'tailwindcss';
 @import './tokens.css';
 @import './chrome.css';
+@import './hero.css';
+@import './band2-opener.css';
+@import './how-it-works.css';
+
+:root {
+  --stage-h: calc(100svh - var(--header-h));
+}
 
 @layer base {
   html {
@@ -10,7 +17,6 @@
     color: var(--lomus-ink);
     font-family: var(--font-sans);
     font-size: 16px;
-    scroll-behavior: smooth;
   }
 
   body {
@@ -43,6 +49,7 @@
   background: var(--lomus-bg);
   color: var(--lomus-ink);
   border-bottom: 1px solid var(--lomus-border);
+  scroll-margin-top: var(--header-h);
 }
 
 .band--alt {
@@ -176,144 +183,13 @@
   color: #f4f2e8;
 }
 
-/* ── Band 1: Hero Scaffold ─────────────────────────────────────────────── */
-.hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
-  gap: 3rem;
-  align-items: end;
-}
-
-@media (max-width: 959px) {
-  .hero-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
+/* ── Hero Note helper (used in Bands 5 & 7) ───────────────────────────── */
 .hero-note {
   margin-top: 1.25rem;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.05em;
   color: var(--lomus-muted);
-}
-
-.hero-fig {
-  border: 1px solid var(--lomus-border-strong);
-  background: var(--lomus-surface);
-}
-
-.hero-fig-head,
-.hero-fig-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.05em;
-}
-
-.hero-fig-head {
-  border-bottom: 1px solid var(--lomus-border);
-  color: var(--lomus-muted);
-}
-
-.hero-fig-matrix {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 8px;
-  padding: 20px 14px;
-  border-bottom: 1px solid var(--lomus-border);
-}
-
-.hero-cell {
-  aspect-ratio: 1;
-  border: 1px solid var(--lomus-border);
-  background: var(--lomus-soft-fill);
-}
-
-.hero-cell--accent {
-  background: var(--lomus-cobalt);
-  border-color: var(--lomus-cobalt);
-}
-
-.hero-cell--ink {
-  background: var(--lomus-ink);
-  border-color: var(--lomus-ink);
-}
-
-.hero-fig-row + .hero-fig-row {
-  border-top: 1px solid var(--lomus-border);
-}
-
-.hero-datum {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 3rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--lomus-border);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--lomus-muted);
-}
-
-/* ── Band 2: How It Works Cards ────────────────────────────────────────── */
-.cards-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0;
-  margin-top: 2.5rem;
-  border-top: 1px solid var(--lomus-border-strong);
-  border-left: 1px solid var(--lomus-border-strong);
-}
-
-@media (max-width: 767px) {
-  .cards-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.mech-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 2rem;
-  border-right: 1px solid var(--lomus-border-strong);
-  border-bottom: 1px solid var(--lomus-border-strong);
-  min-height: 220px;
-}
-
-.mech-kicker {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  opacity: 0.92;
-}
-
-.mech-card h3 {
-  font-size: 1.55rem;
-  letter-spacing: -0.02em;
-  margin-top: 0.65rem;
-}
-
-.mech-card p {
-  margin: 0.75rem 0 0;
-  max-width: 48ch;
-  line-height: 1.55;
-}
-
-.mech-foot {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 1.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--lomus-border);
-  font-family: var(--font-pixel);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
 }
 
 /* ── Band 3: Sync Mode Tabs ────────────────────────────────────────────── */

@@ -1,0 +1,174 @@
+---
+import { HERO_COPY, HOW_IT_WORKS_COPY } from '../data/copy';
+import { RELEASE } from '../data/release';
+import {
+  DESKTOP_EMPTY_SLOTS,
+  DIVIDER_02B1_SVG,
+  M4_LAYOUT,
+  NOTCH_SVG,
+  m4TileSVG,
+} from '../lib/heroGeometry';
+
+const slideShortLabels = ['SCAN', 'AUDIO', 'ATOMIC', 'HYGIENE'] as const;
+---
+
+<section
+  class="hero-pin-wrap"
+  id="top"
+  data-hero-locked="159-C2"
+  data-hero-pinned="true"
+  data-section-polarity="mono"
+  data-band-code="01"
+  data-band-label="TOP"
+>
+  <div class="hero-sticky" id="heroSticky">
+    <div class="varC-hero-layer">
+      <div class="varC-matrix-band">
+        <div class="varC-plate-zoom" id="varCPlateZoom">
+          <div class="varC-grid" id="heroGrid">
+            {M4_LAYOUT.map((item, idx) => {
+              const row = Math.floor(idx / 6) + 1;
+              const col = (idx % 6) + 1;
+              const isEmpty = DESKTOP_EMPTY_SLOTS.has(idx);
+              return (
+                <div
+                  class:list={['m4-cell', isEmpty && 'varC-desktop-empty']}
+                  data-tile-idx={idx}
+                  style={`--c:${col};--r:${row};`}
+                  set:html={m4TileSVG(item.t, item.a)}
+                />
+              );
+            })}
+            <h1 class="varC-h1" id="varCH1">
+              <span class="varC-ko varC-ko--top">
+                Your music, <br />
+                bit-exact
+              </span>
+              <span class="varC-ko varC-ko--mid">
+                across every <br />
+                device.
+              </span>
+            </h1>
+            <svg class="m4-ambient-svg" id="amb-svg" viewBox="0 0 600 300" aria-hidden="true"></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="varC-datum-rail" id="varCDatumRail">
+        <div class="varC-datum-cell">
+          <p class="hero-pitch">{HERO_COPY.subhead}</p>
+        </div>
+
+        <div class="varC-datum-cell varC-datum-center">
+          <span class="hero-datum">{HERO_COPY.datumLeft}</span>
+          <span class="hero-scroll-pct" id="heroScrollPct">
+            00%
+          </span>
+        </div>
+
+        <div class="varC-datum-cell">
+          <div class="hero-ctas">
+            <a
+              href={HERO_COPY.primaryCta.href}
+              class="lm-btn lm-btn--primary btn-d0"
+              data-btn-sys="05D-0"
+            >
+              <svg class="perim" viewBox="0 0 100 40" aria-hidden="true">
+                <rect
+                  class="perim-stroke"
+                  data-perim-rect
+                  x="0.9"
+                  y="0.9"
+                  width="98"
+                  height="38"
+                  pathLength="100"
+                ></rect>
+              </svg>
+              <Fragment set:html={NOTCH_SVG} />
+              <span class="lbl">{HERO_COPY.primaryCta.label}</span>
+            </a>
+
+            <a
+              href={HERO_COPY.secondaryCta.href}
+              class="lm-btn lm-btn--secondary btn-d0"
+              data-btn-sys="05D-0"
+            >
+              <svg class="perim" viewBox="0 0 100 40" aria-hidden="true">
+                <rect
+                  class="perim-stroke"
+                  data-perim-rect
+                  x="0.9"
+                  y="0.9"
+                  width="98"
+                  height="38"
+                  pathLength="100"
+                ></rect>
+              </svg>
+              <Fragment set:html={NOTCH_SVG} />
+              <span class="lbl">{HERO_COPY.secondaryCta.label}</span>
+            </a>
+          </div>
+          <div class="hero-platforms">{HERO_COPY.platformNote}</div>
+        </div>
+      </div>
+    </div>
+
+    <svg class="varC-portal-svg" id="varCPortalSvg" viewBox="0 0 1440 851" aria-hidden="true">
+      <rect
+        id="varCPortalRect"
+        x="0"
+        y="0"
+        width="0"
+        height="0"
+        rx="0"
+        ry="0"
+        fill="#559bff"
+      ></rect>
+    </svg>
+
+    <!-- Band 2 Solid Cobalt Arrival Opener (SOLE 02B-1 seam on `/`) -->
+    <div class="band-2-layer" id="band-2-layer" data-surface="cobalt">
+      <div class="band-2" id="band-2">
+        <div class="b2-open-content" id="band2Content">
+          <div class="b2-open-seam">
+            <span class="b2-seam-rail" aria-hidden="true"></span>
+            <div class="b2-seam-center">
+              <Fragment set:html={DIVIDER_02B1_SVG} />
+            </div>
+            <span class="b2-seam-rail" aria-hidden="true"></span>
+            <span class="b2-open-ver">
+              {RELEASE.version} · {RELEASE.license}
+            </span>
+          </div>
+
+          <div class="b2-open-main">
+            <div class="b2-open-copy">
+              <h2 class="b2-open-h2">{HOW_IT_WORKS_COPY.h2}</h2>
+              <p class="b2-open-lead">{HOW_IT_WORKS_COPY.lead}</p>
+            </div>
+          </div>
+
+          <nav class="b2-index-strip" aria-label="Jump to mechanic slide">
+            {HOW_IT_WORKS_COPY.cards.map((card, idx) => (
+              <a class="b2-index-item" href={`#hiw-slide-${idx}`} data-hiw-jump={idx}>
+                <span class="b2-index-num">{String(idx + 1).padStart(2, '0')}</span>
+                <span class="b2-index-meta">
+                  <span class="b2-index-tag">{slideShortLabels[idx]}</span>
+                  <span class="b2-index-title">{card.title}</span>
+                </span>
+              </a>
+            ))}
+          </nav>
+
+          <div class="b2-open-foot">
+            <span>30-day .lomus/trash/ safety net</span>
+            <span class="b2-open-cue b2-open-cue--reel">
+              Scroll horizontally through 4 mechanics →
+            </span>
+            <span class="b2-open-cue b2-open-cue--stack">4 mechanics below ↓</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

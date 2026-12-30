@@ -6,10 +6,10 @@ import { RELEASE } from './release';
 
 export const BAND_INDEX = [
   { id: 'top', code: '01', label: 'TOP' },
-  { id: 'how-it-works', code: '02', label: 'HIW' },
-  { id: 'sync', code: '03', label: 'SYN' },
+  { id: 'how-it-works', code: '02', label: 'HOW' },
+  { id: 'sync', code: '03', label: 'SYNC' },
   { id: 'tui', code: '04', label: 'TUI' },
-  { id: 'install', code: '05', label: 'INS' },
+  { id: 'install', code: '05', label: 'INST' },
   { id: 'faq', code: '06', label: 'FAQ' },
   { id: 'get-lomus', code: '07', label: 'GET' },
   { id: 'colophon', code: '08', label: 'COL' },
